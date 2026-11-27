@@ -1,0 +1,977 @@
+/* ==========================================================================
+   우리 보드 — app.js
+   화면 렌더링 + 이벤트 + 저장 + Supabase REST 동기화(폴링).
+   로컬 모드에서는 네트워크 없이 100% 동작합니다.
+   ========================================================================== */
+(function (root) {
+  'use strict';
+
+  var C = root.CoupleBoardCore;
+  if (!C) return;
+
+  var LS_DATA = 'couple-board:data:v1';
+  var LS_CFG = 'couple-board:config:v1';
+  var POLL_MS = 5000;
+  var OTHER = { '영래': '은빈', '은빈': '영래' };
+  var DEFAULT_ROOM = 'youngrae-eunbin';
+
+  var board = C.emptyBoard();
+  var cfg = { user: '영래', supa: { url: '', key: '', room: DEFAULT_ROOM }, lastSyncAt: 0 };
+  var ui = { tab: 'shopping', shopOwner: '아무나', annYearly: true, installPrompt: null };
+  var sync = { timer: null, pushTimer: null, inFlight: false, state: 'local', detail: '', lastError: '', lastPushedFp: '' };
+
+  /* ================= 저장 ================= */
+  function readLS(key) {
+    try { return root.localStorage ? root.localStorage.getItem(key) : null; }
+    catch (e) { return null; }
+  }
+  function writeLS(key, value) {
+    try {
+      if (root.localStorage) { root.localStorage.setItem(key, value); return true; }
+    } catch (e) { /* 사생활 보호 모드 등 */ }
+    return false;
+  }
+
+  function loadAll() {
+    var rawData = readLS(LS_DATA);
+    if (rawData) {
+      try { board = C.normalizeBoard(JSON.parse(rawData)); } catch (e) { board = C.emptyBoard(); }
+    }
+    var rawCfg = readLS(LS_CFG);
+    if (rawCfg) {
+      try {
+        var c = JSON.parse(rawCfg);
+        if (c && typeof c === 'object') {
+          cfg.user = C.normUser(c.user);
+          cfg.lastSyncAt = Number(c.lastSyncAt) || 0;
+          if (c.supa && typeof c.supa === 'object') {
+            cfg.supa.url = String(c.supa.url || '');
+            cfg.supa.key = String(c.supa.key || '');
+            cfg.supa.room = String(c.supa.room || DEFAULT_ROOM);
+          }
+        }
+      } catch (e) { /* 무시 */ }
+    }
+  }
+
+  function saveData() {
+    if (!writeLS(LS_DATA, JSON.stringify(board))) warnOnceStorage();
+  }
+  var warnedStorage = false;
+  function warnOnceStorage() {
+    if (warnedStorage) return;
+    warnedStorage = true;
+    toast('저장 공간을 쓸 수 없어 이번 변경은 임시로만 유지돼요');
+  }
+
+  function saveCfg() {
+    writeLS(LS_CFG, JSON.stringify({ user: cfg.user, lastSyncAt: cfg.lastSyncAt, supa: cfg.supa }));
+  }
+
+  /* ================= 작은 도우미 ================= */
+  function $id(id) { return document.getElementById(id); }
+  function h(tag, opts, kids) {
+    var node = document.createElement(tag);
+    if (opts) {
+      if (opts.className) node.className = opts.className;
+      if (opts.text !== undefined) node.textContent = opts.text;
+      if (opts.html) node.innerHTML = opts.html; // 내부에서 만든 고정 마크업에만 사용
+      if (opts.attrs) {
+        Object.keys(opts.attrs).forEach(function (k) {
+          var v = opts.attrs[k];
+          if (v === false || v === null || v === undefined) return;
+          if (k === 'value' || k === 'checked' || k === 'hidden') node[k] = v;
+          else node.setAttribute(k, v);
+        });
+      }
+      if (opts.on) {
+        Object.keys(opts.on).forEach(function (ev) { node.addEventListener(ev, opts.on[ev]); });
+      }
+    }
+    (kids || []).forEach(function (k) {
+      if (k === null || k === undefined) return;
+      node.appendChild(typeof k === 'string' ? document.createTextNode(k) : k);
+    });
+    return node;
+  }
+  function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); }
+  function pad(n) { return C.pad2(n); }
+  function timeHM(ts) {
+    var d = new Date(ts);
+    return pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+  function relTime(ts) {
+    var diff = Date.now() - ts;
+    if (diff < 0) diff = 0;
+    if (diff < 60000) return '방금 전';
+    if (diff < 3600000) return Math.floor(diff / 60000) + '분 전';
+    if (diff < 86400000) return Math.floor(diff / 3600000) + '시간 전';
+    if (diff < 7 * 86400000) return Math.floor(diff / 86400000) + '일 전';
+    var d = new Date(ts);
+    return (d.getMonth() + 1) + '월 ' + d.getDate() + '일';
+  }
+  function visible(list, sec) {
+    return (list || []).filter(function (x) { return !x.deleted; });
+  }
+  var toastTimer = null;
+  function toast(msg) {
+    var el = $id('toast');
+    if (!el) return;
+    el.textContent = msg;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { el.classList.remove('show'); }, 2600);
+  }
+
+  /* ================= 렌더링 ================= */
+  function renderAll() {
+    renderHeader();
+    renderShop();
+    renderPlans();
+    renderAnn();
+    renderNotes();
+    renderSyncStatus();
+    syncSettingsInputs();
+  }
+
+  function renderHeader() {
+    var btns = document.querySelectorAll('[data-user]');
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].setAttribute('aria-pressed', btns[i].getAttribute('data-user') === cfg.user ? 'true' : 'false');
+    }
+    var note = $id('noteText');
+    if (note) note.setAttribute('placeholder', OTHER[cfg.user] + ' 님에게 한마디 (예: 오늘 고마웠어 💕)');
+  }
+
+  function emptyBox(title, desc) {
+    return h('div', { className: 'empty' }, [h('strong', { text: title }), desc]);
+  }
+
+  /* --- 장보기 --- */
+  function renderShop() {
+    var box = $id('shopList');
+    if (!box) return;
+    var items = visible(board.shopping);
+    var open = items.filter(function (x) { return !x.done; });
+    var done = items.filter(function (x) { return x.done; });
+    open.sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
+    done.sort(function (a, b) { return (b.updatedAt || 0) - (a.updatedAt || 0); });
+
+    clear(box);
+    var count = $id('shopCount');
+    if (count) count.textContent = open.length ? open.length + '개 남음' : (items.length ? '다 샀어요 🎉' : '');
+
+    if (!items.length) {
+      box.appendChild(emptyBox('장볼 것이 없어요', '위에 첫 항목을 추가해 보세요.'));
+    } else {
+      open.concat(done).forEach(function (it) {
+        var check = h('button', {
+          className: 'check',
+          text: '✓',
+          attrs: { type: 'button', role: 'button', 'aria-pressed': it.done ? 'true' : 'false', 'aria-label': (it.name || '항목') + ' 체크' },
+          on: { click: function () { toggleShopping(it.id); } }
+        });
+        var title = h('div', { className: 'title', text: it.name });
+        var meta = h('div', { className: 'meta' }, [
+          h('span', { className: 'chip owner-' + it.owner, text: it.owner === '아무나' ? '🙋 아무나' : it.owner }),
+          it.memo ? h('span', { text: it.memo }) : null
+        ]);
+        var del = h('button', {
+          className: 'icon-btn danger',
+          text: '✕',
+          attrs: { type: 'button', 'aria-label': it.name + ' 삭제' },
+          on: { click: function () { deleteItem('shopping', it.id, '장볼 것'); } }
+        });
+        box.appendChild(h('div', { className: 'item' + (it.done ? ' done' : '') }, [
+          check,
+          h('div', { className: 'grow' }, [title, meta]),
+          del
+        ]));
+      });
+    }
+
+    var clearRow = $id('shopClearRow');
+    if (clearRow) clearRow.hidden = done.length === 0;
+  }
+
+  function toggleShopping(id) {
+    var it = findItem('shopping', id);
+    if (!it) return;
+    it.done = !it.done;
+    it.updatedAt = Date.now();
+    commit();
+  }
+
+  function clearCompletedShopping() {
+    var done = visible(board.shopping).filter(function (x) { return x.done; });
+    if (!done.length) return;
+    if (!root.confirm(done.length + '개 완료한 항목을 지울까요?')) return;
+    var now = Date.now();
+    done.forEach(function (x) { x.deleted = true; x.updatedAt = now; });
+    commit();
+    toast(done.length + '개 비웠어요');
+  }
+
+  /* --- 주말·데이트 --- */
+  function renderPlans() {
+    var box = $id('planList');
+    if (!box) return;
+    var items = visible(board.plans);
+    var open = items.filter(function (x) { return !x.done; });
+    var done = items.filter(function (x) { return x.done; });
+    function key(x) { return x.when ? x.when : '9999-12-31'; }
+    open.sort(function (a, b) {
+      if (key(a) !== key(b)) return key(a) < key(b) ? -1 : 1;
+      return (b.createdAt || 0) - (a.createdAt || 0);
+    });
+    done.sort(function (a, b) { return (b.updatedAt || 0) - (a.updatedAt || 0); });
+
+    clear(box);
+    var count = $id('planCount');
+    if (count) count.textContent = open.length ? open.length + '개 예정' : (items.length ? '완료' : '');
+
+    if (!items.length) {
+      box.appendChild(emptyBox('아직 계획이 없어요', '주말에 가고 싶은 곳이나 맛집을 적어 두세요.'));
+      return;
+    }
+
+    open.concat(done).forEach(function (it) {
+      var today = C.todayKey();
+      var isPast = it.when && it.when < today;
+      var meta = h('div', { className: 'meta' }, [
+        it.when ? h('span', { className: 'chip' + (isPast && !it.done ? '' : ' ok'), text: (isPast && !it.done ? '지난 ' : '') + C.formatDateKo(it.when) }) : h('span', { className: 'chip', text: '날짜 미정' }),
+        it.link ? h('a', {
+          className: 'btn small ghost',
+          text: '지도 ↗',
+          attrs: { href: it.link, target: '_blank', rel: 'noopener noreferrer' },
+          on: { click: function (e) { e.stopPropagation(); } }
+        }) : null
+      ]);
+      var body = h('div', { className: 'grow' }, [
+        h('div', { className: 'title', text: it.title }),
+        it.memo ? h('div', { className: 'meta', text: it.memo }) : null,
+        meta
+      ]);
+      var check = h('button', {
+        className: 'check', text: '✓',
+        attrs: { type: 'button', 'aria-pressed': it.done ? 'true' : 'false', 'aria-label': it.title + ' 완료' },
+        on: { click: function () { togglePlan(it.id); } }
+      });
+      var del = h('button', {
+        className: 'icon-btn danger', text: '✕',
+        attrs: { type: 'button', 'aria-label': it.title + ' 삭제' },
+        on: { click: function () { deleteItem('plans', it.id, '계획'); } }
+      });
+      box.appendChild(h('div', { className: 'item' + (it.done ? ' done' : '') }, [check, body, del]));
+    });
+  }
+
+  function togglePlan(id) {
+    var it = findItem('plans', id);
+    if (!it) return;
+    it.done = !it.done;
+    it.updatedAt = Date.now();
+    commit();
+  }
+
+  /* --- 기념일 --- */
+  function renderAnn() {
+    var box = $id('annList');
+    if (!box) return;
+    var today = C.todayKey();
+    var list = C.sortAnniversaries(board.anniversaries, today);
+    clear(box);
+    var count = $id('annCount');
+    if (count) count.textContent = list.length ? list.length + '개' : '';
+
+    if (!list.length) {
+      box.appendChild(emptyBox('기념일을 추가해 보세요', 'D-DAY가 자동으로 계산되고 가까운 순서로 보여요.'));
+      return;
+    }
+    list.forEach(function (it) {
+      var d = C.computeDday(it.date, it.yearly, today);
+      if (!d) return;
+      var cls = 'ann' + (d.days === 0 ? ' today' : (d.days < 0 ? ' past' : ''));
+      var sub = C.formatDateKo(it.date) + (it.yearly ? ' · 매년' : '');
+      if (it.yearly && d.isNextYear) sub += ' → ' + C.formatDateKo(d.targetKey).slice(0, 10) + ' 기준';
+      else if (!it.yearly && d.days > 0) sub += ' · ' + d.targetYear + '년';
+      var del = h('button', {
+        className: 'icon-btn danger', text: '✕',
+        attrs: { type: 'button', 'aria-label': it.title + ' 삭제' },
+        on: { click: function () { deleteItem('anniversaries', it.id, '기념일'); } }
+      });
+      box.appendChild(h('div', { className: cls }, [
+        h('div', { className: 'dday', text: d.label }),
+        h('div', { className: 'grow' }, [
+          h('div', { className: 'title', text: it.title }),
+          h('div', { className: 'sub', text: sub })
+        ]),
+        del
+      ]));
+    });
+  }
+
+  /* --- 쪽지 --- */
+  function renderNotes() {
+    var box = $id('noteList');
+    if (!box) return;
+    var list = visible(board.notes).slice().sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
+    clear(box);
+    var count = $id('noteCount');
+    if (count) count.textContent = list.length ? list.length + '개' : '';
+
+    if (!list.length) {
+      box.appendChild(emptyBox('아직 쪽지가 없어요', '짧은 한마디를 남겨 보세요.'));
+      return;
+    }
+    list.forEach(function (it) {
+      var del = h('button', {
+        className: 'icon-btn danger del', text: '✕',
+        attrs: { type: 'button', 'aria-label': '쪽지 삭제' },
+        on: { click: function () { deleteItem('notes', it.id, '쪽지'); } }
+      });
+      box.appendChild(h('div', { className: 'note' + (it.author === cfg.user ? ' mine' : '') }, [
+        h('div', { className: 'head' }, [
+          h('span', { className: 'who', text: it.author }),
+          h('span', { text: relTime(it.createdAt) }),
+          del
+        ]),
+        h('div', { className: 'body', text: it.text })
+      ]));
+    });
+  }
+
+  /* ================= 데이터 조작 ================= */
+  function findItem(sec, id) {
+    var arr = board[sec] || [];
+    for (var i = 0; i < arr.length; i++) if (arr[i].id === id) return arr[i];
+    return null;
+  }
+  function commit() {
+    board = C.normalizeBoard(board);
+    saveData();
+    renderAll();
+    if (syncConfigured()) schedulePush();
+  }
+  function addItem(sec, data) {
+    var now = Date.now();
+    var item = { id: C.newId(), createdAt: now, updatedAt: now };
+    Object.keys(data).forEach(function (k) { item[k] = data[k]; });
+    board[sec].push(item);
+    commit();
+    return item;
+  }
+  function deleteItem(sec, id, label) {
+    var it = findItem(sec, id);
+    if (!it) return;
+    var name = it.name || it.title || it.text || '';
+    if (!root.confirm(label + ' 「' + (name.length > 20 ? name.slice(0, 20) + '…' : name) + '」을(를) 지울까요?')) return;
+    it.deleted = true;
+    it.updatedAt = Date.now();
+    commit();
+    toast(label + '을(를) 지웠어요');
+  }
+
+  /* ================= 상태 배지 ================= */
+  function setSyncState(state, detail) {
+    sync.state = state;
+    if (detail !== undefined) sync.detail = detail;
+    renderSyncStatus();
+  }
+  function renderSyncStatus() {
+    var label = '로컬 모드';
+    if (!syncConfigured()) label = '로컬 모드';
+    else if (sync.state === 'live') label = '실시간 동기화';
+    else if (sync.state === 'syncing') label = '동기화 중';
+    else if (sync.state === 'error') label = '동기화 오류';
+    else label = '동기화 대기';
+
+    [['syncBadge', 'syncText'], ['syncBadge2', 'syncText2']].forEach(function (pair) {
+      var badge = $id(pair[0]);
+      var text = $id(pair[1]);
+      if (badge) badge.setAttribute('data-state', sync.state === 'off' ? 'local' : sync.state);
+      if (text) text.textContent = label;
+    });
+    var detail = $id('syncDetail');
+    if (detail) {
+      if (!syncConfigured()) detail.textContent = '이 폰에만 저장 중';
+      else if (sync.state === 'live') detail.textContent = '마지막 동기화 ' + timeHM(cfg.lastSyncAt || Date.now());
+      else if (sync.state === 'syncing') detail.textContent = '서버와 맞추는 중…';
+      else if (sync.state === 'error') detail.textContent = sync.lastError || '연결을 확인해 주세요';
+      else detail.textContent = '곧 연결합니다';
+    }
+  }
+
+  /* ================= 설정 화면 ================= */
+  function syncSettingsInputs() {
+    var u = $id('sbUrl'), k = $id('sbKey'), r = $id('sbRoom');
+    if (u && document.activeElement !== u) u.value = cfg.supa.url || '';
+    if (k && document.activeElement !== k) k.value = cfg.supa.key || '';
+    if (r && document.activeElement !== r) r.value = cfg.supa.room || DEFAULT_ROOM;
+  }
+
+  function openSettings() {
+    var sheet = $id('settingsSheet');
+    var back = $id('sheetBackdrop');
+    if (!sheet) return;
+    syncSettingsInputs();
+    renderSyncStatus();
+    sheet.classList.add('open');
+    sheet.setAttribute('aria-hidden', 'false');
+    if (back) back.classList.add('open');
+    document.body.style.overflow = 'hidden';
+  }
+  function closeSettings() {
+    var sheet = $id('settingsSheet');
+    var back = $id('sheetBackdrop');
+    if (!sheet) return;
+    sheet.classList.remove('open');
+    sheet.setAttribute('aria-hidden', 'true');
+    if (back) back.classList.remove('open');
+    document.body.style.overflow = '';
+  }
+
+  /* ================= Supabase 동기화 ================= */
+  function syncConfigured() {
+    return !!(cfg.supa.url && cfg.supa.key && cfg.supa.room);
+  }
+  function sbBase() {
+    return String(cfg.supa.url || '').trim().replace(/\/+$/, '');
+  }
+  function sbEndpoint() {
+    return sbBase() + '/rest/v1/couple_board';
+  }
+  function sbHeaders(extra) {
+    var hh = {
+      'apikey': cfg.supa.key,
+      'Authorization': 'Bearer ' + cfg.supa.key,
+      'Content-Type': 'application/json',
+      'Accept': 'application/json'
+    };
+    if (extra) Object.keys(extra).forEach(function (k) { hh[k] = extra[k]; });
+    return hh;
+  }
+  function roomCode() {
+    return String(cfg.supa.room || '').trim().toLowerCase().replace(/[^a-z0-9\-_]/g, '-').slice(0, 40) || DEFAULT_ROOM;
+  }
+  function friendlyError(status, body) {
+    var msg = '';
+    try { msg = (body && (body.message || body.hint || body.details)) || ''; } catch (e) { msg = ''; }
+    var lower = String(msg).toLowerCase();
+    if (status === 0) return '네트워크에 연결하지 못했어요';
+    if (status === 401 || status === 403 || lower.indexOf('invalid api key') >= 0) return 'Anon 키가 올바르지 않아요 (401)';
+    if (lower.indexOf('relation') >= 0 && lower.indexOf('does not exist') >= 0) return 'couple_board 테이블이 없어요. schema.sql을 실행해 주세요';
+    if (status === 404) return '테이블을 찾지 못했어요. schema.sql을 실행해 주세요';
+    if (lower.indexOf('row-level security') >= 0) return 'RLS 정책이 막고 있어요. schema.sql의 정책을 확인해 주세요';
+    if (status === 400) return '요청 형식이 맞지 않아요 (400) ' + (msg ? '· ' + msg : '');
+    return '동기화 실패 (' + status + ')' + (msg ? ' · ' + msg : '');
+  }
+
+  function fetchJSON(url, options, timeoutMs) {
+    return new Promise(function (resolve, reject) {
+      var done = false;
+      var timer = setTimeout(function () {
+        if (done) return;
+        done = true;
+        reject(new Error('timeout'));
+      }, timeoutMs || 12000);
+      root.fetch(url, options).then(function (res) {
+        return res.text().then(function (txt) {
+          if (done) return;
+          done = true;
+          clearTimeout(timer);
+          var data = null;
+          try { data = txt ? JSON.parse(txt) : null; } catch (e) { data = txt; }
+          resolve({ ok: res.ok, status: res.status, data: data });
+        });
+      }).then(null, function (err) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        reject(err);
+      });
+    });
+  }
+
+  function pullRemote() {
+    var url = sbEndpoint() + '?select=room,data,updated_at,updated_by&room=eq.' + encodeURIComponent(roomCode());
+    return fetchJSON(url, { method: 'GET', headers: sbHeaders(), cache: 'no-store' });
+  }
+
+  function pushRemote() {
+    var body = [{
+      room: roomCode(),
+      data: board,
+      updated_at: new Date().toISOString(),
+      updated_by: cfg.user
+    }];
+    var url = sbEndpoint() + '?on_conflict=room';
+    return fetchJSON(url, {
+      method: 'POST',
+      headers: sbHeaders({ 'Prefer': 'resolution=merge-duplicates,return=minimal' }),
+      body: JSON.stringify(body)
+    });
+  }
+
+  function syncNow(options) {
+    var opts = options || {};
+    if (!syncConfigured()) {
+      setSyncState('local');
+      if (!opts.silent) toast('먼저 Supabase 정보를 저장해 주세요');
+      return Promise.resolve(false);
+    }
+    if (sync.inFlight) return Promise.resolve(false);
+    sync.inFlight = true;
+    setSyncState('syncing');
+    return pullRemote().then(function (res) {
+      if (!res.ok) {
+        if (res.status === 404) throw new SyncError(friendlyError(res.status, res.data) + ' (room 열/테이블 확인)');
+        throw new SyncError(friendlyError(res.status, res.data));
+      }
+      var rows = Array.isArray(res.data) ? res.data : [];
+      if (!rows.length) {
+        return pushRemote().then(function (pr) {
+          if (!pr.ok) throw new SyncError(friendlyError(pr.status, pr.data));
+          sync.lastPushedFp = C.boardFingerprint(board);
+          cfg.lastSyncAt = Date.now();
+          saveCfg();
+          setSyncState('live');
+          return true;
+        });
+      }
+      var remote = C.normalizeBoard(rows[0].data);
+      var remoteFp = C.boardFingerprint(remote);
+      var merged = C.mergeBoards(board, remote);
+      var mergedFp = C.boardFingerprint(merged);
+      if (mergedFp !== C.boardFingerprint(board)) {
+        board = merged;
+        saveData();
+        renderAll();
+      }
+      if (mergedFp !== remoteFp) {
+        return pushRemote().then(function (pr) {
+          if (!pr.ok) throw new SyncError(friendlyError(pr.status, pr.data));
+          sync.lastPushedFp = mergedFp;
+          cfg.lastSyncAt = Date.now();
+          saveCfg();
+          setSyncState('live');
+          return true;
+        });
+      }
+      cfg.lastSyncAt = Date.now();
+      saveCfg();
+      setSyncState('live');
+      return true;
+    }).then(function (v) {
+      sync.inFlight = false;
+      return v;
+    }, function (err) {
+      sync.inFlight = false;
+      var m = err && err.message === 'timeout' ? '서버 응답이 없어요 (시간 초과)' : (err && err.message) || '동기화 실패';
+      sync.lastError = m;
+      setSyncState('error');
+      if (!opts.silent) toast(m);
+      return false;
+    });
+  }
+
+  function SyncError(message) { this.message = message; }
+
+  function schedulePush() {
+    clearTimeout(sync.pushTimer);
+    sync.pushTimer = setTimeout(function () { syncNow({ silent: true }); }, 900);
+  }
+
+  function startPolling(opts) {
+    var firstSilent = !(opts && opts.silent === false);
+    stopPolling();
+    if (!syncConfigured()) { setSyncState('local'); return; }
+    setSyncState(sync.state === 'error' ? 'error' : 'syncing');
+    syncNow({ silent: firstSilent });
+    sync.timer = setInterval(function () {
+      if (document.hidden) return;
+      if (!syncConfigured()) return;
+      syncNow({ silent: true });
+    }, POLL_MS);
+  }
+  function stopPolling() {
+    if (sync.timer) { clearInterval(sync.timer); sync.timer = null; }
+    clearTimeout(sync.pushTimer);
+  }
+
+  /* ================= 가져오기 / 내보내기 ================= */
+  function download(filename, text) {
+    var blob = new Blob([text], { type: 'application/json;charset=utf-8' });
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () {
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }, 300);
+  }
+
+  function exportJSON() {
+    var obj = C.exportObject(board);
+    download('우리보드-' + C.todayKey() + '.json', JSON.stringify(obj, null, 2));
+    toast('JSON 파일로 내보냈어요');
+  }
+
+  function importFromText(text) {
+    var obj;
+    try { obj = JSON.parse(text); } catch (e) {
+      var dec = C.decodeShare(String(text).trim());
+      if (!dec) { toast('JSON 형식이 아니에요'); return; }
+      obj = { data: dec };
+    }
+    var incoming = C.importObject(obj);
+    if (!incoming) { toast('우리 보드 데이터가 아니에요'); return; }
+    var before = visible(board.shopping).length + visible(board.plans).length + visible(board.anniversaries).length + visible(board.notes).length;
+    board = C.mergeBoards(board, incoming);
+    commit();
+    var after = visible(board.shopping).length + visible(board.plans).length + visible(board.anniversaries).length + visible(board.notes).length;
+    toast('가져왔어요 · 항목 ' + before + ' → ' + after + '개');
+  }
+
+  function shareLink() {
+    var code = C.encodeShare(board);
+    var base = location.origin + location.pathname;
+    return base + '#d=' + code;
+  }
+
+  function copyText(text) {
+    if (root.navigator && navigator.clipboard && navigator.clipboard.writeText) {
+      return navigator.clipboard.writeText(text);
+    }
+    return new Promise(function (resolve, reject) {
+      try {
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        resolve();
+      } catch (e) { reject(e); }
+    });
+  }
+
+  function handleShareLink() {
+    var m = /[#&]d=([A-Za-z0-9\-_]+)/.exec(location.hash || '');
+    if (!m) return;
+    var incoming = C.decodeShare(m[1]);
+    try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { location.hash = ''; }
+    if (!incoming) return;
+    var n = visible(incoming.shopping).length + visible(incoming.plans).length + visible(incoming.anniversaries).length + visible(incoming.notes).length;
+    if (!root.confirm('공유 링크의 보드(' + n + '개 항목)를 이 폰에 합칠까요?')) return;
+    board = C.mergeBoards(board, incoming);
+    commit();
+    toast('공유 보드를 합쳤어요');
+  }
+
+  /* ================= 탭 전환 ================= */
+  function switchTab(tab) {
+    if (!tab) return;
+    if (tab === 'settings') { openSettings(); return; }
+    if (['shopping', 'plans', 'ann', 'notes'].indexOf(tab) < 0) return;
+    ui.tab = tab;
+    Array.prototype.forEach.call(document.querySelectorAll('.view'), function (v) { v.classList.remove('active'); });
+    var target = $id('view-' + tab);
+    if (target) target.classList.add('active');
+    Array.prototype.forEach.call(document.querySelectorAll('[data-tab]'), function (b) {
+      var on = b.getAttribute('data-tab') === tab;
+      b.classList.toggle('active', on);
+      if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    });
+    if (root.scrollTo) root.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  /* ================= 이벤트 연결 ================= */
+  function bind() {
+    // 사용자 전환 (헤더 + 설정)
+    Array.prototype.forEach.call(document.querySelectorAll('[data-user]'), function (btn) {
+      btn.addEventListener('click', function () {
+        var u = btn.getAttribute('data-user');
+        cfg.user = C.normUser(u);
+        saveCfg();
+        renderHeader();
+        renderNotes();
+        toast('지금 사용자: ' + cfg.user);
+      });
+    });
+
+    // 탭
+    Array.prototype.forEach.call(document.querySelectorAll('[data-tab]'), function (btn) {
+      btn.addEventListener('click', function () { switchTab(btn.getAttribute('data-tab')); });
+    });
+
+    // 담당자 선택
+    Array.prototype.forEach.call(document.querySelectorAll('#shopOwner [data-owner]'), function (btn) {
+      btn.addEventListener('click', function () {
+        ui.shopOwner = btn.getAttribute('data-owner');
+        Array.prototype.forEach.call(document.querySelectorAll('#shopOwner [data-owner]'), function (b) {
+          b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
+        });
+      });
+    });
+
+    // 장보기 추가
+    $id('shopForm').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var nameEl = $id('shopName'), memoEl = $id('shopMemo');
+      var name = (nameEl.value || '').trim();
+      if (!name) { nameEl.focus(); return; }
+      addItem('shopping', { name: name, owner: ui.shopOwner, memo: (memoEl.value || '').trim(), done: false });
+      nameEl.value = '';
+      memoEl.value = '';
+      nameEl.focus();
+    });
+    $id('shopClearDone').addEventListener('click', clearCompletedShopping);
+
+    // 계획 폼 토글 + 추가
+    $id('planToggle').addEventListener('click', function () {
+      var form = $id('planForm');
+      var open = form.hidden;
+      form.hidden = !open;
+      this.setAttribute('aria-expanded', open ? 'true' : 'false');
+      this.textContent = open ? '－ 접기' : '＋ 새 계획 / 맛집 추가';
+      if (open) $id('planTitle').focus();
+    });
+    $id('planForm').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var t = $id('planTitle'), when = $id('planWhen'), memo = $id('planMemo'), link = $id('planLink');
+      var title = (t.value || '').trim();
+      if (!title) { t.focus(); return; }
+      var safe = C.safeLink(link.value);
+      if ((link.value || '').trim() && !safe) toast('지도 링크는 https:// 로 시작해야 저장돼요');
+      addItem('plans', { title: title, when: when.value || '', memo: (memo.value || '').trim(), link: safe, done: false });
+      t.value = ''; when.value = ''; memo.value = ''; link.value = '';
+      $id('planForm').hidden = true;
+      $id('planToggle').setAttribute('aria-expanded', 'false');
+      $id('planToggle').textContent = '＋ 새 계획 / 맛집 추가';
+      toast('계획을 추가했어요');
+    });
+
+    // 기념일
+    $id('annToggle').addEventListener('click', function () {
+      var form = $id('annForm');
+      var open = form.hidden;
+      form.hidden = !open;
+      this.setAttribute('aria-expanded', open ? 'true' : 'false');
+      this.textContent = open ? '－ 접기' : '＋ 기념일 추가';
+      if (open) $id('annTitle').focus();
+    });
+    $id('annYearly').addEventListener('click', function () {
+      ui.annYearly = !ui.annYearly;
+      this.setAttribute('aria-pressed', ui.annYearly ? 'true' : 'false');
+    });
+    $id('annForm').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var t = $id('annTitle'), d = $id('annDate');
+      var title = (t.value || '').trim();
+      if (!title) { t.focus(); return; }
+      if (!d.value) { d.focus(); return; }
+      addItem('anniversaries', { title: title, date: d.value, yearly: !!ui.annYearly });
+      t.value = ''; d.value = '';
+      $id('annForm').hidden = true;
+      $id('annToggle').setAttribute('aria-expanded', 'false');
+      $id('annToggle').textContent = '＋ 기념일 추가';
+      toast('기념일을 추가했어요');
+    });
+
+    // 쪽지
+    $id('noteForm').addEventListener('submit', function (e) {
+      e.preventDefault();
+      var el = $id('noteText');
+      var text = (el.value || '').trim();
+      if (!text) { el.focus(); return; }
+      addItem('notes', { author: cfg.user, text: text });
+      el.value = '';
+      el.focus();
+      toast('쪽지를 남겼어요 💌');
+    });
+
+    // 설정 시트
+    $id('sheetClose').addEventListener('click', closeSettings);
+    $id('sheetBackdrop').addEventListener('click', closeSettings);
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape') closeSettings();
+    });
+
+    // 동기화 설정
+    $id('sbSave').addEventListener('click', function () {
+      var url = ($id('sbUrl').value || '').trim();
+      var key = ($id('sbKey').value || '').trim();
+      var room = ($id('sbRoom').value || '').trim() || DEFAULT_ROOM;
+      if (!/^https?:\/\/[^\s]+$/i.test(url)) { toast('Project URL을 https://… 형식으로 넣어 주세요'); $id('sbUrl').focus(); return; }
+      if (key.length < 20) { toast('Anon Key를 붙여넣어 주세요'); $id('sbKey').focus(); return; }
+      cfg.supa.url = url;
+      cfg.supa.key = key;
+      cfg.supa.room = room;
+      saveCfg();
+      sync.state = 'syncing';
+      startPolling({ silent: false });
+      toast('저장했어요. 서버와 맞추는 중…');
+    });
+    $id('sbTest').addEventListener('click', function () {
+      var url = ($id('sbUrl').value || '').trim();
+      var key = ($id('sbKey').value || '').trim();
+      var room = ($id('sbRoom').value || '').trim() || DEFAULT_ROOM;
+      if (!/^https?:\/\/[^\s]+$/i.test(url) || key.length < 20) { toast('URL과 Anon Key를 먼저 채워 주세요'); return; }
+      var prev = { url: cfg.supa.url, key: cfg.supa.key, room: cfg.supa.room };
+      cfg.supa.url = url; cfg.supa.key = key; cfg.supa.room = room;
+      pullRemote().then(function (res) {
+        if (res.ok) {
+          var n = Array.isArray(res.data) ? res.data.length : 0;
+          toast(n ? '연결 성공 · 방에 저장된 보드가 있어요' : '연결 성공 · 이 방은 아직 비어 있어요');
+        } else {
+          toast(friendlyError(res.status, res.data));
+        }
+        cfg.supa.url = prev.url; cfg.supa.key = prev.key; cfg.supa.room = prev.room;
+      }, function () {
+        toast('서버에 연결하지 못했어요. URL을 확인해 주세요');
+        cfg.supa.url = prev.url; cfg.supa.key = prev.key; cfg.supa.room = prev.room;
+      });
+    });
+    $id('sbNow').addEventListener('click', function () {
+      if (!syncConfigured()) { toast('먼저 저장해 주세요'); return; }
+      syncNow({}).then(function (ok) { if (ok) toast('동기화 완료 ' + timeHM(Date.now())); });
+    });
+    $id('sbOff').addEventListener('click', function () {
+      if (!syncConfigured()) { toast('지금은 로컬 모드예요'); return; }
+      if (!root.confirm('실시간 동기화를 끌까요? 이 폰의 데이터는 그대로 남아요.')) return;
+      cfg.supa.url = ''; cfg.supa.key = '';
+      saveCfg();
+      stopPolling();
+      setSyncState('local');
+      toast('로컬 모드로 바꿨어요');
+    });
+
+    // 데이터
+    $id('dataExport').addEventListener('click', exportJSON);
+    $id('dataImport').addEventListener('click', function () { $id('importFile').click(); });
+    $id('importFile').addEventListener('change', function () {
+      var file = this.files && this.files[0];
+      if (!file) return;
+      var reader = new FileReader();
+      reader.onload = function () { importFromText(String(reader.result || '')); };
+      reader.onerror = function () { toast('파일을 읽지 못했어요'); };
+      reader.readAsText(file);
+      this.value = '';
+    });
+    $id('dataShare').addEventListener('click', function () {
+      var link = shareLink();
+      copyText(link).then(function () {
+        toast(link.length > 12000 ? '링크를 복사했어요 (길어서 메신저에서는 잘릴 수 있어요)' : '공유 링크를 복사했어요');
+      }, function () {
+        root.prompt('아래 링크를 복사해 주세요', link);
+      });
+    });
+    $id('dataShareApp').addEventListener('click', function () {
+      var link = shareLink();
+      if (root.navigator && navigator.share) {
+        navigator.share({ title: '우리 보드', text: '우리 보드 공유', url: link }).then(null, function () {});
+      } else {
+        copyText(link).then(function () { toast('공유 기능이 없어 링크를 복사했어요'); }, function () {
+          root.prompt('아래 링크를 복사해 주세요', link);
+        });
+      }
+    });
+    $id('dataSample').addEventListener('click', function () {
+      var n = visible(board.shopping).length + visible(board.plans).length + visible(board.anniversaries).length + visible(board.notes).length;
+      if (n && !root.confirm('샘플 항목을 함께 넣을까요? 기존 항목은 그대로 둡니다.')) return;
+      board = C.mergeBoards(board, C.sampleBoard());
+      commit();
+      toast('샘플을 넣었어요. 지우고 쓰셔도 됩니다');
+    });
+    $id('dataClear').addEventListener('click', function () {
+      var n = visible(board.shopping).length + visible(board.plans).length + visible(board.anniversaries).length + visible(board.notes).length;
+      if (!n) { toast('비울 항목이 없어요'); return; }
+      if (!root.confirm('모든 항목(' + n + '개)을 비울까요? 되돌릴 수 없어요.')) return;
+      if (!root.confirm('정말 비웁니다. 마지막 확인이에요.')) return;
+      var now = Date.now();
+      ['shopping', 'plans', 'anniversaries', 'notes'].forEach(function (sec) {
+        board[sec].forEach(function (it) { it.deleted = true; it.updatedAt = now; });
+      });
+      commit();
+      toast('모두 비웠어요');
+    });
+
+    // 설치
+    root.addEventListener('beforeinstallprompt', function (e) {
+      e.preventDefault();
+      ui.installPrompt = e;
+      var btn = $id('installBtn');
+      if (btn) btn.hidden = false;
+    });
+    $id('installBtn').addEventListener('click', function () {
+      if (!ui.installPrompt) { toast('브라우저 메뉴에서 홈 화면에 추가를 눌러 주세요'); return; }
+      ui.installPrompt.prompt();
+      ui.installPrompt = null;
+      this.hidden = true;
+    });
+    root.addEventListener('appinstalled', function () {
+      var btn = $id('installBtn');
+      if (btn) btn.hidden = true;
+      toast('홈 화면에 추가했어요 🎉');
+    });
+
+    // 화면 복귀/네트워크 복귀 시 동기화
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden && syncConfigured()) syncNow({ silent: true });
+    });
+    root.addEventListener('online', function () {
+      if (syncConfigured()) syncNow({ silent: true });
+    });
+  }
+
+  /* ================= 시작 ================= */
+  function init() {
+    loadAll();
+    if (!readLS(LS_DATA)) {
+      // 첫 실행: 빈 보드 저장
+      saveData();
+    }
+    renderAll();
+    bind();
+    handleShareLink();
+
+    // 앱 바로가기(manifest shortcuts)에서 ?tab=notes 처럼 들어오는 경우
+    var wanted = '';
+    try { wanted = (new URLSearchParams(location.search)).get('tab') || ''; } catch (e) { wanted = ''; }
+    if (wanted === 'settings') openSettings();
+    else if (wanted) switchTab(wanted);
+
+    var dayEl = $id('annDate');
+    if (dayEl) dayEl.value = '';
+
+    if (syncConfigured()) startPolling(); else setSyncState('local');
+
+    if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
+      navigator.serviceWorker.register('sw.js').then(null, function () { /* file:// 등에서는 무시 */ });
+    }
+  }
+
+  root.CoupleBoardApp = {
+    init: init,
+    _debug: {
+      board: function () { return board; },
+      cfg: function () { return cfg; },
+      render: renderAll,
+      setBoard: function (b) { board = C.normalizeBoard(b); renderAll(); },
+      syncState: function () { return sync.state; },
+      importText: importFromText,
+      shareCode: function () { return C.encodeShare(board); }
+    }
+  };
+
+  if (typeof document !== 'undefined') {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+    else init();
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : this);

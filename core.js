@@ -1,0 +1,426 @@
+/* ==========================================================================
+   우리 보드 (couple-board) — core.js
+   DOM을 전혀 쓰지 않는 순수 로직: 날짜/D-Day 계산, 데이터 정규화, 병합,
+   공유 링크 인코딩, 샘플 데이터. 브라우저와 테스트(quickjs) 양쪽에서 동작.
+   ========================================================================== */
+(function (root) {
+  'use strict';
+
+  var APP_ID = 'couple-board';
+  var DATA_VERSION = 1;
+  var USERS = ['영래', '은빈'];
+  var OWNERS = ['아무나', '영래', '은빈'];
+  var DAY = 86400000;
+  var TOMBSTONE_DAYS = 30;
+
+  /* ---------- 기본 유틸 ---------- */
+  function pad2(n) { return (n < 10 ? '0' : '') + n; }
+  function num(v) { var n = Number(v); return isFinite(n) ? n : 0; }
+  function str(v, max) {
+    var s = (v === null || v === undefined) ? '' : String(v);
+    s = s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, '');
+    s = s.replace(/\s+\n/g, '\n').replace(/[ \t]{2,}/g, ' ');
+    if (max && s.length > max) s = s.slice(0, max);
+    return s;
+  }
+  function clone(o) { return JSON.parse(JSON.stringify(o)); }
+  function isLeap(y) { return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0; }
+
+  function newId() {
+    return Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  }
+
+  function todayKey(now) {
+    var d = now ? new Date(now) : new Date();
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  }
+
+  function parseDateKey(key) {
+    if (typeof key !== 'string') return null;
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key.trim());
+    if (!m) return null;
+    var y = parseInt(m[1], 10), mo = parseInt(m[2], 10), d = parseInt(m[3], 10);
+    if (mo < 1 || mo > 12 || d < 1 || d > 31) return null;
+    var probe = new Date(Date.UTC(y, mo - 1, d));
+    if (probe.getUTCFullYear() !== y || probe.getUTCMonth() !== mo - 1 || probe.getUTCDate() !== d) return null;
+    return { y: y, m: mo, d: d };
+  }
+
+  function addDaysKey(key, days) {
+    var p = parseDateKey(key);
+    if (!p) return '';
+    var t = new Date(Date.UTC(p.y, p.m - 1, p.d) + days * DAY);
+    return t.getUTCFullYear() + '-' + pad2(t.getUTCMonth() + 1) + '-' + pad2(t.getUTCDate());
+  }
+
+  /* 연도별 실제 발생일(2월 29일은 평년이면 3월 1일로) */
+  function occurrenceKey(year, m, d) {
+    if (m === 2 && d === 29 && !isLeap(year)) return year + '-03-01';
+    return year + '-' + pad2(m) + '-' + pad2(d);
+  }
+
+  /* ---------- D-Day ---------- */
+  /* 반환: { days, label, targetKey, targetYear, isNextYear }
+     days > 0  : D-12
+     days === 0: D-DAY
+     days < 0  : D+100 (지난 한 번짜리 일정) */
+  function computeDday(dateKey, yearly, todayStr) {
+    var p = parseDateKey(dateKey);
+    var t = parseDateKey(todayStr || todayKey());
+    if (!p || !t) return null;
+
+    var todayUtc = Date.UTC(t.y, t.m - 1, t.d);
+    var targetKey, targetYear, isNextYear = false;
+
+    if (yearly) {
+      var key = occurrenceKey(t.y, p.m, p.d);
+      var q = parseDateKey(key);
+      var utc = Date.UTC(q.y, q.m - 1, q.d);
+      if (utc < todayUtc) {
+        targetYear = t.y + 1;
+        targetKey = occurrenceKey(targetYear, p.m, p.d);
+        isNextYear = true;
+      } else {
+        targetYear = t.y;
+        targetKey = key;
+      }
+    } else {
+      targetYear = p.y;
+      targetKey = dateKey;
+    }
+
+    var tp = parseDateKey(targetKey);
+    var targetUtc = Date.UTC(tp.y, tp.m - 1, tp.d);
+    var days = Math.round((targetUtc - todayUtc) / DAY);
+
+    var label;
+    if (days === 0) label = 'D-DAY';
+    else if (days > 0) label = 'D-' + days;
+    else label = 'D+' + (-days);
+
+    return {
+      days: days,
+      label: label,
+      targetKey: targetKey,
+      targetYear: targetYear,
+      isNextYear: isNextYear
+    };
+  }
+
+  /* 가까운 순: 다가오는 일정(days>=0) 오름차순 → 지난 일정은 최근 것부터 */
+  function ddaySortKey(item, todayStr) {
+    var r = computeDday(item && item.date, !!(item && item.yearly), todayStr);
+    if (!r) return Infinity;
+    return r.days >= 0 ? r.days : 1000000 + (-r.days);
+  }
+
+  function sortAnniversaries(list, todayStr) {
+    return (list || []).filter(function (x) { return !x.deleted; }).sort(function (a, b) {
+      var ka = ddaySortKey(a, todayStr), kb = ddaySortKey(b, todayStr);
+      if (ka !== kb) return ka - kb;
+      return String(a.title || '').localeCompare(String(b.title || ''), 'ko');
+    });
+  }
+
+  /* ---------- 보드 구조 ---------- */
+  function emptyBoard() {
+    return { shopping: [], plans: [], anniversaries: [], notes: [] };
+  }
+
+  function normOwner(v) { return OWNERS.indexOf(v) >= 0 ? v : '아무나'; }
+  function normUser(v) { return USERS.indexOf(v) >= 0 ? v : USERS[0]; }
+  function safeLink(v) {
+    var s = str(v, 500).trim();
+    if (!s) return '';
+    if (!/^https?:\/\/[^\s]+$/i.test(s)) return '';
+    return s;
+  }
+
+  function normItem(sec, raw) {
+    var now = Date.now();
+    var it = {};
+    it.id = str(raw.id, 40).trim() || newId();
+    if (sec === 'shopping') {
+      it.name = str(raw.name, 80).trim();
+      it.owner = normOwner(raw.owner);
+      it.memo = str(raw.memo, 120).trim();
+      it.done = !!raw.done;
+    } else if (sec === 'plans') {
+      it.title = str(raw.title, 80).trim();
+      it.when = parseDateKey(raw.when) ? raw.when : '';
+      it.memo = str(raw.memo, 200).trim();
+      it.link = safeLink(raw.link);
+      it.done = !!raw.done;
+    } else if (sec === 'anniversaries') {
+      it.title = str(raw.title, 80).trim();
+      it.date = parseDateKey(raw.date) ? raw.date : '';
+      it.yearly = !!raw.yearly;
+    } else {
+      it.author = normUser(raw.author);
+      it.text = str(raw.text, 300).trim();
+    }
+    it.createdAt = num(raw.createdAt) || now;
+    it.updatedAt = num(raw.updatedAt) || it.createdAt;
+    if (raw.deleted === true) it.deleted = true;
+    return it;
+  }
+
+  /* 저장/가져오기/동기화 전에 항상 통과시키는 정규화 */
+  function normalizeBoard(raw) {
+    var out = emptyBoard();
+    if (!raw || typeof raw !== 'object') return out;
+    var sections = { shopping: 'name', plans: 'title', anniversaries: 'date', notes: 'text' };
+    Object.keys(sections).forEach(function (sec) {
+      var arr = Array.isArray(raw[sec]) ? raw[sec] : [];
+      var seen = {};
+      var list = [];
+      for (var i = 0; i < arr.length; i++) {
+        var it = arr[i];
+        if (!it || typeof it !== 'object') continue;
+        var n = normItem(sec, it);
+        if (!n.id || seen[n.id]) n.id = newId();
+        seen[n.id] = true;
+        // 필수 값이 비어 있는 항목은 버린다(삭제 표시는 유지)
+        var must = sections[sec];
+        if (!n[must] && !n.deleted) continue;
+        list.push(n);
+      }
+      out[sec] = list;
+    });
+    return out;
+  }
+
+  /* ---------- 병합 (항목 단위 최신 우선 + 30일 삭제 기록) ---------- */
+  function canonical(item) {
+    // 정규화된 항목은 키 순서가 고정이므로 문자열 비교로 결정적 tie-break 가능
+    return JSON.stringify(item);
+  }
+
+  function mergeBoards(base, incoming, now) {
+    var nowMs = num(now) || Date.now();
+    var cutoff = nowMs - TOMBSTONE_DAYS * DAY;
+    var merged = emptyBoard();
+    ['shopping', 'plans', 'anniversaries', 'notes'].forEach(function (sec) {
+      var map = {}, order = [];
+      function take(list) {
+        (list || []).forEach(function (raw) {
+          if (!raw || !raw.id) return;
+          var item = normItem(sec, raw);
+          var prev = map[item.id];
+          if (!prev) {
+            map[item.id] = item;
+            order.push(item.id);
+            return;
+          }
+          var a = num(prev.updatedAt), b = num(item.updatedAt);
+          var newer = b > a;
+          if (b === a) {
+            // 같은 시각이면 삭제를 우선하고, 그다음은 문자열 비교로 결정적으로 수렴시킨다
+            if (item.deleted && !prev.deleted) newer = true;
+            else if (!!item.deleted === !!prev.deleted) newer = canonical(item) > canonical(prev);
+          }
+          if (newer) map[item.id] = item;
+        });
+      }
+      take(base && base[sec]);
+      take(incoming && incoming[sec]);
+      var out = [];
+      order.forEach(function (id) {
+        var it = map[id];
+        if (it.deleted) {
+          if (num(it.updatedAt) >= cutoff) out.push(it); // 오래된 삭제 기록은 정리
+          return;
+        }
+        out.push(it);
+      });
+      merged[sec] = out;
+    });
+    return merged;
+  }
+
+  /* 변경 감지를 위한 지문(항목 순서에 흔들리지 않게 id 정렬) */
+  function boardFingerprint(board) {
+    var b = normalizeBoard(board || {});
+    ['shopping', 'plans', 'anniversaries', 'notes'].forEach(function (sec) {
+      b[sec].sort(function (x, y) { return x.id < y.id ? -1 : x.id > y.id ? 1 : 0; });
+    });
+    return JSON.stringify(b);
+  }
+
+  /* ---------- 공유 링크 (Base64URL, 외부 라이브러리 없이) ---------- */
+  var B64 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+
+  function utf8Encode(s) {
+    var bytes = [];
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charCodeAt(i);
+      if (c >= 0xD800 && c <= 0xDBFF && i + 1 < s.length) {
+        var c2 = s.charCodeAt(i + 1);
+        if (c2 >= 0xDC00 && c2 <= 0xDFFF) {
+          c = 0x10000 + ((c - 0xD800) << 10) + (c2 - 0xDC00);
+          i++;
+        }
+      }
+      if (c < 0x80) bytes.push(c);
+      else if (c < 0x800) bytes.push(0xC0 | (c >> 6), 0x80 | (c & 63));
+      else if (c < 0x10000) bytes.push(0xE0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+      else bytes.push(0xF0 | (c >> 18), 0x80 | ((c >> 12) & 63), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+    }
+    return bytes;
+  }
+
+  function utf8Decode(bytes) {
+    var out = '', i = 0;
+    while (i < bytes.length) {
+      var b = bytes[i++];
+      var c;
+      if (b < 0x80) c = b;
+      else if (b >= 0xC0 && b < 0xE0) c = ((b & 31) << 6) | (bytes[i++] & 63);
+      else if (b >= 0xE0 && b < 0xF0) c = ((b & 15) << 12) | ((bytes[i++] & 63) << 6) | (bytes[i++] & 63);
+      else c = ((b & 7) << 18) | ((bytes[i++] & 63) << 12) | ((bytes[i++] & 63) << 6) | (bytes[i++] & 63);
+      if (c > 0xFFFF) {
+        c -= 0x10000;
+        out += String.fromCharCode(0xD800 + (c >> 10), 0xDC00 + (c & 1023));
+      } else out += String.fromCharCode(c);
+    }
+    return out;
+  }
+
+  function b64UrlEncode(bytes) {
+    var out = '';
+    for (var i = 0; i < bytes.length; i += 3) {
+      var b0 = bytes[i], b1 = bytes[i + 1], b2 = bytes[i + 2];
+      out += B64[b0 >> 2];
+      out += B64[((b0 & 3) << 4) | ((b1 === undefined ? 0 : b1) >> 4)];
+      if (b1 === undefined) break;
+      out += B64[((b1 & 15) << 2) | ((b2 === undefined ? 0 : b2) >> 6)];
+      if (b2 === undefined) break;
+      out += B64[b2 & 63];
+    }
+    return out;
+  }
+
+  function b64UrlDecode(s) {
+    var clean = String(s || '').replace(/[^A-Za-z0-9\-_]/g, '');
+    var bytes = [];
+    for (var i = 0; i < clean.length; i += 4) {
+      var c0 = B64.indexOf(clean[i]);
+      var c1 = B64.indexOf(clean[i + 1]);
+      var c2 = clean[i + 2] === undefined ? -1 : B64.indexOf(clean[i + 2]);
+      var c3 = clean[i + 3] === undefined ? -1 : B64.indexOf(clean[i + 3]);
+      if (c0 < 0 || c1 < 0) break;
+      bytes.push((c0 << 2) | (c1 >> 4));
+      if (c2 >= 0) bytes.push(((c1 & 15) << 4) | (c2 >> 2));
+      if (c3 >= 0) bytes.push(((c2 & 3) << 6) | c3);
+    }
+    return bytes;
+  }
+
+  function encodeShare(board) {
+    var payload = { a: APP_ID, v: DATA_VERSION, d: normalizeBoard(board) };
+    return b64UrlEncode(utf8Encode(JSON.stringify(payload)));
+  }
+
+  function decodeShare(code) {
+    try {
+      var obj = JSON.parse(utf8Decode(b64UrlDecode(code)));
+      if (!obj || obj.a !== APP_ID || !obj.d) return null;
+      return normalizeBoard(obj.d);
+    } catch (e) { return null; }
+  }
+
+  /* JSON 내보내기/가져오기 형식 */
+  function exportObject(board) {
+    return {
+      app: APP_ID,
+      version: DATA_VERSION,
+      exportedAt: new Date().toISOString(),
+      data: normalizeBoard(board)
+    };
+  }
+
+  function importObject(obj) {
+    if (!obj || typeof obj !== 'object') return null;
+    var d = obj.data || obj.board || (obj.shopping || obj.plans || obj.anniversaries || obj.notes ? obj : null);
+    if (!d) return null;
+    return normalizeBoard(d);
+  }
+
+  /* ---------- 샘플 데이터 (모두 '샘플' 표기, 언제든 지울 수 있음) ---------- */
+  function sampleBoard(todayStr) {
+    var base = parseDateKey(todayStr || todayKey()) ? (todayStr || todayKey()) : todayKey();
+    var now = Date.now();
+    var mk = function (o) {
+      o.createdAt = o.createdAt || now;
+      o.updatedAt = o.updatedAt || now;
+      return o;
+    };
+    return normalizeBoard({
+      shopping: [
+        mk({ id: 'sample-shop-1', name: '우유 1L', owner: '아무나', memo: '저지방으로' }),
+        mk({ id: 'sample-shop-2', name: '계란 한 판', owner: '영래', memo: '' }),
+        mk({ id: 'sample-shop-3', name: '주말 김치거리', owner: '은빈', memo: '대형마트' })
+      ],
+      plans: [
+        mk({ id: 'sample-plan-1', title: '이번 주말 남산 둘레길 산책', when: addDaysKey(base, 2), memo: '날씨 보구 오전에 출발', link: '' }),
+        mk({ id: 'sample-plan-2', title: '샘플: 가 보고 싶은 파스타집', when: '', memo: '주말 저녁 예약해 보기', link: '' })
+      ],
+      anniversaries: [
+        mk({ id: 'sample-ann-1', title: '샘플 기념일 (날짜를 고쳐 주세요)', date: addDaysKey(base, 30), yearly: false })
+      ],
+      notes: [
+        mk({ id: 'sample-note-1', author: '영래', text: '샘플 쪽지예요. 자유롭게 지우고 쓰세요 :)' })
+      ]
+    });
+  }
+
+  /* ---------- 카운트/표시 도우미 ---------- */
+  function remainingCount(list) {
+    return (list || []).filter(function (x) { return !x.deleted && !x.done; }).length;
+  }
+  function doneCount(list) {
+    return (list || []).filter(function (x) { return !x.deleted && x.done; }).length;
+  }
+
+  function formatDateKo(key) {
+    var p = parseDateKey(key);
+    if (!p) return '';
+    var d = new Date(Date.UTC(p.y, p.m - 1, p.d));
+    var wd = ['일', '월', '화', '수', '목', '금', '토'][d.getUTCDay()];
+    return p.y + '.' + pad2(p.m) + '.' + pad2(p.d) + ' (' + wd + ')';
+  }
+
+  var Core = {
+    APP_ID: APP_ID,
+    DATA_VERSION: DATA_VERSION,
+    USERS: USERS,
+    OWNERS: OWNERS,
+    TOMBSTONE_DAYS: TOMBSTONE_DAYS,
+    DAY: DAY,
+    pad2: pad2,
+    newId: newId,
+    todayKey: todayKey,
+    parseDateKey: parseDateKey,
+    addDaysKey: addDaysKey,
+    computeDday: computeDday,
+    ddaySortKey: ddaySortKey,
+    sortAnniversaries: sortAnniversaries,
+    emptyBoard: emptyBoard,
+    normalizeBoard: normalizeBoard,
+    mergeBoards: mergeBoards,
+    boardFingerprint: boardFingerprint,
+    encodeShare: encodeShare,
+    decodeShare: decodeShare,
+    exportObject: exportObject,
+    importObject: importObject,
+    sampleBoard: sampleBoard,
+    remainingCount: remainingCount,
+    doneCount: doneCount,
+    formatDateKo: formatDateKo,
+    normUser: normUser,
+    safeLink: safeLink
+  };
+
+  root.CoupleBoardCore = Core;
+  if (typeof module !== 'undefined' && module.exports) module.exports = Core;
+})(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -1,0 +1,26 @@
+{
+  "id": "couple-board-uri",
+  "name": "우리 보드 — 영래 & 은빈",
+  "short_name": "우리 보드",
+  "description": "영래와 은빈이 함께 쓰는 장보기·주말 계획·기념일·한줄 쪽지 미니 보드",
+  "lang": "ko",
+  "dir": "ltr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait",
+  "background_color": "#fdf6f3",
+  "theme_color": "#e8556d",
+  "categories": ["lifestyle", "productivity"],
+  "icons": [
+    { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" },
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "장보기", "short_name": "장보기", "url": "./?tab=shopping", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] },
+    { "name": "한줄 쪽지", "short_name": "쪽지", "url": "./?tab=notes", "icons": [{ "src": "icon-192.png", "sizes": "192x192" }] }
+  ]
+}

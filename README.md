@@ -1,0 +1,118 @@
+# 💑 우리 보드 (couple-board)
+
+영래 & 은빈이 안드로이드·아이폰에서 함께 쓰는 **모바일 우선 PWA** 미니 보드입니다.
+장보기, 주말·데이트 계획, 기념일 D-DAY, 한줄 쪽지를 한 화면에서 주고받습니다.
+
+- 설치 없이 브라우저로 열고, **홈 화면에 추가**하면 일반 앱처럼 쓸 수 있어요.
+- 인터넷이 없어도 열리고 저장됩니다(로컬 저장 → 나중에 자동 재전송).
+- 두 분 폰을 실시간으로 맞추고 싶으면 **Supabase 무료 프로젝트**를 5분 만에 연결하면 됩니다.
+
+## 파일 구성
+
+| 파일 | 설명 |
+|---|---|
+| `index.html` | 화면 전체(하단 탭바·설정 시트·한국어 UI) |
+| `styles.css` | 모바일 우선 디자인, iOS/Android 안전 영역·다크 모드 |
+| `core.js` | D-DAY 계산, 데이터 정규화, 항목 단위 병합, 공유 링크 인코딩 (DOM 없음) |
+| `app.js` | 화면 렌더링, 이벤트, 저장(localStorage), Supabase REST 동기화(5초 폴링) |
+| `manifest.json` | PWA 설치 정보(standalone, 테마색, 아이콘) |
+| `sw.js` | 오프라인 캐시 Service Worker |
+| `icon.svg` / `icon-192.png` / `icon-512.png` / `icon-180.png` / `icon-maskable-512.png` | 앱 아이콘 |
+| `schema.sql` | Supabase에 그대로 붙여넣는 테이블·RLS 정책 |
+| `README.md` | 이 문서 |
+
+빌드 과정은 없습니다. 파일을 그대로 웹에 올리면 끝입니다.
+
+## 1) 폰에 설치하기 (3분)
+
+PWA는 `https://` 주소에서 열어야 설치·오프라인이 완전히 동작합니다.
+아래 2)처럼 GitHub Pages에 올린 뒤 주소를 열어 주세요.
+
+- **아이폰(사파리)**: 공유 버튼 → **홈 화면에 추가**
+- **안드로이드(크롬)**: 오른쪽 위 ⋮ → **앱 설치** 또는 **홈 화면에 추가**
+  (앱 안 ⚙️ 설정 → 앱 설치에 버튼이 있으면 그걸 눌러도 됩니다)
+
+두 분 폰 각각에서 한 번씩 추가해 주세요.
+
+## 2) GitHub Pages에 올리기 (3분)
+
+**방법 A — 웹에서 바로 (터미널 필요 없음)**
+
+1. github.com 에서 새 저장소를 만든다 (예: `couple-board`, Public).
+2. **Add file → Upload files** 로 이 폴더의 파일 전부를 올리고 Commit.
+3. 저장소 → **Settings → Pages** → Source: `Deploy from a branch`, Branch: `main` / `/ (root)` → Save.
+4. 1~2분 뒤 `https://아이디.github.io/couple-board/` 주소가 열립니다. 이 주소를 두 분 폰에 저장하세요.
+
+**방법 B — 터미널**
+
+```bash
+cd couple-board
+git init && git add . && git commit -m "우리 보드"
+git branch -M main
+git remote add origin https://github.com/<아이디>/couple-board.git
+git push -u origin main
+# GitHub → Settings → Pages 에서 main / root 선택
+```
+
+**다른 정적 호스팅도 됩니다**: Netlify Drop(netlify.com/drop)에 폴더를 끌어다 놓으면 30초 만에 https 주소가 생깁니다. Cloudflare Pages, Vercel도 동일.
+
+> 참고: `file://`로 열면 화면과 저장은 되지만 Service Worker(오프라인 캐시)와 설치는 동작하지 않습니다.
+
+## 3) Supabase 실시간 동기화 (5분)
+
+로컬 모드만으로도 모든 기능이 100% 동작합니다. 두 분 폰이 서로 맞춰지게 하려면 아래 순서대로 하세요.
+
+1. **프로젝트 만들기** — [supabase.com](https://supabase.com) 로그인 → **New project** → 이름·비밀번호·지역(Northeast Asia – Seoul) 선택 → 생성(1~2분).
+2. **표 만들기** — 왼쪽 **SQL Editor → New query** → 이 폴더의 `schema.sql` 내용을 통째로 붙여넣고 **Run**.
+   "Success. No rows returned" 또는 결과 표가 나오면 성공입니다.
+3. **키 복사** — **Project Settings → API** 에서
+   - `Project URL` (예: `https://abcdefgh.supabase.co`)
+   - `anon` `public` 키 (긴 `eyJ...` 문자열)
+4. **앱에 넣기** — 각 폰에서 우리 보드 → ⚙️ **설정 → 실시간 동기화** 에 URL·Anon Key·**방 코드**를 넣고 **저장하고 동기화**.
+   - 방 코드는 두 분이 같은 값이면 됩니다. 기본값 `youngrae-eunbin`.
+   - 보안을 위해 뒤에 임의 문자를 붙이는 걸 권합니다: `youngrae-eunbin-7f3k9q`
+5. 상단 배지가 **로컬 모드 → 실시간 동기화** 로 바뀌면 완료. 한쪽에서 장보기를 추가하고 5초쯤 기다리면 다른 폰에 나타납니다.
+
+### 어떻게 맞춰지나요?
+
+- 앱이 **5초마다** Supabase의 `couple_board` 표에서 방 코드 행을 읽습니다(화면이 꺼져 있으면 쉼, 다시 켜면 즉시).
+- 항목마다 `updatedAt`(수정 시각)이 있어서 **항목 단위로 최신 것을 남기고 합칩니다.** 두 사람이 동시에 다른 항목을 추가해도 서로 지우지 않습니다.
+- 삭제는 즉시 지우지 않고 30일 동안 `deleted` 표시(무덤)로 남겨, 다른 폰에서 되살아나지 않게 합니다. 30일 뒤 자동 정리됩니다.
+- 오프라인이었다가 연결되면 자동으로 한 번 맞춥니다. 실패해도 로컬 데이터는 그대로입니다.
+
+## 4) 데이터 백업·이전
+
+⚙️ 설정 → 데이터
+
+- **JSON 내보내기**: `우리보드-YYYY-MM-DD.json` 파일로 저장(카톡·드라이브 보관용).
+- **JSON 가져오기**: 파일을 고르면 기존 항목을 지우지 않고 **합칩니다**.
+- **공유 링크 복사 / 카톡으로 공유**: 보드 전체가 링크 하나에 담깁니다. 받은 사람이 링크를 열면 "합칠까요?"라고 물어봅니다.
+- **샘플 넣기**: 사용법을 익힐 때만. 전부 지우고 쓰셔도 됩니다.
+- **전체 비우기**: 두 번 확인 후 모두 삭제(동기화 중이면 상대 폰에서도 지워집니다).
+
+## 5) 문제 해결
+
+| 증상 | 원인 / 해결 |
+|---|---|
+| `Anon 키가 올바르지 않아요 (401)` | Project Settings → API의 **anon public** 키를 다시 복사(service_role 키 아님) |
+| `couple_board 테이블이 없어요` | SQL Editor에서 `schema.sql`을 실행 |
+| `RLS 정책이 막고 있어요` | `schema.sql`의 3) RLS 부분을 다시 실행 |
+| 계속 `로컬 모드` | URL이 `https://….supabase.co` 형식인지, 방 코드가 두 폰에서 같은지 확인 |
+| 아이폰에서 알림이 안 와요 | 이 앱은 알림을 쓰지 않습니다(서버 푸시 없음). 필요하면 알려 주세요 |
+| 홈 화면 추가 버튼이 없어요 | iOS는 사파리 공유 메뉴에서만 됩니다. 안드로이드는 Chrome 메뉴를 쓰세요 |
+| 예전 화면이 보여요 | 새로고침 한 번, 또는 앱을 완전히 닫았다 열기(Service Worker 갱신) |
+
+## 6) 보안 참고
+
+- `anon` 키는 **공개 키**입니다. 위 정책은 `couple_board` 표 하나만 열어 두지만, **URL + anon 키 + 방 코드**를 아는 사람은 그 보드를 읽고 쓸 수 있습니다. 방 코드를 추측하기 어렵게 만드세요.
+- 카드번호·비밀번호·주민번호 같은 민감 정보는 적지 마세요.
+- 더 엄격하게 하려면 Supabase Auth 로그인을 붙이고 RLS를 `auth.uid()` 기준으로 바꾸면 됩니다(현재 앱은 anon 키 방식).
+
+## 7) 개발 메모
+
+- 외부 라이브러리·CDN·빌드 도구를 쓰지 않습니다(오프라인·속도·수명).
+- 날짜 계산은 UTC 자정 기준으로 일수를 세어 서머타임·시간대 영향을 받지 않습니다. 2월 29일 기념일은 평년에 3월 1일로 계산합니다.
+- 주요 함수: `computeDday(date, yearly, today)`, `mergeBoards(local, remote)`, `encodeShare/decodeShare`, `normalizeBoard`.
+- 검증: quickjs(Python 바인딩)로 `core.js` 단위 테스트 + DOM 스텁으로 화면 조작 테스트를 돌렸습니다.
+
+버전 1.0 · 만든 날 2026-11-27

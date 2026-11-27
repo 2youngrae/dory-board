@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="우리 보드 아이콘">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f2708a"/>
+      <stop offset="0.55" stop-color="#ea5a72"/>
+      <stop offset="1" stop-color="#f79a6a"/>
+    </linearGradient>
+    <linearGradient id="shine" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffffff" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#ffffff" stop-opacity="0"/>
+    </linearGradient>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#8d2438" flood-opacity="0.28"/>
+    </filter>
+  </defs>
+
+  <rect width="512" height="512" rx="112" fill="url(#g)"/>
+  <path d="M0 112C0 50 50 0 112 0h288c62 0 112 50 112 112v96C384 128 128 128 0 208z" fill="url(#shine)"/>
+
+  <g filter="url(#soft)">
+    <path d="M256 444c-9 0-18-3-26-9C120 352 64 282 64 196c0-62 46-104 106-104 38 0 68 20 86 50 18-30 48-50 86-50 60 0 106 42 106 104 0 86-56 156-166 239-8 6-17 9-26 9z"
+          fill="#ffffff"/>
+    <path d="M196 150c-24 0-43 10-55 27 10-8 23-13 38-13 21 0 38 10 49 26-8-25-17-40-32-40z" fill="#ffe7eb" opacity="0.95"/>
+  </g>
+</svg>

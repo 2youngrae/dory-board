@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
+<title>우리 보드 · 영래 &amp; 은빈</title>
+<meta name="description" content="영래와 은빈이 함께 쓰는 장보기·주말 계획·기념일·한줄 쪽지 미니 보드">
+<meta name="theme-color" content="#e8556d">
+<meta name="color-scheme" content="light dark">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="icon" href="icon-192.png" sizes="192x192" type="image/png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="우리 보드">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <img src="icon.svg" alt="" width="34" height="34">
+      <div>
+        <h1>우리 보드</h1>
+        <p class="sub">
+          <span class="sync-badge" id="syncBadge" data-state="local" title="동기화 상태">
+            <span class="dot" aria-hidden="true"></span><span id="syncText">로컬 모드</span>
+          </span>
+        </p>
+      </div>
+    </div>
+    <div class="user-switch" role="group" aria-label="현재 사용자">
+      <button type="button" data-user="영래" aria-pressed="true">영래</button>
+      <button type="button" data-user="은빈" aria-pressed="false">은빈</button>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- ============ 장보기 ============ -->
+    <section class="view active" id="view-shopping" aria-labelledby="h-shopping">
+      <div class="view-head">
+        <h2 id="h-shopping">🛒 장보기</h2>
+        <span class="count" id="shopCount"></span>
+      </div>
+
+      <form class="form" id="shopForm" autocomplete="off">
+        <div class="row">
+          <input type="text" id="shopName" placeholder="살 것 (예: 우유 1L)" maxlength="80" aria-label="장볼 것" required>
+          <button class="btn primary add" type="submit">추가</button>
+        </div>
+        <div class="row">
+          <div class="seg" id="shopOwner" role="group" aria-label="담당자">
+            <button type="button" data-owner="아무나" aria-pressed="true">아무나</button>
+            <button type="button" data-owner="영래" aria-pressed="false">영래</button>
+            <button type="button" data-owner="은빈" aria-pressed="false">은빈</button>
+          </div>
+        </div>
+        <div class="row">
+          <input type="text" id="shopMemo" placeholder="메모 (선택) 예: 저지방으로" maxlength="120" aria-label="메모">
+        </div>
+      </form>
+
+      <div id="shopList" class="list"></div>
+      <div class="btn-row" id="shopClearRow" style="margin-top:10px">
+        <button type="button" class="btn small" id="shopClearDone">완료한 것 비우기</button>
+      </div>
+    </section>
+
+    <!-- ============ 주말·데이트 ============ -->
+    <section class="view" id="view-plans" aria-labelledby="h-plans">
+      <div class="view-head">
+        <h2 id="h-plans">🗓️ 주말·데이트</h2>
+        <span class="count" id="planCount"></span>
+      </div>
+
+      <button type="button" class="btn wide ghost" id="planToggle" style="margin-bottom:10px" aria-expanded="false" aria-controls="planForm">＋ 새 계획 / 맛집 추가</button>
+
+      <form class="form" id="planForm" autocomplete="off" hidden>
+        <div class="row">
+          <input type="text" id="planTitle" placeholder="제목 (예: 남산 산책, 가고 싶은 파스타집)" maxlength="80" aria-label="제목" required>
+        </div>
+        <div class="row">
+          <input type="date" id="planWhen" aria-label="날짜(선택)">
+        </div>
+        <div class="row">
+          <input type="text" id="planMemo" placeholder="메모 / 주소 (선택)" maxlength="200" aria-label="메모">
+        </div>
+        <div class="row">
+          <input type="url" id="planLink" placeholder="지도 링크 (선택) https://..." maxlength="500" aria-label="지도 링크" inputmode="url">
+        </div>
+        <div class="row">
+          <button class="btn primary wide" type="submit">추가하기</button>
+        </div>
+      </form>
+
+      <div id="planList" class="list"></div>
+    </section>
+
+    <!-- ============ 기념일 ============ -->
+    <section class="view" id="view-ann" aria-labelledby="h-ann">
+      <div class="view-head">
+        <h2 id="h-ann">🎉 기념일</h2>
+        <span class="count" id="annCount"></span>
+      </div>
+
+      <button type="button" class="btn wide ghost" id="annToggle" style="margin-bottom:10px" aria-expanded="false" aria-controls="annForm">＋ 기념일 추가</button>
+
+      <form class="form" id="annForm" autocomplete="off" hidden>
+        <div class="row">
+          <input type="text" id="annTitle" placeholder="기념일 이름 (예: 결혼기념일, 생일)" maxlength="80" aria-label="기념일 이름" required>
+        </div>
+        <div class="row">
+          <input type="date" id="annDate" aria-label="날짜" required>
+        </div>
+        <div class="row">
+          <div class="seg" role="group" aria-label="반복 여부">
+            <button type="button" id="annYearly" aria-pressed="true">매년 반복</button>
+          </div>
+          <button class="btn primary" type="submit" style="margin-left:auto">추가</button>
+        </div>
+      </form>
+
+      <div id="annList" class="list"></div>
+    </section>
+
+    <!-- ============ 한줄 쪽지 ============ -->
+    <section class="view" id="view-notes" aria-labelledby="h-notes">
+      <div class="view-head">
+        <h2 id="h-notes">💌 한줄 쪽지</h2>
+        <span class="count" id="noteCount"></span>
+      </div>
+
+      <form class="form" id="noteForm" autocomplete="off">
+        <div class="row">
+          <input type="text" id="noteText" placeholder="은빈 님에게 한마디 (예: 오늘 고마웠어 💕)" maxlength="300" aria-label="쪽지 내용" required>
+          <button class="btn primary add" type="submit">보내기</button>
+        </div>
+      </form>
+
+      <div id="noteList" class="list"></div>
+    </section>
+  </main>
+
+  <nav class="tabbar" aria-label="메뉴">
+    <button type="button" data-tab="shopping" class="active" aria-current="page"><span class="ico">🛒</span>장보기</button>
+    <button type="button" data-tab="plans"><span class="ico">🗓️</span>주말·데이트</button>
+    <button type="button" data-tab="ann"><span class="ico">🎉</span>기념일</button>
+    <button type="button" data-tab="notes"><span class="ico">💌</span>쪽지</button>
+    <button type="button" data-tab="settings"><span class="ico">⚙️</span>설정</button>
+  </nav>
+</div>
+
+<!-- ============ 설정 시트 ============ -->
+<div class="sheet-backdrop" id="sheetBackdrop"></div>
+<div class="sheet" id="settingsSheet" role="dialog" aria-modal="true" aria-labelledby="h-settings" aria-hidden="true">
+  <div class="handle">
+    <div class="bar" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <h2 id="h-settings">⚙️ 설정</h2>
+      <button type="button" class="icon-btn" id="sheetClose" aria-label="닫기">✕</button>
+    </div>
+  </div>
+
+  <div class="body">
+    <div class="section">
+      <h3>지금 쓰는 사람</h3>
+      <div class="card">
+        <div class="seg" id="settingsUser" role="group" aria-label="현재 사용자">
+          <button type="button" data-user="영래" aria-pressed="true">영래</button>
+          <button type="button" data-user="은빈" aria-pressed="false">은빈</button>
+        </div>
+        <p class="note-text" style="margin-bottom:0">쪽지 작성자와 담당자 표시에 쓰여요. 각자 폰에서 자기 이름을 골라 두면 됩니다.</p>
+      </div>
+    </div>
+
+    <div class="section">
+      <h3>실시간 동기화 (Supabase)</h3>
+      <div class="card">
+        <div class="status-line">
+          <span class="sync-badge" id="syncBadge2" data-state="local"><span class="dot" aria-hidden="true"></span><span id="syncText2">로컬 모드</span></span>
+          <span id="syncDetail">이 폰에만 저장 중</span>
+        </div>
+        <div class="field">
+          <label for="sbUrl">Project URL</label>
+          <input type="url" id="sbUrl" placeholder="https://abcdefgh.supabase.co" inputmode="url" autocomplete="off" spellcheck="false">
+        </div>
+        <div class="field">
+          <label for="sbKey">Anon (public) Key</label>
+          <input type="password" id="sbKey" placeholder="eyJhbGciOiJIUzI1NiIs..." autocomplete="off" spellcheck="false">
+        </div>
+        <div class="field">
+          <label for="sbRoom">방 코드</label>
+          <input type="text" id="sbRoom" placeholder="youngrae-eunbin" autocomplete="off" spellcheck="false" maxlength="40">
+        </div>
+        <div class="btn-row">
+          <button type="button" class="btn primary" id="sbSave">저장하고 동기화</button>
+          <button type="button" class="btn" id="sbTest">연결 테스트</button>
+        </div>
+        <div class="btn-row" style="margin-top:8px">
+          <button type="button" class="btn small" id="sbNow">지금 동기화</button>
+          <button type="button" class="btn small danger" id="sbOff">동기화 끄기</button>
+        </div>
+        <p class="note-text">두 분이 같은 URL·키·방 코드를 넣으면 5초 안에 서로 맞춰집니다. Supabase에서 <code>schema.sql</code>을 먼저 실행해 주세요. 준비 방법은 <b>README.md</b>에 5분 가이드로 정리해 두었습니다.</p>
+      </div>
+    </div>
+
+    <div class="section">
+      <h3>데이터</h3>
+      <div class="card">
+        <div class="btn-row">
+          <button type="button" class="btn" id="dataExport">JSON 내보내기</button>
+          <button type="button" class="btn" id="dataImport">JSON 가져오기</button>
+        </div>
+        <div class="btn-row" style="margin-top:8px">
+          <button type="button" class="btn" id="dataShare">공유 링크 복사</button>
+          <button type="button" class="btn" id="dataShareApp">카톡으로 공유</button>
+        </div>
+        <div class="btn-row" style="margin-top:8px">
+          <button type="button" class="btn small" id="dataSample">샘플 넣기</button>
+          <button type="button" class="btn small danger" id="dataClear">전체 비우기</button>
+        </div>
+        <p class="note-text">내보낸 JSON 파일이나 공유 링크로 지금 보드를 그대로 옮길 수 있어요. 가져오기는 기존 항목을 지우지 않고 합칩니다.</p>
+      </div>
+    </div>
+
+    <div class="section">
+      <h3>앱 설치</h3>
+      <div class="card">
+        <div class="btn-row">
+          <button type="button" class="btn primary" id="installBtn" hidden>홈 화면에 추가</button>
+        </div>
+        <p class="note-text" id="installHelp">
+          <b>아이폰(사파리)</b>: 아래 공유 버튼 → <b>홈 화면에 추가</b><br>
+          <b>안드로이드(크롬)</b>: 오른쪽 위 ⋮ → <b>앱 설치</b> 또는 <b>홈 화면에 추가</b>
+        </p>
+        <p class="note-text">우리 보드 v1.0 · 오프라인에서도 열립니다.</p>
+      </div>
+    </div>
+  </div>
+</div>
+
+<input type="file" id="importFile" accept="application/json,.json" hidden>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
