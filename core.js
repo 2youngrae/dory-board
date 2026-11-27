@@ -185,6 +185,8 @@
     it.createdAt = num(raw.createdAt) || now;
     it.updatedAt = num(raw.updatedAt) || it.createdAt;
     if (raw.deleted === true) it.deleted = true;
+    // 지운 항목의 사진은 30일 삭제 기록에 남겨 두지 않는다(동기화 용량만 차지).
+    if (it.deleted) delete it.photo;
     return it;
   }
 
