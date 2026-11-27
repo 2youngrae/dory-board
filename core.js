@@ -8,8 +8,8 @@
 
   var APP_ID = 'couple-board';
   var DATA_VERSION = 1;
-  var USERS = ['영래', '은빈'];
-  var OWNERS = ['아무나', '영래', '은빈'];
+  var USERS = ['모고도리', '도리'];
+  var OWNERS = ['아무나', '모고도리', '도리'];
   var DAY = 86400000;
   var TOMBSTONE_DAYS = 30;
 
@@ -358,8 +358,8 @@
     return normalizeBoard({
       shopping: [
         mk({ id: 'sample-shop-1', name: '우유 1L', owner: '아무나', memo: '저지방으로' }),
-        mk({ id: 'sample-shop-2', name: '계란 한 판', owner: '영래', memo: '' }),
-        mk({ id: 'sample-shop-3', name: '주말 김치거리', owner: '은빈', memo: '대형마트' })
+        mk({ id: 'sample-shop-2', name: '계란 한 판', owner: '모고도리', memo: '' }),
+        mk({ id: 'sample-shop-3', name: '주말 김치거리', owner: '도리', memo: '대형마트' })
       ],
       plans: [
         mk({ id: 'sample-plan-1', title: '이번 주말 남산 둘레길 산책', when: addDaysKey(base, 2), memo: '날씨 보구 오전에 출발', link: '' }),
@@ -369,7 +369,7 @@
         mk({ id: 'sample-ann-1', title: '샘플 기념일 (날짜를 고쳐 주세요)', date: addDaysKey(base, 30), yearly: false })
       ],
       notes: [
-        mk({ id: 'sample-note-1', author: '영래', text: '샘플 쪽지예요. 자유롭게 지우고 쓰세요 :)' })
+        mk({ id: 'sample-note-1', author: '모고도리', text: '샘플 쪽지예요. 자유롭게 지우고 쓰세요 :)' })
       ]
     });
   }

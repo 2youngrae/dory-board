@@ -1,8 +1,8 @@
 {
   "id": "couple-board-uri",
-  "name": "우리 보드 — 영래 & 은빈",
+  "name": "우리 보드 — 모고도리 & 도리",
   "short_name": "우리 보드",
-  "description": "영래와 은빈이 함께 쓰는 장보기·주말 계획·기념일·한줄 쪽지 미니 보드",
+  "description": "모고도리와 도리가 함께 쓰는 장보기·주말 계획·기념일·한줄 쪽지 미니 보드",
   "lang": "ko",
   "dir": "ltr",
   "start_url": "./",

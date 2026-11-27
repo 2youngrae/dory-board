@@ -224,12 +224,12 @@ main {
   border: 1px solid var(--line);
   white-space: nowrap;
 }
-.chip.owner-영래 { background: #e8f0ff; color: #3c62a8; border-color: transparent; }
-.chip.owner-은빈 { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+.chip.owner-모고도리 { background: #e8f0ff; color: #3c62a8; border-color: transparent; }
+.chip.owner-도리 { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
 .chip.owner-아무나 { background: var(--surface-2); color: var(--muted); }
 .chip.ok { background: var(--ok-soft); color: var(--ok); border-color: transparent; }
 @media (prefers-color-scheme: dark) {
-  .chip.owner-영래 { background: #22304a; color: #9db9ea; }
+  .chip.owner-모고도리 { background: #22304a; color: #9db9ea; }
 }
 
 .icon-btn {

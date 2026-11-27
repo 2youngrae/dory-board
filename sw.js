@@ -3,7 +3,7 @@
    Supabase API(다른 도메인) 요청은 절대 캐시하지 않습니다. */
 'use strict';
 
-var VERSION = 'v1.0.0';
+var VERSION = 'v1.1.0';
 var STATIC_CACHE = 'couple-board-static-' + VERSION;
 var RUNTIME_CACHE = 'couple-board-runtime-' + VERSION;
 

@@ -22,7 +22,7 @@ create table if not exists public.couple_board (
 
 comment on table  public.couple_board            is '우리 보드: 방(room) 하나에 보드 JSON 한 벌';
 comment on column public.couple_board.data       is '{"shopping":[],"plans":[],"anniversaries":[],"notes":[]}';
-comment on column public.couple_board.updated_by is '마지막으로 저장한 사람(영래/은빈)';
+comment on column public.couple_board.updated_by is '마지막으로 저장한 사람(모고도리/도리)';
 
 -- 2) 수정 시각 자동 갱신 -------------------------------------
 create or replace function public.couple_board_touch()
@@ -102,7 +102,7 @@ order by updated_at desc;
 --  · anon 키는 공개 키입니다. 위 정책은 "couple_board 표만" 열어 두지만,
 --    URL + anon 키 + 방 코드를 아는 사람은 이 보드를 읽고 쓸 수 있습니다.
 --  · 그래서 방 코드는 추측하기 어렵게 만드세요.
---    예: youngrae-eunbin → youngrae-eunbin-7f3k9q
+--    예: mogo-dori → mogo-dori-7f3k9q
 --    (두 분 폰의 ⚙️ 설정에 같은 값을 넣으면 됩니다.)
 --  · 카드번호·비밀번호·주민번호 같은 민감 정보는 이 보드에 적지 마세요.
 --  · 더 엄격하게 하려면 Supabase Auth 로 로그인을 붙이고 정책을

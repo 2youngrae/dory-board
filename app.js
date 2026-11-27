@@ -12,11 +12,11 @@
   var LS_DATA = 'couple-board:data:v1';
   var LS_CFG = 'couple-board:config:v1';
   var POLL_MS = 5000;
-  var OTHER = { '영래': '은빈', '은빈': '영래' };
-  var DEFAULT_ROOM = 'youngrae-eunbin';
+  var OTHER = { '모고도리': '도리', '도리': '모고도리' };
+  var DEFAULT_ROOM = 'mogo-dori';
 
   var board = C.emptyBoard();
-  var cfg = { user: '영래', supa: { url: '', key: '', room: DEFAULT_ROOM }, lastSyncAt: 0 };
+  var cfg = { user: '모고도리', supa: { url: '', key: '', room: DEFAULT_ROOM }, lastSyncAt: 0 };
   var ui = { tab: 'shopping', shopOwner: '아무나', annYearly: true, installPrompt: null };
   var sync = { timer: null, pushTimer: null, inFlight: false, state: 'local', detail: '', lastError: '', lastPushedFp: '' };
 
