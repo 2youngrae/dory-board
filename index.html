@@ -60,6 +60,11 @@
         <div class="row">
           <input type="text" id="shopMemo" placeholder="메모 (선택) 예: 저지방으로" maxlength="120" aria-label="메모">
         </div>
+        <div class="row photo-row">
+          <input type="file" id="shopPhoto" class="photo-input" accept="image/*" hidden>
+          <button type="button" class="btn small ghost photo-btn" id="shopPhotoBtn" aria-pressed="false">📷 사진</button>
+          <div class="photo-preview" id="shopPhotoPreview" hidden></div>
+        </div>
       </form>
 
       <div id="shopList" class="list"></div>
@@ -89,6 +94,11 @@
         </div>
         <div class="row">
           <input type="url" id="planLink" placeholder="지도 링크 (선택) https://..." maxlength="500" aria-label="지도 링크" inputmode="url">
+        </div>
+        <div class="row photo-row">
+          <input type="file" id="planPhoto" class="photo-input" accept="image/*" hidden>
+          <button type="button" class="btn small ghost photo-btn" id="planPhotoBtn" aria-pressed="false">📷 사진</button>
+          <div class="photo-preview" id="planPhotoPreview" hidden></div>
         </div>
         <div class="row">
           <button class="btn primary wide" type="submit">추가하기</button>
@@ -136,6 +146,11 @@
         <div class="row">
           <input type="text" id="noteText" placeholder="도리 님에게 한마디 (예: 오늘 고마웠어 💕)" maxlength="300" aria-label="쪽지 내용" required>
           <button class="btn primary add" type="submit">보내기</button>
+        </div>
+        <div class="row photo-row">
+          <input type="file" id="notePhoto" class="photo-input" accept="image/*" hidden>
+          <button type="button" class="btn small ghost photo-btn" id="notePhotoBtn" aria-pressed="false">📷 사진</button>
+          <div class="photo-preview" id="notePhotoPreview" hidden></div>
         </div>
       </form>
 
@@ -251,13 +266,20 @@
           <b>아이폰(사파리)</b>: 아래 공유 버튼 → <b>홈 화면에 추가</b><br>
           <b>안드로이드(크롬)</b>: 오른쪽 위 ⋮ → <b>앱 설치</b> 또는 <b>홈 화면에 추가</b>
         </p>
-        <p class="note-text">우리 보드 v1.2 · 오프라인에서도 열립니다.</p>
+        <p class="note-text">우리 보드 v1.3 · 오프라인에서도 열립니다.</p>
       </div>
     </div>
   </div>
 </div>
 
 <input type="file" id="importFile" accept="application/json,.json" hidden>
+
+<!-- ============ 사진 크게 보기(라이트박스) ============ -->
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="사진 크게 보기" aria-hidden="true">
+  <button type="button" class="lightbox-close" id="lightboxClose" aria-label="닫기">✕</button>
+  <img id="lightboxImg" alt="">
+</div>
+
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
 <script src="core.js"></script>

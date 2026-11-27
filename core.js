@@ -136,6 +136,24 @@
     return s;
   }
 
+  /* 사진은 데이터 URL 1장만 허용한다.
+     - data:image/ 접두사가 아니면(예: javascript:, http:, svg) 모두 버린다.
+     - 래스터(jpeg/png/webp)만: SVG는 스크립트를 품을 수 있어 제외.
+     - 상한을 넘으면(동기화 JSON이 커짐) 버린다. */
+  var PHOTO_MAX_LEN = 400000;
+  var PHOTO_RE = /^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+  function safePhoto(v) {
+    var s = (v === null || v === undefined) ? '' : String(v);
+    if (!s || s.length > PHOTO_MAX_LEN) return '';
+    if (!PHOTO_RE.test(s)) return '';
+    return s;
+  }
+
+  function normPhoto(raw) {
+    var p = safePhoto(raw && raw.photo);
+    return p || '';
+  }
+
   function normItem(sec, raw) {
     var now = Date.now();
     var it = {};
@@ -158,6 +176,11 @@
     } else {
       it.author = normUser(raw.author);
       it.text = str(raw.text, 300).trim();
+    }
+    // 사진(선택, 최대 1장): 장보기·주말·데이트·한줄 쪽지에만 붙는다.
+    if (sec === 'shopping' || sec === 'plans' || sec === 'notes') {
+      var ph = normPhoto(raw);
+      if (ph) it.photo = ph;
     }
     it.createdAt = num(raw.createdAt) || now;
     it.updatedAt = num(raw.updatedAt) || it.createdAt;
@@ -418,7 +441,9 @@
     doneCount: doneCount,
     formatDateKo: formatDateKo,
     normUser: normUser,
-    safeLink: safeLink
+    safeLink: safeLink,
+    safePhoto: safePhoto,
+    PHOTO_MAX_LEN: PHOTO_MAX_LEN
   };
 
   root.CoupleBoardCore = Core;

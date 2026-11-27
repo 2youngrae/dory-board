@@ -332,6 +332,85 @@ main {
 
 .form .add { flex: none; padding-left: 16px; padding-right: 16px; }
 
+/* ---------- 사진 (첨부 미리보기 · 썸네일 · 크게 보기) ---------- */
+.photo-row { align-items: center; }
+.photo-btn { flex: none; }
+.photo-btn[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-2); color: var(--accent); }
+.photo-preview { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.photo-preview img {
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  display: block;
+}
+.photo-remove {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+}
+.photo-remove:active { color: var(--danger); background: var(--surface-2); }
+
+.thumb {
+  flex: none;
+  width: 52px;
+  height: 52px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--surface-2);
+  transition: transform .1s;
+}
+.thumb:active { transform: scale(.95); }
+.thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.note .thumb { margin: 2px 0 6px; }
+
+.lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  padding: calc(18px + var(--sat)) 12px calc(18px + var(--sab));
+  background: rgba(12, 8, 10, .92);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+.lightbox.open { display: flex; }
+.lightbox img {
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: 12px;
+  object-fit: contain;
+  box-shadow: 0 12px 48px rgba(0, 0, 0, .5);
+}
+.lightbox-close {
+  position: absolute;
+  top: calc(10px + var(--sat));
+  right: calc(10px + var(--sar));
+  width: 42px;
+  height: 42px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, .16);
+  color: #fff;
+  font-size: 17px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+}
+
 /* ---------- 기념일 ---------- */
 .ann {
   display: flex;

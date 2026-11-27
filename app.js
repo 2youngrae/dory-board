@@ -14,10 +14,19 @@
   var POLL_MS = 5000;
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
+  /* 사진 첨부: 항목당 1장, 브라우저에서 최대 800px·JPEG/WebP로 줄여 담는다. */
+  var PHOTO_MAX_SIDE = 800;
+  var PHOTO_QUALITY = 0.68;
+  var PHOTO_TARGET = 250000; // 이보다 크면 품질/크기를 낮춰 한 번 더 줄인다
+  var PHOTO_IDS = {
+    shopping: { input: 'shopPhoto', btn: 'shopPhotoBtn', box: 'shopPhotoPreview' },
+    plans: { input: 'planPhoto', btn: 'planPhotoBtn', box: 'planPhotoPreview' },
+    notes: { input: 'notePhoto', btn: 'notePhotoBtn', box: 'notePhotoPreview' }
+  };
 
   var board = C.emptyBoard();
   var cfg = { user: '모고도리', supa: { url: '', key: '', room: DEFAULT_ROOM }, lastSyncAt: 0 };
-  var ui = { tab: 'shopping', shopOwner: '아무나', annYearly: true, installPrompt: null };
+  var ui = { tab: 'shopping', shopOwner: '아무나', annYearly: true, installPrompt: null, photos: {} };
   var sync = { timer: null, pushTimer: null, inFlight: false, state: 'local', detail: '', lastError: '', lastPushedFp: '' };
 
   /* ================= 저장 ================= */
@@ -123,6 +132,185 @@
     toastTimer = setTimeout(function () { el.classList.remove('show'); }, 2600);
   }
 
+  /* ================= 사진 1장 첨부 ================= */
+  function readAsDataURL(file) {
+    return new Promise(function (resolve) {
+      if (!root.FileReader) { resolve(''); return; }
+      try {
+        var reader = new root.FileReader();
+        reader.onload = function () { resolve(String(reader.result || '')); };
+        reader.onerror = function () { resolve(''); };
+        reader.readAsDataURL(file);
+      } catch (e) { resolve(''); }
+    });
+  }
+
+  /* 캔버스 한 번 그려서 data URL로 뽑기 (WebP 우선, 안 되면 JPEG) */
+  function drawPhoto(img, maxSide, quality) {
+    var w = img.naturalWidth || img.width || 0;
+    var h = img.naturalHeight || img.height || 0;
+    if (!w || !h) return '';
+    var scale = Math.min(1, maxSide / Math.max(w, h));
+    var tw = Math.max(1, Math.round(w * scale));
+    var th = Math.max(1, Math.round(h * scale));
+    var canvas = document.createElement('canvas');
+    if (!canvas || !canvas.getContext) return '';
+    canvas.width = tw;
+    canvas.height = th;
+    var ctx = canvas.getContext('2d');
+    if (!ctx || !ctx.drawImage) return '';
+    // 투명 PNG를 JPEG로 바꿀 때 검게 나오지 않도록 흰 바탕을 먼저 깐다
+    try {
+      if (ctx.fillStyle !== undefined) ctx.fillStyle = '#ffffff';
+      if (ctx.fillRect) ctx.fillRect(0, 0, tw, th);
+    } catch (e) { /* 무시 */ }
+    ctx.drawImage(img, 0, 0, tw, th);
+    var out = '';
+    try { out = String(canvas.toDataURL('image/webp', quality) || ''); } catch (e2) { out = ''; }
+    if (out.indexOf('data:image/webp') !== 0) {
+      try { out = String(canvas.toDataURL('image/jpeg', quality) || ''); } catch (e3) { out = ''; }
+    }
+    return out.indexOf('data:image/') === 0 ? out : '';
+  }
+
+  /* 그림을 읽어 800px·품질 0.68로 줄이고, 250KB를 넘으면 한 단계씩 더 줄인다. */
+  function shrinkPhoto(dataUrl) {
+    return new Promise(function (resolve) {
+      if (!root.Image || !document.createElement) { resolve(''); return; }
+      var img = new root.Image();
+      var settled = false;
+      function finish(value) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(value);
+      }
+      var timer = setTimeout(function () { finish(''); }, 9000);
+      img.onload = function () {
+        var best = '';
+        var tries = [
+          [PHOTO_MAX_SIDE, PHOTO_QUALITY],
+          [PHOTO_MAX_SIDE, 0.5],
+          [Math.round(PHOTO_MAX_SIDE * 0.7), 0.5],
+          [Math.round(PHOTO_MAX_SIDE * 0.5), 0.45]
+        ];
+        try {
+          for (var i = 0; i < tries.length; i++) {
+            var out = drawPhoto(img, tries[i][0], tries[i][1]);
+            if (!out) continue;
+            if (!best || out.length < best.length) best = out;
+            if (out.length <= PHOTO_TARGET) { best = out; break; }
+          }
+        } catch (e) { best = best || ''; }
+        finish(best);
+      };
+      img.onerror = function () { finish(''); };
+      try { img.src = dataUrl; } catch (e) { finish(''); }
+    });
+  }
+
+  function preparePhoto(file) {
+    if (!file) return Promise.resolve('');
+    var type = String(file.type || '');
+    if (type && type.indexOf('image/') !== 0) return Promise.resolve('');
+    var original = '';
+    return readAsDataURL(file).then(function (dataUrl) {
+      original = dataUrl;
+      return shrinkPhoto(dataUrl);
+    }).then(function (shrunk) {
+      // 줄이지 못해도 이미 가벼운 사진이면 그대로 쓴다. 검사는 core가 마지막에 한다.
+      return C.safePhoto(shrunk) || C.safePhoto(original);
+    }, function () {
+      return C.safePhoto(original);
+    });
+  }
+
+  function renderPhotoPreview(sec) {
+    var ids = PHOTO_IDS[sec];
+    if (!ids) return;
+    var box = $id(ids.box), btn = $id(ids.btn);
+    var url = C.safePhoto(ui.photos[sec]);
+    if (btn) {
+      btn.disabled = false;
+      btn.textContent = url ? '📷 사진 바꾸기' : '📷 사진';
+      btn.setAttribute('aria-pressed', url ? 'true' : 'false');
+    }
+    if (!box) return;
+    clear(box);
+    if (!url) { box.hidden = true; return; }
+    box.hidden = false;
+    box.appendChild(h('img', { attrs: { src: url, alt: '첨부한 사진 미리보기' } }));
+    box.appendChild(h('button', {
+      className: 'photo-remove',
+      text: '×',
+      attrs: { type: 'button', 'aria-label': '사진 빼기' },
+      on: { click: function () { ui.photos[sec] = ''; renderPhotoPreview(sec); } }
+    }));
+  }
+
+  function handlePhotoPick(sec, file) {
+    var ids = PHOTO_IDS[sec];
+    if (!ids || !file) return;
+    var btn = $id(ids.btn);
+    if (btn) { btn.disabled = true; btn.textContent = '⏳ 사진 준비 중'; }
+    preparePhoto(file).then(function (url) {
+      if (!url) {
+        renderPhotoPreview(sec);
+        toast('사진을 넣지 못했어요. 다른 사진으로 해 보세요');
+        return;
+      }
+      ui.photos[sec] = url;
+      renderPhotoPreview(sec);
+      toast('사진 1장을 붙였어요');
+    });
+  }
+
+  /* 저장할 때 한 번만 꺼내 가고, 폼의 미리보기는 비운다 */
+  function takePendingPhoto(sec) {
+    var url = C.safePhoto(ui.photos[sec]);
+    ui.photos[sec] = '';
+    renderPhotoPreview(sec);
+    return url;
+  }
+
+  /* 목록 카드의 작은 썸네일 (누르면 크게 보기) */
+  function photoThumb(url, label) {
+    var src = C.safePhoto(url);
+    if (!src) return null;
+    return h('button', {
+      className: 'thumb',
+      attrs: { type: 'button', 'aria-label': (label || '사진') + ' 크게 보기' },
+      on: {
+        click: function (e) {
+          if (e && e.stopPropagation) e.stopPropagation();
+          openLightbox(src, label || '사진');
+        }
+      }
+    }, [h('img', { attrs: { src: src, alt: '', loading: 'lazy', decoding: 'async' } })]);
+  }
+
+  function openLightbox(src, alt) {
+    var box = $id('lightbox'), img = $id('lightboxImg');
+    var safe = C.safePhoto(src);
+    if (!box || !img || !safe) return;
+    img.setAttribute('src', safe);
+    img.setAttribute('alt', alt || '사진');
+    box.classList.add('open');
+    box.setAttribute('aria-hidden', 'false');
+    document.body.style.overflow = 'hidden';
+  }
+
+  function closeLightbox() {
+    var box = $id('lightbox');
+    if (!box || !box.classList.contains('open')) return;
+    box.classList.remove('open');
+    box.setAttribute('aria-hidden', 'true');
+    var img = $id('lightboxImg');
+    if (img) img.removeAttribute('src');
+    var sheet = $id('settingsSheet');
+    if (!sheet || !sheet.classList.contains('open')) document.body.style.overflow = '';
+  }
+
   /* ================= 렌더링 ================= */
   function renderAll() {
     renderHeader();
@@ -184,6 +372,7 @@
         });
         box.appendChild(h('div', { className: 'item' + (it.done ? ' done' : '') }, [
           check,
+          photoThumb(it.photo, it.name),
           h('div', { className: 'grow' }, [title, meta]),
           del
         ]));
@@ -262,7 +451,7 @@
         attrs: { type: 'button', 'aria-label': it.title + ' 삭제' },
         on: { click: function () { deleteItem('plans', it.id, '계획'); } }
       });
-      box.appendChild(h('div', { className: 'item' + (it.done ? ' done' : '') }, [check, body, del]));
+      box.appendChild(h('div', { className: 'item' + (it.done ? ' done' : '') }, [check, photoThumb(it.photo, it.title), body, del]));
     });
   }
 
@@ -336,6 +525,7 @@
           h('span', { text: relTime(it.createdAt) }),
           del
         ]),
+        photoThumb(it.photo, it.author + ' 님 사진'),
         h('div', { className: 'body', text: it.text })
       ]));
     });
@@ -954,7 +1144,7 @@
       var nameEl = $id('shopName'), memoEl = $id('shopMemo');
       var name = (nameEl.value || '').trim();
       if (!name) { nameEl.focus(); return; }
-      addItem('shopping', { name: name, owner: ui.shopOwner, memo: (memoEl.value || '').trim(), done: false });
+      addItem('shopping', { name: name, owner: ui.shopOwner, memo: (memoEl.value || '').trim(), done: false, photo: takePendingPhoto('shopping') });
       nameEl.value = '';
       memoEl.value = '';
       nameEl.focus();
@@ -977,7 +1167,7 @@
       if (!title) { t.focus(); return; }
       var safe = C.safeLink(link.value);
       if ((link.value || '').trim() && !safe) toast('지도 링크는 https:// 로 시작해야 저장돼요');
-      addItem('plans', { title: title, when: when.value || '', memo: (memo.value || '').trim(), link: safe, done: false });
+      addItem('plans', { title: title, when: when.value || '', memo: (memo.value || '').trim(), link: safe, done: false, photo: takePendingPhoto('plans') });
       t.value = ''; when.value = ''; memo.value = ''; link.value = '';
       $id('planForm').hidden = true;
       $id('planToggle').setAttribute('aria-expanded', 'false');
@@ -1018,7 +1208,7 @@
       var el = $id('noteText');
       var text = (el.value || '').trim();
       if (!text) { el.focus(); return; }
-      addItem('notes', { author: cfg.user, text: text });
+      addItem('notes', { author: cfg.user, text: text, photo: takePendingPhoto('notes') });
       el.value = '';
       el.focus();
       toast('쪽지를 남겼어요 💌');
@@ -1028,8 +1218,38 @@
     $id('sheetClose').addEventListener('click', closeSettings);
     $id('sheetBackdrop').addEventListener('click', closeSettings);
     document.addEventListener('keydown', function (e) {
-      if (e.key === 'Escape') closeSettings();
+      if (e.key !== 'Escape') return;
+      closeLightbox();
+      closeSettings();
     });
+
+    // 사진 첨부 (장보기 · 주말·데이트 · 한줄 쪽지, 각 1장)
+    Object.keys(PHOTO_IDS).forEach(function (sec) {
+      var ids = PHOTO_IDS[sec];
+      var input = $id(ids.input), btn = $id(ids.btn);
+      if (btn) {
+        btn.addEventListener('click', function () {
+          if (input) input.click();
+        });
+      }
+      if (input) {
+        input.addEventListener('change', function () {
+          var file = input.files && input.files[0];
+          handlePhotoPick(sec, file);
+          input.value = '';
+        });
+      }
+      renderPhotoPreview(sec);
+    });
+
+    // 사진 크게 보기 닫기
+    var lightbox = $id('lightbox');
+    if (lightbox) {
+      lightbox.addEventListener('click', function (e) {
+        if (!e || e.target === lightbox) closeLightbox();
+      });
+    }
+    if ($id('lightboxClose')) $id('lightboxClose').addEventListener('click', closeLightbox);
 
     // 동기화 설정
     $id('sbSave').addEventListener('click', function () {
@@ -1215,7 +1435,14 @@
       pushMessageFor: pushMessageFor,
       loadPushState: loadPushState,
       importText: importFromText,
-      shareCode: function () { return C.encodeShare(board); }
+      shareCode: function () { return C.encodeShare(board); },
+      setPendingPhoto: function (sec, url) { ui.photos[sec] = C.safePhoto(url); renderPhotoPreview(sec); return ui.photos[sec] || ''; },
+      pendingPhoto: function (sec) { return ui.photos[sec] || ''; },
+      preparePhoto: preparePhoto,
+      shrinkPhoto: shrinkPhoto,
+      openLightbox: openLightbox,
+      closeLightbox: closeLightbox,
+      lightboxOpen: function () { var b = $id('lightbox'); return !!(b && b.classList.contains('open')); }
     }
   };
 
