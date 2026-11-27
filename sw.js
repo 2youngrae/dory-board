@@ -1,9 +1,10 @@
 /* 우리 보드 — Service Worker
    앱 껍데기는 캐시 우선(stale-while-revalidate), 화면 이동은 네트워크 우선 후 캐시.
-   Supabase API(다른 도메인) 요청은 절대 캐시하지 않습니다. */
+   Supabase API(다른 도메인) 요청은 절대 캐시하지 않습니다.
+   푸시(push) 알림 표시와 알림 클릭 시 앱 열기를 담당합니다. */
 'use strict';
 
-var VERSION = 'v1.1.0';
+var VERSION = 'v1.2.0';
 var STATIC_CACHE = 'couple-board-static-' + VERSION;
 var RUNTIME_CACHE = 'couple-board-runtime-' + VERSION;
 
@@ -84,4 +85,78 @@ self.addEventListener('fetch', function (event) {
 
 self.addEventListener('message', function (event) {
   if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
+});
+
+/* ================= 푸시 알림 ================= */
+
+// 알림 내용은 앱이 보낸 JSON: { title, body, tag, url, icon }
+function readPushPayload(event) {
+  if (!event.data) return {};
+  try {
+    var obj = event.data.json();
+    return obj && typeof obj === 'object' ? obj : { body: String(obj) };
+  } catch (e) {
+    try { return { body: event.data.text() }; } catch (e2) { return {}; }
+  }
+}
+
+self.addEventListener('push', function (event) {
+  var data = readPushPayload(event);
+  var title = data.title || '우리 보드';
+  var body = data.body || '새 소식이 있어요';
+  var tag = data.tag || 'dory-board';
+  var url = data.url || './';
+
+  event.waitUntil(
+    self.registration.showNotification(title, {
+      body: body,
+      icon: data.icon || './icon-192.png',
+      badge: './icon-192.png',
+      tag: tag,
+      renotify: true,
+      data: { url: url },
+      vibrate: [80, 40, 80],
+      lang: 'ko'
+    })
+  );
+});
+
+self.addEventListener('notificationclick', function (event) {
+  event.notification.close();
+  var target = (event.notification.data && event.notification.data.url) || './';
+
+  function openOrFocus() {
+    var absolute;
+    try { absolute = new URL(target, self.registration.scope).href; }
+    catch (e) { absolute = self.registration.scope; }
+
+    return self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
+      for (var i = 0; i < list.length; i++) {
+        var client = list[i];
+        if (client.url && client.url.indexOf(self.registration.scope) === 0) {
+          if ('navigate' in client) {
+            client.navigate(absolute).catch(function () { return null; });
+          }
+          if ('focus' in client) return client.focus();
+          return null;
+        }
+      }
+      if (self.clients.openWindow) return self.clients.openWindow(absolute);
+      return null;
+    });
+  }
+
+  event.waitUntil(openOrFocus());
+});
+
+// 브라우저가 구독을 갱신/폐기했을 때: 열려 있는 앱에 알려 다시 구독하게 합니다.
+self.addEventListener('pushsubscriptionchange', function (event) {
+  event.waitUntil(
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
+      list.forEach(function (client) {
+        client.postMessage({ type: 'PUSH_SUBSCRIPTION_CHANGED' });
+      });
+      return null;
+    })
+  );
 });

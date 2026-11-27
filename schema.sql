@@ -1,5 +1,5 @@
 -- ============================================================
---  우리 보드 (couple-board) · Supabase 스키마 v1.0
+--  우리 보드 (couple-board) · Supabase 스키마 v1.2
 --
 --  사용법
 --   1) https://supabase.com 에서 무료 프로젝트를 만든다 (2분)
@@ -87,7 +87,73 @@ exception
 end;
 $$;
 
--- 6) 확인 ----------------------------------------------------
+-- 7) 푸시 알림 구독 표 ---------------------------------------
+--  기기마다 하나씩 들어가는 Web Push 구독 정보입니다. 알림 내용은 저장하지 않고,
+--  Edge Function(notify-room)이 보낼 때만 읽습니다.
+create table if not exists public.push_subscriptions (
+  id         uuid        primary key default gen_random_uuid(),
+  room       text        not null,
+  endpoint   text        not null unique,
+  p256dh     text        not null,
+  auth       text        not null,
+  user_name  text,
+  updated_at timestamptz not null default now()
+);
+
+comment on table  public.push_subscriptions           is '우리 보드: 기기별 Web Push 구독(방 코드별)';
+comment on column public.push_subscriptions.endpoint is '푸시 서비스의 구독 주소 (한 기기 = 한 행)';
+comment on column public.push_subscriptions.p256dh   is '기기 공개 키 (브라우저가 만든 값)';
+comment on column public.push_subscriptions.auth     is '기기 인증 시크릿 (브라우저가 만든 값)';
+
+create or replace function public.push_subscriptions_touch()
+returns trigger
+language plpgsql
+as $$
+begin
+  new.updated_at := now();
+  return new;
+end;
+$$;
+
+drop trigger if exists trg_push_subscriptions_touch on public.push_subscriptions;
+create trigger trg_push_subscriptions_touch
+  before insert or update on public.push_subscriptions
+  for each row execute function public.push_subscriptions_touch();
+
+create index if not exists push_subscriptions_room_idx on public.push_subscriptions (room);
+
+alter table public.push_subscriptions enable row level security;
+
+drop policy if exists push_subscriptions_read   on public.push_subscriptions;
+drop policy if exists push_subscriptions_insert on public.push_subscriptions;
+drop policy if exists push_subscriptions_update on public.push_subscriptions;
+drop policy if exists push_subscriptions_delete on public.push_subscriptions;
+
+create policy push_subscriptions_read
+  on public.push_subscriptions for select
+  to anon, authenticated
+  using (true);
+
+create policy push_subscriptions_insert
+  on public.push_subscriptions for insert
+  to anon, authenticated
+  with check (true);
+
+create policy push_subscriptions_update
+  on public.push_subscriptions for update
+  to anon, authenticated
+  using (true)
+  with check (true);
+
+-- 알림 끄기는 이 기기 행을 지우는 일이라 삭제를 허용합니다(구독 정보만 들어 있음).
+create policy push_subscriptions_delete
+  on public.push_subscriptions for delete
+  to anon, authenticated
+  using (true);
+
+grant select, insert, update, delete on public.push_subscriptions to anon, authenticated, service_role;
+
+-- 8) 확인 ----------------------------------------------------
 -- 실행 후 아래 결과가 나오면 성공입니다. (아직 비어 있으면 0행)
 select room, updated_at, updated_by,
        jsonb_array_length(coalesce(data->'shopping', '[]'::jsonb))       as shopping_items,
@@ -105,6 +171,7 @@ order by updated_at desc;
 --    예: mogo-dori → mogo-dori-7f3k9q
 --    (두 분 폰의 ⚙️ 설정에 같은 값을 넣으면 됩니다.)
 --  · 카드번호·비밀번호·주민번호 같은 민감 정보는 이 보드에 적지 마세요.
+--  · push_subscriptions 에는 기기 구독 주소·공개 키만 들어갑니다(알림 내용·비밀번호 없음).
 --  · 더 엄격하게 하려면 Supabase Auth 로 로그인을 붙이고 정책을
 --    auth.uid() 기준으로 바꾸면 됩니다. (앱은 anon 키 방식만 지원)
 -- ============================================================

@@ -359,6 +359,7 @@
     Object.keys(data).forEach(function (k) { item[k] = data[k]; });
     board[sec].push(item);
     commit();
+    notifyOthers(sec, item);
     return item;
   }
   function deleteItem(sec, id, label) {
@@ -416,6 +417,7 @@
     if (!sheet) return;
     syncSettingsInputs();
     renderSyncStatus();
+    loadPushState();
     sheet.classList.add('open');
     sheet.setAttribute('aria-hidden', 'false');
     if (back) back.classList.add('open');
@@ -597,6 +599,232 @@
   function stopPolling() {
     if (sync.timer) { clearInterval(sync.timer); sync.timer = null; }
     clearTimeout(sync.pushTimer);
+  }
+
+  /* ================= 푸시 알림(Web Push) ================= */
+  // VAPID 공개 키: 공개되어도 되는 값입니다. 개인 키는 Supabase Edge Function
+  // 시크릿(VAPID_PRIVATE_KEY)에만 있고 이 저장소에는 없습니다.
+  var VAPID_PUBLIC_KEY = 'BHe_sPg1LjIZeswkarhJZrX2O9rbcSLS2-d1QqRRXZpckzSF0pGkobdFrxb4zTYLFeJH-mZa_04B440sv4HV2UI';
+  var push = { sub: null, state: 'unknown', busy: false, detail: '' };
+
+  function urlBase64ToUint8Array(base64String) {
+    var padding = new Array((4 - (base64String.length % 4)) % 4 + 1).join('=');
+    var base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+    var raw = root.atob(base64);
+    var out = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+
+  function pushSupported() {
+    return !!(root.navigator && navigator.serviceWorker && root.PushManager && root.Notification);
+  }
+  function isIos() {
+    var ua = String((root.navigator && navigator.userAgent) || '');
+    return /iP(hone|ad|od)/.test(ua) || (root.navigator && navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  }
+  function isStandalone() {
+    try {
+      if (root.matchMedia && root.matchMedia('(display-mode: standalone)').matches) return true;
+    } catch (e) { /* 무시 */ }
+    return !!(root.navigator && navigator.standalone === true);
+  }
+
+  function setPushUI(state, detail) {
+    if (detail !== undefined) push.detail = detail;
+    else if (push.state !== state) push.detail = '';
+    push.state = state;
+    var badge = $id('pushBadge'), text = $id('pushText'), info = $id('pushDetail');
+    var labels = { on: '알림 켜짐', off: '꺼짐', busy: '켜는 중', blocked: '차단됨', unsupported: '지원 안 됨', ios: '홈 화면 앱에서 켜기' };
+    var badgeState = { on: 'live', busy: 'syncing', blocked: 'error', off: 'local', unsupported: 'local', ios: 'local' }[state] || 'local';
+    if (badge) badge.setAttribute('data-state', badgeState);
+    if (text) text.textContent = labels[state] || '꺼짐';
+    if (info) {
+      if (push.detail) info.textContent = push.detail;
+      else if (state === 'on') info.textContent = '이 기기로 새 항목 알림이 와요';
+      else if (state === 'blocked') info.textContent = '브라우저 설정에서 이 사이트 알림을 허용해 주세요';
+      else if (state === 'unsupported') info.textContent = '이 브라우저에서는 푸시 알림을 쓸 수 없어요';
+      else if (state === 'ios') info.textContent = '홈 화면에 추가한 앱에서 켜 주세요';
+      else if (state === 'busy') info.textContent = '알림을 준비하는 중…';
+      else info.textContent = '이 기기에서는 아직 알림을 받지 않아요';
+    }
+    var enable = $id('pushEnable'), disable = $id('pushDisable');
+    if (enable) enable.hidden = state === 'on' || state === 'busy';
+    if (disable) disable.hidden = state !== 'on';
+    var iosHelp = $id('pushIosHelp');
+    if (iosHelp) iosHelp.hidden = !(isIos() && !isStandalone());
+  }
+
+  function ensureSW() {
+    if (!(root.navigator && navigator.serviceWorker)) {
+      return Promise.reject(new Error('이 브라우저는 알림을 지원하지 않아요'));
+    }
+    return navigator.serviceWorker.register('sw.js').then(function () {
+      return navigator.serviceWorker.ready;
+    });
+  }
+
+  function loadPushState() {
+    if (!pushSupported()) { setPushUI('unsupported'); return Promise.resolve(null); }
+    if (isIos() && !isStandalone()) setPushUI('ios');
+    if (root.Notification.permission === 'denied') { setPushUI('blocked'); return Promise.resolve(null); }
+    return ensureSW().then(function (reg) {
+      return reg.pushManager.getSubscription();
+    }).then(function (sub) {
+      push.sub = sub || null;
+      setPushUI(push.busy ? 'busy' : (sub ? 'on' : 'off'));
+      return push.sub;
+    }, function () {
+      setPushUI('off', '알림 등록을 확인하지 못했어요');
+      return null;
+    });
+  }
+
+  function pushError(status, data) {
+    var msg = '';
+    try { msg = (data && (data.message || data.hint || data.details)) || ''; } catch (e) { msg = ''; }
+    var lower = String(msg).toLowerCase();
+    if (lower.indexOf('relation') >= 0 && lower.indexOf('does not exist') >= 0) return 'push_subscriptions 표가 없어요. schema.sql을 다시 실행해 주세요';
+    if (status === 401 || status === 403) return '인증이 막혔어요 (401/403). 설정의 Anon 키를 확인해 주세요';
+    if (status === 404) return 'push_subscriptions 표를 찾지 못했어요. schema.sql을 다시 실행해 주세요';
+    return '알림 저장 실패 (' + status + ')' + (msg ? ' · ' + msg : '');
+  }
+
+  function savePushSubscription(sub) {
+    if (!syncConfigured()) return Promise.reject(new Error('실시간 동기화를 먼저 켜 주세요'));
+    var json = sub.toJSON ? sub.toJSON() : {};
+    var keys = json.keys || {};
+    if (!keys.p256dh || !keys.auth) return Promise.reject(new Error('구독 키를 읽지 못했어요'));
+    var row = {
+      room: roomCode(),
+      endpoint: sub.endpoint,
+      p256dh: keys.p256dh,
+      auth: keys.auth,
+      user_name: cfg.user,
+      updated_at: new Date().toISOString()
+    };
+    var url = sbBase() + '/rest/v1/push_subscriptions?on_conflict=endpoint';
+    return fetchJSON(url, {
+      method: 'POST',
+      headers: sbHeaders({ 'Prefer': 'resolution=merge-duplicates,return=minimal' }),
+      body: JSON.stringify([row])
+    }).then(function (res) {
+      if (!res.ok) throw new Error(pushError(res.status, res.data));
+      return true;
+    });
+  }
+
+  function deletePushSubscription(endpoint) {
+    if (!syncConfigured() || !endpoint) return Promise.resolve(false);
+    var url = sbBase() + '/rest/v1/push_subscriptions?endpoint=eq.' + encodeURIComponent(endpoint);
+    return fetchJSON(url, {
+      method: 'DELETE',
+      headers: sbHeaders({ 'Prefer': 'return=minimal' })
+    }).then(function (res) { return res.ok; }, function () { return false; });
+  }
+
+  function enablePush() {
+    if (push.busy) return;
+    if (!syncConfigured()) { toast('먼저 실시간 동기화를 저장해 주세요'); openSettings(); return; }
+    if (!pushSupported()) { toast('이 브라우저에서는 푸시 알림을 쓸 수 없어요'); setPushUI('unsupported'); return; }
+    if (isIos() && !isStandalone()) {
+      setPushUI('ios');
+      toast('아이폰은 홈 화면에 추가한 앱에서 켜 주세요');
+      return;
+    }
+    push.busy = true;
+    setPushUI('busy');
+
+    var ask = root.Notification.permission === 'granted'
+      ? Promise.resolve('granted')
+      : root.Notification.requestPermission();
+
+    ask.then(function (perm) {
+      if (perm !== 'granted') {
+        throw new Error(perm === 'denied' ? 'alarm-denied' : 'alarm-dismissed');
+      }
+      return ensureSW();
+    }).then(function (reg) {
+      return reg.pushManager.getSubscription().then(function (existing) {
+        if (existing) return existing;
+        return reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
+        });
+      });
+    }).then(function (sub) {
+      push.sub = sub;
+      return savePushSubscription(sub).then(function () { return sub; });
+    }).then(function () {
+      push.busy = false;
+      setPushUI('on');
+      toast('이 기기에서 푸시 알림을 받아요 🔔');
+    }).then(null, function (err) {
+      push.busy = false;
+      var m = (err && err.message) || '알림을 켜지 못했어요';
+      if (m === 'alarm-denied') {
+        setPushUI('blocked');
+        toast('브라우저가 알림을 막았어요. 주소창 옆 설정에서 이 사이트 알림을 허용해 주세요');
+      } else if (m === 'alarm-dismissed') {
+        setPushUI('off');
+        toast('알림 허용을 누르면 켜져요');
+      } else {
+        setPushUI('off', m);
+        toast(m);
+      }
+    });
+  }
+
+  function disablePush() {
+    if (push.busy) return;
+    push.busy = true;
+    setPushUI('busy');
+    var endpoint = (push.sub && push.sub.endpoint) || '';
+    var unsub = push.sub ? push.sub.unsubscribe() : Promise.resolve(false);
+    unsub.then(function () {
+      return deletePushSubscription(endpoint);
+    }).then(function () {
+      push.busy = false;
+      push.sub = null;
+      setPushUI('off', '이 기기 알림을 껐어요');
+      toast('이 기기에서는 더 이상 알림이 오지 않아요');
+    }, function () {
+      push.busy = false;
+      setPushUI(push.sub ? 'on' : 'off');
+      toast('알림을 끄지 못했어요. 잠시 뒤 다시 해 주세요');
+    });
+  }
+
+  // 새로 추가된 항목을 같은 방의 다른 기기에 알립니다. (실패해도 보드 저장은 그대로)
+  function pushMessageFor(sec, item) {
+    var who = cfg.user || '상대';
+    var name = String(item.name || item.title || item.text || '').trim();
+    if (!name) return null;
+    if (name.length > 60) name = name.slice(0, 60) + '…';
+    if (sec === 'shopping') return { title: '🛒 장보기', body: who + " 님이 장보기에 '" + name + "' 추가" };
+    if (sec === 'plans') return { title: '🗓️ 주말·데이트', body: who + " 님이 '" + name + "' 계획을 추가" };
+    if (sec === 'anniversaries') return { title: '🎉 기념일', body: who + " 님이 '" + name + "' 기념일을 추가" };
+    if (sec === 'notes') return { title: '💌 한줄 쪽지', body: who + ': ' + name };
+    return null;
+  }
+
+  function notifyOthers(sec, item) {
+    if (!syncConfigured()) return;
+    var msg = pushMessageFor(sec, item);
+    if (!msg) return;
+    var body = {
+      room: roomCode(),
+      exclude_endpoint: (push.sub && push.sub.endpoint) || '',
+      title: msg.title,
+      body: msg.body,
+      tag: 'dory-' + sec,
+      url: './'
+    };
+    fetchJSON(sbBase() + '/functions/v1/notify-room', {
+      method: 'POST',
+      headers: sbHeaders(),
+      body: JSON.stringify(body)
+    }, 15000).then(null, function () { /* 알림 실패는 조용히 지나감 */ });
   }
 
   /* ================= 가져오기 / 내보내기 ================= */
@@ -816,6 +1044,8 @@
       saveCfg();
       sync.state = 'syncing';
       startPolling({ silent: false });
+      // 방이 바뀌었을 수 있으니 이 기기의 알림 구독을 새 방으로 옮겨 둡니다.
+      if (push.sub) savePushSubscription(push.sub).then(null, function () {});
       toast('저장했어요. 서버와 맞추는 중…');
     });
     $id('sbTest').addEventListener('click', function () {
@@ -845,12 +1075,23 @@
     $id('sbOff').addEventListener('click', function () {
       if (!syncConfigured()) { toast('지금은 로컬 모드예요'); return; }
       if (!root.confirm('실시간 동기화를 끌까요? 이 폰의 데이터는 그대로 남아요.')) return;
+      if (push.sub) deletePushSubscription(push.sub.endpoint);
       cfg.supa.url = ''; cfg.supa.key = '';
       saveCfg();
       stopPolling();
       setSyncState('local');
       toast('로컬 모드로 바꿨어요');
     });
+
+    // 푸시 알림
+    if ($id('pushEnable')) $id('pushEnable').addEventListener('click', enablePush);
+    if ($id('pushDisable')) $id('pushDisable').addEventListener('click', disablePush);
+    if (root.navigator && navigator.serviceWorker && navigator.serviceWorker.addEventListener) {
+      navigator.serviceWorker.addEventListener('message', function (e) {
+        if (e && e.data && e.data.type === 'PUSH_SUBSCRIPTION_CHANGED') loadPushState();
+      });
+    }
+    root.addEventListener('pageshow', function () { if (push.state === 'on') loadPushState(); });
 
     // 데이터
     $id('dataExport').addEventListener('click', exportJSON);
@@ -951,6 +1192,7 @@
     if (dayEl) dayEl.value = '';
 
     if (syncConfigured()) startPolling(); else setSyncState('local');
+    loadPushState();
 
     if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
       navigator.serviceWorker.register('sw.js').then(null, function () { /* file:// 등에서는 무시 */ });
@@ -965,6 +1207,13 @@
       render: renderAll,
       setBoard: function (b) { board = C.normalizeBoard(b); renderAll(); },
       syncState: function () { return sync.state; },
+      pushState: function () { return push.state; },
+      pushSub: function () { return push.sub; },
+      setPushSub: function (s) { push.sub = s; setPushUI(s ? 'on' : 'off'); },
+      enablePush: enablePush,
+      notifyOthers: notifyOthers,
+      pushMessageFor: pushMessageFor,
+      loadPushState: loadPushState,
       importText: importFromText,
       shareCode: function () { return C.encodeShare(board); }
     }
