@@ -170,7 +170,7 @@
     return p || '';
   }
 
-  /* 카카오맵 장소(선택): 주말·데이트 항목에만 붙는다.
+  /* 카카오맵 장소(선택): 데이트 항목에만 붙는다.
      저장되는 모양은 { name, address, lat, lng, url } 하나로 고정한다.
      - lat/lng는 유한한 숫자이고 위도 ±90·경도 ±180 안이어야 한다(아니면 장소 전체를 버린다).
      - url은 http/https만(지도 링크 정책과 같다).
@@ -238,7 +238,7 @@
       it.author = normUser(raw.author);
       it.text = str(raw.text, 300).trim();
     }
-    // 사진(선택, 최대 1장): 할 일·주말·데이트·한줄 쪽지에만 붙는다.
+    // 사진(선택, 최대 1장): 할 일·데이트·한줄 쪽지에만 붙는다.
     if (sec === 'shopping' || sec === 'plans' || sec === 'notes') {
       var ph = normPhoto(raw);
       if (ph) it.photo = ph;
@@ -557,7 +557,7 @@
     });
   }
 
-  /* 주말·데이트 필터: all | todo(갈 곳) | done(다녀온 곳) */
+  /* 데이트 필터: all | todo(갈 곳) | done(다녀온 곳) */
   function filterPlans(list, filter) {
     var f = (filter === 'todo' || filter === 'done') ? filter : 'all';
     return (list || []).filter(function (x) {

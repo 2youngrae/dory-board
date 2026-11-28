@@ -692,7 +692,7 @@
     });
   }
 
-  /* 장소가 연결된 주말·데이트 항목만 */
+  /* 장소가 연결된 데이트 항목만 */
   function planPlaceItems() {
     return visible(board.plans).filter(function (it) { return !!(it.place && it.place.name); });
   }
@@ -805,7 +805,7 @@
     if (!wrap || wrap.hidden) return Promise.resolve(false);
     var items = planPlaceItems();
     if (!items.length) {
-      setMapStatus('장소가 담긴 주말·데이트가 아직 없어요. 계획을 추가할 때 장소를 골라 두면 지도에 표시돼요.');
+      setMapStatus('장소가 담긴 데이트가 아직 없어요. 계획을 추가할 때 장소를 골라 두면 지도에 표시돼요.');
       return Promise.resolve(false);
     }
     if (isOffline()) {
@@ -847,7 +847,7 @@
       });
       mapState.markers = [];
       renderMapCard(null);
-      setMapStatus('장소가 담긴 주말·데이트가 아직 없어요. 계획을 추가할 때 장소를 골라 두면 지도에 표시돼요.');
+      setMapStatus('장소가 담긴 데이트가 아직 없어요. 계획을 추가할 때 장소를 골라 두면 지도에 표시돼요.');
       return;
     }
     if (mapState.map.relayout) { try { mapState.map.relayout(); } catch (e) { /* 무시 */ } }
@@ -869,7 +869,7 @@
       }
     }
     if (!planPlaceItems().length) {
-      setMapStatus('장소가 담긴 주말·데이트가 아직 없어요. 계획을 추가할 때 장소를 골라 두면 지도에 표시돼요.');
+      setMapStatus('장소가 담긴 데이트가 아직 없어요. 계획을 추가할 때 장소를 골라 두면 지도에 표시돼요.');
     } else if (isOffline()) {
       setMapStatus(MAP_OFFLINE_MSG);
       toast(MAP_OFFLINE_MSG);
@@ -951,7 +951,7 @@
       } else {
         plan.hidden = true;
       }
-      plan.setAttribute('aria-label', '주말·데이트 화면 열기');
+      plan.setAttribute('aria-label', '데이트 화면 열기');
     }
 
     var ann = $id('sumAnn');
@@ -1104,7 +1104,7 @@
     toast(done.length + '개 비웠어요');
   }
 
-  /* --- 주말·데이트 --- */
+  /* --- 데이트 --- */
   function planCard(it) {
     var today = C.todayKey();
     var isPast = it.when && it.when < today;
@@ -1162,7 +1162,7 @@
     setPressed('#planFilter [data-pfilter]', 'data-pfilter', ui.planFilter);
 
     if (!items.length) {
-      box.appendChild(emptyBox('아직 계획이 없어요', '주말에 가고 싶은 곳이나 맛집을 적어 두세요.'));
+      box.appendChild(emptyBox('아직 계획이 없어요', '데이트로 가고 싶은 곳이나 맛집을 적어 두세요.'));
       refreshPlanMap();
       return;
     }
@@ -2129,7 +2129,7 @@
     if (!name) return null;
     if (name.length > 60) name = name.slice(0, 60) + '…';
     if (sec === 'shopping') return { title: '✅ 할 일', body: who + " 님이 할 일에 '" + name + "' 추가" };
-    if (sec === 'plans') return { title: '🗓️ 주말·데이트', body: who + " 님이 '" + name + "' 계획을 추가" };
+    if (sec === 'plans') return { title: '🗓️ 데이트', body: who + " 님이 '" + name + "' 계획을 추가" };
     if (sec === 'anniversaries') return { title: '🎉 기념일', body: who + " 님이 '" + name + "' 기념일을 추가" };
     if (sec === 'notes') return { title: '💌 한줄 쪽지', body: who + ': ' + name };
     return null;
@@ -2518,7 +2518,7 @@
       closeSettings();
     });
 
-    // 사진 첨부 (할 일 · 주말·데이트 · 한줄 쪽지, 각 1장)
+    // 사진 첨부 (할 일 · 데이트 · 한줄 쪽지, 각 1장)
     Object.keys(PHOTO_IDS).forEach(function (sec) {
       var ids = PHOTO_IDS[sec];
       var input = $id(ids.input), btn = $id(ids.btn);

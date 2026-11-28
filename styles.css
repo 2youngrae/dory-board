@@ -898,7 +898,7 @@ main {
 }
 .place-chip-clear:active { color: var(--danger); background: var(--surface-2); }
 
-/* ---------- 주말·데이트 지도 ---------- */
+/* ---------- 데이트 지도 ---------- */
 .map-panel { margin: 0 0 10px; }
 .map-wrap { margin-top: 8px; }
 .map-status {
