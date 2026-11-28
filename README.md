@@ -228,4 +228,4 @@ git push -u origin main
 - v1.7 필터/배지/요약 계산도 `core.js`에 있습니다: `filterShopping(list, filter, user)`, `filterPlans(list, filter)`, `upcomingPlans`, `nearestPlan`, `nearestAnniversary`, `anniversariesWithin`, `unreadNotes`, `tabCounts(board, today, {user, notesSeenAt})`, `summary(board, {today})`.
 - v1.8 예약 알림: 시각은 `core.normRemindAt()`이 UTC ISO 하나로 고정하고, 받을 사람은 `core.normRemindTo()`(모두/모고도리/도리)만 통과합니다. 탭 주소는 `core.normTab()`이 `todos`를 `shopping`으로 받아 줍니다.
 
-버전 1.8.0 · 만든 날 2026-11-27 · 푸시 알림 2026-11-28 · 사진 1장 첨부 2026-11-28 · HEIC/HEIF 사진 지원 2026-11-28 · 보던 탭 기억 2026-11-28 · 이름·고슴도치 아이콘 2026-11-28 · 카카오맵 장소 검색·지도 2026-11-28 · UI/UX 개편(슬림 입력·수정·필터·배지·요약) 2026-11-28 · 지도 링크 입력 제거 2026-11-28 · 장보기→할 일 전환 및 예약 알림 2026-11-28
+버전 1.8.1 · 만든 날 2026-11-27 · 푸시 알림 2026-11-28 · 사진 1장 첨부 2026-11-28 · HEIC/HEIF 사진 지원 2026-11-28 · 보던 탭 기억 2026-11-28 · 이름·고슴도치 아이콘 2026-11-28 · 카카오맵 장소 검색·지도 2026-11-28 · UI/UX 개편(슬림 입력·수정·필터·배지·요약) 2026-11-28 · 지도 링크 입력 제거 2026-11-28 · 장보기→할 일 전환 및 예약 알림 2026-11-28
