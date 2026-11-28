@@ -1926,7 +1926,7 @@
     if (text) text.textContent = labels[state] || '꺼짐';
     if (info) {
       if (push.detail) info.textContent = push.detail;
-      else if (state === 'on') info.textContent = '이 기기로 새 항목 알림이 와요';
+      else if (state === 'on') info.textContent = permissionWarn(state) || '이 기기로 새 항목 알림이 와요';
       else if (state === 'blocked') info.textContent = '브라우저 설정에서 이 사이트 알림을 허용해 주세요';
       else if (state === 'unsupported') info.textContent = '이 브라우저에서는 푸시 알림을 쓸 수 없어요';
       else if (state === 'ios') info.textContent = '홈 화면에 추가한 앱에서 켜 주세요';
@@ -1936,8 +1936,19 @@
     var enable = $id('pushEnable'), disable = $id('pushDisable');
     if (enable) enable.hidden = state === 'on' || state === 'busy';
     if (disable) disable.hidden = state !== 'on';
+    var tester = $id('pushTest');
+    if (tester) tester.hidden = state !== 'on';
     var iosHelp = $id('pushIosHelp');
     if (iosHelp) iosHelp.hidden = !(isIos() && !isStandalone());
+  }
+
+  /* v1.8.5: 켜짐인데 브라우저 권한이 'granted'가 아닌 경우(삼성 인터넷에서 requestPermission()이
+     응답하지 않아 subscribe()만 성공한 상태)를 설정창에 바로 보이게 한다. 문제 없으면 ''. */
+  function permissionWarn(state) {
+    if (state !== 'on') return '';
+    var perm = readPermission();
+    if (perm === 'granted') return '';
+    return '⚠️ 브라우저 알림 권한이 아직 꺼져 있어요(상태: ' + perm + ')';
   }
 
   function ensureSW() {
@@ -2119,6 +2130,41 @@
       push.busy = false;
       setPushUI(push.sub ? 'on' : 'off');
       toast('알림을 끄지 못했어요. 잠시 뒤 다시 해 주세요');
+    });
+  }
+
+  /* v1.8.5: 🔔 내 폰 알림 테스트 — 서버·구독과 상관없이 '이 폰이 알림을 띄울 수 있는지'만
+     서비스 워커로 직접 확인한다. (앱이 꺼져 있어도 뜨는 로컬 알림 경로 점검용) */
+  function testLocalNotification() {
+    if (!pushSupported()) {
+      toast('이 브라우저에서는 알림을 쓸 수 없어요');
+      return;
+    }
+    var perm = readPermission();
+    if (perm === 'denied') {
+      var blockedMsg = isSamsung() ? PUSH_SAMSUNG_HINT : PUSH_BLOCKED_HINT;
+      setPushUI(push.state, '⚠️ 알림이 차단돼 있어요 · ' + blockedMsg);
+      toast('알림이 차단돼 있어요 · ' + blockedMsg);
+      return;
+    }
+
+    setPushUI(push.state, '권한: ' + perm + ' · 테스트 알림 보내는 중…');
+    ensureSW().then(function (reg) {
+      return reg.showNotification('🔔 내 폰 알림 테스트', {
+        body: '이 알림이 보이면 폰 설정은 정상이에요!',
+        icon: './icon-192.png?v=18',
+        badge: './icon-192.png?v=18',
+        tag: 'dory-local-test',
+        renotify: true
+      });
+    }).then(function () {
+      var msg = '권한: ' + readPermission() + ' · 테스트 알림을 띄웠어요';
+      setPushUI(push.state, msg);
+      toast(msg);
+    }, function (err) {
+      var m = (err && err.message) || '알 수 없는 오류';
+      setPushUI(push.state, '권한: ' + readPermission() + ' · 테스트 알림 실패: ' + m);
+      toast('테스트 알림을 띄우지 못했어요 · ' + m);
     });
   }
 
@@ -2601,6 +2647,7 @@
     // 푸시 알림
     if ($id('pushEnable')) $id('pushEnable').addEventListener('click', enablePush);
     if ($id('pushDisable')) $id('pushDisable').addEventListener('click', disablePush);
+    if ($id('pushTest')) $id('pushTest').addEventListener('click', testLocalNotification);
     if (root.navigator && navigator.serviceWorker && navigator.serviceWorker.addEventListener) {
       navigator.serviceWorker.addEventListener('message', function (e) {
         if (e && e.data && e.data.type === 'PUSH_SUBSCRIPTION_CHANGED') loadPushState();
@@ -2717,6 +2764,9 @@
       syncState: function () { return sync.state; },
       pushState: function () { return push.state; },
       pushSub: function () { return push.sub; },
+      pushDetail: function () { return push.detail; },
+      testLocalNotification: testLocalNotification,
+      permissionWarn: permissionWarn,
       setPushSub: function (s) { push.sub = s; setPushUI(s ? 'on' : 'off'); },
       enablePush: enablePush,
       notifyOthers: notifyOthers,
