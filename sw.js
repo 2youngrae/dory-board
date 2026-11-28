@@ -75,8 +75,15 @@ self.addEventListener('fetch', function (event) {
   }
 
   // 그 외 같은 도메인 자원: 캐시 먼저, 뒤에서 갱신
+  //   갱신본은 RUNTIME_CACHE에 넣으므로 그쪽을 먼저 본다.
+  //   (설치 때 STATIC_CACHE에 넣은 사본만 보면 같은 VERSION 안의 고친 파일이 영영 옛것으로 남는다)
   event.respondWith(
-    caches.match(req).then(function (hit) {
+    caches.open(RUNTIME_CACHE).then(function (runtime) {
+      return runtime.match(req).then(function (fresh) {
+        if (fresh) return fresh;
+        return caches.match(req);
+      });
+    }).then(function (hit) {
       var network = fetch(req).then(function (res) {
         if (res && res.ok) {
           var copy = res.clone();
