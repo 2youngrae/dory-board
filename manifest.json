@@ -2,7 +2,7 @@
   "id": "couple-board-uri",
   "name": "도리 보드 — 모고도리 & 도리",
   "short_name": "도리 보드",
-  "description": "모고도리와 도리가 함께 쓰는 장보기·주말 계획·기념일·한줄 쪽지 미니 보드",
+  "description": "모고도리와 도리가 함께 쓰는 집안일·할 일·주말 계획·기념일·한줄 쪽지 미니 보드",
   "lang": "ko",
   "dir": "ltr",
   "start_url": "./",
@@ -41,8 +41,8 @@
   ],
   "shortcuts": [
     {
-      "name": "장보기",
-      "short_name": "장보기",
+      "name": "할 일",
+      "short_name": "할 일",
       "url": "./?tab=shopping",
       "icons": [
         {

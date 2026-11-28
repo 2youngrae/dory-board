@@ -266,6 +266,13 @@ main {
 .chip.owner-도리 { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
 .chip.owner-아무나 { background: var(--surface-2); color: var(--muted); }
 .chip.ok { background: var(--ok-soft); color: var(--ok); border-color: transparent; }
+/* 예약 알림 칩(v1.8): ⏰ 11/29 21:00 · 모고도리 */
+.chip.remind { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+/* 예약 알림 입력줄: ⏰ 알림 (선택) + 날짜·시간 */
+.remind-row { display: flex; align-items: center; gap: 8px; }
+.remind-row .remind-label { flex: 0 0 auto; }
+.remind-row input[type="datetime-local"] { flex: 1 1 auto; min-width: 0; }
+.remind-label { font-size: 12px; font-weight: 700; color: var(--muted); white-space: nowrap; }
 @media (prefers-color-scheme: dark) {
   .chip.owner-모고도리 { background: #22304a; color: #9db9ea; }
 }
@@ -322,6 +329,8 @@ main {
 .form input[type="text"],
 .form input[type="search"],
 .form input[type="date"],
+.form input[type="datetime-local"],
+.form input[type="time"],
 .form input[type="url"],
 .form input[type="password"],
 .form textarea,

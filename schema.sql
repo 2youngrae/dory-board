@@ -1,5 +1,5 @@
 -- ============================================================
---  우리 보드 (couple-board) · Supabase 스키마 v1.2
+--  우리 보드 (couple-board) · Supabase 스키마 v1.8
 --
 --  사용법
 --   1) https://supabase.com 에서 무료 프로젝트를 만든다 (2분)
@@ -74,6 +74,9 @@ create policy couple_board_update
 -- 4) 권한 ----------------------------------------------------
 grant usage on schema public to anon, authenticated;
 grant select, insert, update on public.couple_board to anon, authenticated;
+-- Edge Function(예약 알림)이 보드를 읽어야 하므로 service_role 도 읽게 둡니다.
+grant usage on schema public to service_role;
+grant select on public.couple_board to service_role;
 
 -- 5) 실시간(Realtime) 발행 — 선택 사항 -----------------------
 --  앱은 5초 폴링으로도 동작합니다. 나중에 실시간 구독을 붙일 때 사용하세요.
@@ -152,6 +155,60 @@ create policy push_subscriptions_delete
   using (true);
 
 grant select, insert, update, delete on public.push_subscriptions to anon, authenticated, service_role;
+
+-- 기존에 만든 표에도 안전하게 열을 더한다(있으면 그대로). 개인 알림(모고도리/도리)이
+-- 이 열로 '누구 기기인지'를 찾는다. 앱은 사용자를 바꾸거나 알림을 켤 때 이 값을 맞춘다.
+alter table public.push_subscriptions add column if not exists user_name text;
+
+-- 7-b) 예약 알림 발송 기록 표 (v1.8) -------------------------
+--  '할 일'에 건 예약 알림을 Edge Function(send-due-reminders)이 보낼 때, 같은 알림을
+--  두 번 보내지 않도록 한 줄씩 남깁니다. 앱은 이 표를 읽거나 쓰지 않습니다
+--  (service_role 전용). 알림 시각·받을 사람은 couple_board 의 항목(remindAt/remindTo)이 기준입니다.
+create table if not exists public.todo_reminder_log (
+  id          uuid        primary key default gen_random_uuid(),
+  room        text        not null,
+  todo_id     text        not null,
+  remind_at   timestamptz not null,
+  target_user text,
+  title       text,
+  devices     int         not null default 0,
+  sent_at     timestamptz not null default now(),
+  unique (room, todo_id, remind_at)
+);
+
+comment on table  public.todo_reminder_log             is '우리 보드: 예약 알림을 이미 보냈는지 남기는 기록';
+comment on column public.todo_reminder_log.remind_at   is '보낸 알림의 예약 시각(같은 항목·같은 시각은 한 번만)';
+comment on column public.todo_reminder_log.target_user is '모두/모고도리/도리';
+
+create index if not exists todo_reminder_log_room_idx on public.todo_reminder_log (room, remind_at);
+
+-- 앱(anon)에는 열지 않는다. 함수(service_role)만 읽고 쓴다.
+alter table public.todo_reminder_log enable row level security;
+grant select, insert, delete on public.todo_reminder_log to service_role;
+
+-- 7-c) 예약 알림을 정시에 보내기 (pg_cron + pg_net) ---------
+--  Supabase 무료 플랜에서도 pg_cron·pg_net 을 쓸 수 있습니다(아래 8) 참고).
+--  아래 두 줄은 프로젝트마다 값이 달라서 주석으로 두었습니다. SQL Editor 에서
+--  <PROJECT_REF>·<ANON_KEY> 를 바꿔 한 번만 실행하면 1분마다 확인합니다.
+--
+-- create extension if not exists pg_cron;
+-- create extension if not exists pg_net;
+-- select cron.unschedule('dory-todo-reminders')
+--   where exists (select 1 from cron.job where jobname = 'dory-todo-reminders');
+-- select cron.schedule('dory-todo-reminders', '* * * * *', $cron$
+--   select net.http_post(
+--     url     := 'https://<PROJECT_REF>.supabase.co/functions/v1/send-due-reminders',
+--     headers := jsonb_build_object(
+--       'Content-Type', 'application/json',
+--       'Authorization', 'Bearer <ANON_KEY>'
+--     ),
+--     body    := '{}'::jsonb,
+--     timeout_milliseconds := 10000
+--   );
+-- $cron$);
+--
+--  확인: select jobname, schedule, active from cron.job;
+--       select status, return_message, start_time from cron.job_run_details order by start_time desc limit 5;
 
 -- 8) 확인 ----------------------------------------------------
 -- 실행 후 아래 결과가 나오면 성공입니다. (아직 비어 있으면 0행)

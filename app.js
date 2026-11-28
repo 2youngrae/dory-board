@@ -35,12 +35,12 @@
     edit: { input: 'editPhotoInput', btn: 'editPhotoBtn', box: 'editPhotoPreview' }
   };
   /* 수정 시트의 사진 입력도 같은 흐름(준비→축소→data URL)을 쓴다. */
-  var EDIT_SECTIONS = { shopping: '장보기', plans: '계획', anniversaries: '기념일', notes: '쪽지' };
+  var EDIT_SECTIONS = { shopping: '할 일', plans: '계획', anniversaries: '기념일', notes: '쪽지' };
 
   var board = C.emptyBoard();
   var cfg = { user: '모고도리', supa: { url: '', key: '', room: DEFAULT_ROOM }, lastSyncAt: 0 };
   var ui = {
-    tab: 'shopping', shopOwner: '아무나', annYearly: true, installPrompt: null, photos: {},
+    tab: 'shopping', shopOwner: '아무나', shopRemindTo: '모두', annYearly: true, installPrompt: null, photos: {},
     shopFilter: 'all', planFilter: 'all', doneOpen: false // v1.7: 필터 · 완료 접기 상태
   };
   var editState = null; // v1.7: 수정 중인 항목 { sec, id, owner, yearly, place, results, seq }
@@ -147,6 +147,38 @@
     el.classList.add('show');
     clearTimeout(toastTimer);
     toastTimer = setTimeout(function () { el.classList.remove('show'); }, 2600);
+  }
+
+  /* ================= 예약 알림 표시 (v1.8) =================
+     저장은 절대 시각(UTC ISO)이다. 화면에는 지금 기기의 지역 시각으로 보여 준다. */
+  function remindMs(iso) {
+    var t = Date.parse(iso);
+    return isFinite(t) ? t : 0;
+  }
+  function fmtRemind(iso) {
+    var t = remindMs(iso);
+    if (!t) return '';
+    var d = new Date(t);
+    var now = new Date();
+    var date = (d.getFullYear() === now.getFullYear() ? '' : d.getFullYear() + '/')
+      + (d.getMonth() + 1) + '/' + d.getDate();
+    return date + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+  /* UTC ISO → <input type="datetime-local"> 값(YYYY-MM-DDTHH:MM, 지역 시각) */
+  function remindInputValue(iso) {
+    var t = remindMs(iso);
+    if (!t) return '';
+    var d = new Date(t);
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())
+      + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+  /* 날짜·시간 입력값을 저장할 ISO로. 비었거나 잘못된 값은 '' */
+  function remindFromInput(value) {
+    var s = String(value || '').trim();
+    if (!s) return '';
+    var t = Date.parse(s);
+    if (!isFinite(t)) return '';
+    return new Date(t).toISOString();
   }
 
   /* ================= 사진 1장 첨부 ================= */
@@ -896,13 +928,13 @@
     var shop = $id('sumShopping');
     if (shop) {
       if (s.shopping > 0) {
-        shop.textContent = '🛒 장보기 ' + s.shopping + '개';
+        shop.textContent = '✅ 할 일 ' + s.shopping + '개';
         shop.hidden = false;
         parts++;
       } else {
         shop.hidden = true;
       }
-      shop.setAttribute('aria-label', '장보기 화면 열기');
+      shop.setAttribute('aria-label', '할 일 화면 열기');
     }
 
     var plan = $id('sumPlans');
@@ -980,7 +1012,7 @@
     return h('div', { className: 'empty' }, [h('strong', { text: title }), desc]);
   }
 
-  /* --- 장보기 --- */
+  /* --- 할 일 --- */
   function shopCard(it) {
     var check = h('button', {
       className: 'check',
@@ -990,6 +1022,10 @@
     });
     var meta = h('div', { className: 'meta' }, [
       h('span', { className: 'chip owner-' + it.owner, text: it.owner === '아무나' ? '🙋 아무나' : it.owner }),
+      it.remindAt && !it.done ? h('span', {
+        className: 'chip remind',
+        text: '⏰ ' + fmtRemind(it.remindAt) + ' · ' + (it.remindTo || '모두')
+      }) : null,
       it.memo ? h('span', { className: 'memo', text: it.memo }) : null
     ]);
     var more = h('button', {
@@ -1018,10 +1054,10 @@
 
     clear(box);
     var count = $id('shopCount');
-    if (count) count.textContent = open.length ? open.length + '개 남음' : (items.length ? '다 샀어요 🎉' : '');
+    if (count) count.textContent = open.length ? open.length + '개 남음' : (items.length ? '다 했어요 🎉' : '');
 
     if (!open.length) {
-      box.appendChild(emptyBox('장볼 것이 없어요', items.length ? '완료한 것은 아래 접힌 곳에 있어요.' : '위에 첫 항목을 추가해 보세요.'));
+      box.appendChild(emptyBox('할 일이 없어요', items.length ? '완료한 것은 아래 접힌 곳에 있어요.' : '위에 첫 할 일을 추가해 보세요.'));
     } else if (!shown.length) {
       box.appendChild(emptyBox('이 필터에 맞는 항목이 없어요', '‘전체’로 바꾸면 다른 항목도 보여요.'));
     } else {
@@ -1312,6 +1348,34 @@
     return h('div', { className: 'seg', attrs: { role: 'group', 'aria-label': '담당자' } }, btns);
   }
 
+  /* 예약 알림(선택): 날짜·시간을 넣어야 '알림 받을 사람' 선택이 나타난다. */
+  function renderEditRemind(it) {
+    var input = editInput('editRemind', { type: 'datetime-local', value: remindInputValue(it.remindAt), aria: '알림 날짜·시간' });
+    var seg = h('div', {
+      className: 'seg',
+      attrs: { role: 'group', 'aria-label': '알림 받을 사람', id: 'editRemindTo' }
+    }, C.REMIND_TO.map(function (v) {
+      return h('button', {
+        text: v,
+        attrs: { type: 'button', 'data-rto': v, 'aria-pressed': editState.remindTo === v ? 'true' : 'false' },
+        on: {
+          click: function () {
+            editState.remindTo = v;
+            setPressed('#editRemindTo [data-rto]', 'data-rto', v);
+          }
+        }
+      });
+    }));
+    var toRow = h('div', { className: 'remind-to', attrs: { id: 'editRemindToRow', hidden: !it.remindAt } }, [
+      h('span', { className: 'remind-label', text: '알림 받을 사람' }),
+      seg
+    ]);
+    function syncRow() { toRow.hidden = !String(input.value || '').trim(); }
+    input.addEventListener('input', syncRow);
+    input.addEventListener('change', syncRow);
+    return editField('⏰ 알림 (선택)', h('div', {}, [input, toRow]));
+  }
+
   function renderEditBody() {
     var body = $id('editBody');
     if (!body || !editState) return;
@@ -1324,9 +1388,11 @@
 
     if (sec === 'shopping') {
       editState.owner = it.owner;
-      body.appendChild(editField('살 것', editInput('editName', { value: it.name, maxlength: 80, placeholder: '살 것', aria: '살 것' })));
+      editState.remindTo = it.remindTo || '모두';
+      body.appendChild(editField('할 일', editInput('editName', { value: it.name, maxlength: 80, placeholder: '할 일', aria: '할 일' })));
       body.appendChild(editField('담당자', renderEditSeg(sec, it)));
-      body.appendChild(editField('메모 (선택)', editInput('editMemo', { value: it.memo, maxlength: 120, placeholder: '예: 저지방으로', aria: '메모' })));
+      body.appendChild(editField('메모 (선택)', editInput('editMemo', { value: it.memo, maxlength: 120, placeholder: '예: 오늘 밤까지', aria: '메모' })));
+      body.appendChild(renderEditRemind(it));
       body.appendChild(editPhotoField());
     } else if (sec === 'plans') {
       var placeBox = h('div', { className: 'place-first' }, [
@@ -1436,7 +1502,10 @@
   function openEdit(sec, id) {
     var it = findItem(sec, id);
     if (!it) return;
-    editState = { sec: sec, id: id, owner: it.owner || '아무나', yearly: !!it.yearly, place: it.place || null, results: [], seq: 0 };
+    editState = {
+      sec: sec, id: id, owner: it.owner || '아무나', remindTo: it.remindTo || '모두',
+      yearly: !!it.yearly, place: it.place || null, results: [], seq: 0
+    };
     ui.photos.edit = it.photo || '';
     renderEditBody();
     openEditSheet();
@@ -1451,8 +1520,14 @@
     var patch = null;
     if (sec === 'shopping') {
       var name = val('editName').trim();
-      if (!name) { toast('살 것을 적어 주세요'); return; }
-      patch = { name: name, owner: editState.owner, memo: val('editMemo').trim() };
+      if (!name) { toast('할 일을 적어 주세요'); return; }
+      patch = {
+        name: name,
+        owner: editState.owner,
+        memo: val('editMemo').trim(),
+        remindAt: remindFromInput(val('editRemind')),
+        remindTo: editState.remindTo || '모두'
+      };
     } else if (sec === 'plans') {
       var title = val('editTitle').trim();
       if (!title) { toast('제목을 적어 주세요'); return; }
@@ -1477,13 +1552,14 @@
     commit();
     closeEditSheet();
     toast('수정했어요');
+    if (sec === 'shopping' && patch.remindAt && !syncConfigured()) toast('알림은 ⚙️ 설정의 실시간 동기화를 켜야 도착해요');
   }
 
   function deleteFromEdit() {
     if (!editState) return;
     var sec = editState.sec, id = editState.id;
     closeEditSheet();
-    deleteItem(sec, id, sec === 'shopping' ? '장볼 것' : sec === 'plans' ? '계획' : sec === 'anniversaries' ? '기념일' : '쪽지');
+    deleteItem(sec, id, sec === 'shopping' ? '할 일' : sec === 'plans' ? '계획' : sec === 'anniversaries' ? '기념일' : '쪽지');
   }
 
   /* ================= 상태 배지 ================= */
@@ -1914,7 +1990,7 @@
     var name = String(item.name || item.title || item.text || '').trim();
     if (!name) return null;
     if (name.length > 60) name = name.slice(0, 60) + '…';
-    if (sec === 'shopping') return { title: '🛒 장보기', body: who + " 님이 장보기에 '" + name + "' 추가" };
+    if (sec === 'shopping') return { title: '✅ 할 일', body: who + " 님이 할 일에 '" + name + "' 추가" };
     if (sec === 'plans') return { title: '🗓️ 주말·데이트', body: who + " 님이 '" + name + "' 계획을 추가" };
     if (sec === 'anniversaries') return { title: '🎉 기념일', body: who + " 님이 '" + name + "' 기념일을 추가" };
     if (sec === 'notes') return { title: '💌 한줄 쪽지', body: who + ': ' + name };
@@ -2086,6 +2162,8 @@
         var u = btn.getAttribute('data-user');
         cfg.user = C.normUser(u);
         saveCfg();
+        // 이 기기의 알림 구독에도 지금 쓰는 사람을 적어 둔다(개인 알림 대상이 나를 찾을 수 있게).
+        if (push.sub) savePushSubscription(push.sub).then(null, function () { /* 구독이 없으면 그만 */ });
         // ‘내 담당’ 필터·배지도 지금 사용자를 따라가므로 목록까지 다시 그린다.
         renderAll();
         toast('지금 사용자: ' + cfg.user);
@@ -2105,8 +2183,24 @@
       if (t && t !== ui.tab) switchTab(t);
     });
 
-    // ↶ 옵션 접기/펴기 (장보기: 담당자·메모·사진)
+    // ↶ 옵션 접기/펴기 (할 일: 담당자·메모·알림·사진)
     bindOptionToggle('shopOptToggle', 'shopOptions', '옵션');
+
+    // 예약 알림(v1.8): 날짜·시간을 넣어야 ‘알림 받을 사람’ 선택지가 나타난다.
+    if ($id('shopRemind')) {
+      var syncRemindRow = function () {
+        var row = $id('shopRemindToRow');
+        if (row) row.hidden = !String($id('shopRemind').value || '').trim();
+      };
+      $id('shopRemind').addEventListener('input', syncRemindRow);
+      $id('shopRemind').addEventListener('change', syncRemindRow);
+    }
+    Array.prototype.forEach.call(document.querySelectorAll('#shopRemindTo [data-rto]'), function (btn) {
+      btn.addEventListener('click', function () {
+        ui.shopRemindTo = btn.getAttribute('data-rto');
+        setPressed('#shopRemindTo [data-rto]', 'data-rto', ui.shopRemindTo);
+      });
+    });
 
     // 필터 칩
     Array.prototype.forEach.call(document.querySelectorAll('#shopFilter [data-filter]'), function (btn) {
@@ -2143,19 +2237,34 @@
       });
     });
 
-    // 장보기 추가
+    // 할 일 추가
     $id('shopForm').addEventListener('submit', function (e) {
       e.preventDefault();
-      var nameEl = $id('shopName'), memoEl = $id('shopMemo');
+      var nameEl = $id('shopName'), memoEl = $id('shopMemo'), remindEl = $id('shopRemind');
       var name = (nameEl.value || '').trim();
       if (!name) { nameEl.focus(); return; }
       // 옵션을 접어 둔 채 추가하면 보이지 않는 담당자에 몰래 지정되지 않도록 ‘아무나’로 담는다.
       var opts = $id('shopOptions');
-      var owner = (opts && !opts.hidden) ? ui.shopOwner : '아무나';
-      addItem('shopping', { name: name, owner: owner, memo: (memoEl.value || '').trim(), done: false, photo: takePendingPhoto('shopping') });
+      var open = !!(opts && !opts.hidden);
+      var owner = open ? ui.shopOwner : '아무나';
+      var data = {
+        name: name, owner: owner, memo: (memoEl.value || '').trim(), done: false,
+        photo: takePendingPhoto('shopping')
+      };
+      var remindAt = remindFromInput(remindEl && remindEl.value);
+      if (remindAt) {
+        data.remindAt = remindAt;
+        data.remindTo = open ? ui.shopRemindTo : '모두';
+      }
+      addItem('shopping', data);
       nameEl.value = '';
       memoEl.value = '';
+      if (remindEl) remindEl.value = '';
+      var toRow = $id('shopRemindToRow');
+      if (toRow) toRow.hidden = true;
       nameEl.focus();
+      // 예약 알림은 서버가 보낸다: 동기화를 꺼 둔 폰에서는 도착하지 않는다.
+      if (remindAt && !syncConfigured()) toast('알림은 ⚙️ 설정의 실시간 동기화를 켜야 도착해요');
     });
     $id('shopClearDone').addEventListener('click', clearCompletedShopping);
 
@@ -2254,7 +2363,7 @@
       closeSettings();
     });
 
-    // 사진 첨부 (장보기 · 주말·데이트 · 한줄 쪽지, 각 1장)
+    // 사진 첨부 (할 일 · 주말·데이트 · 한줄 쪽지, 각 1장)
     Object.keys(PHOTO_IDS).forEach(function (sec) {
       var ids = PHOTO_IDS[sec];
       var input = $id(ids.input), btn = $id(ids.btn);
@@ -2433,7 +2542,7 @@
     bind();
     handleShareLink();
 
-    // 시작 탭: 주소(#tab= / ?tab=) → 저장된 마지막 탭 → 기본(장보기)
+    // 시작 탭: 주소(#tab= / ?tab=) → 저장된 마지막 탭 → 기본(할 일)
     // 새로고침·홈 화면 앱 재실행 때 보던 탭이 그대로 남는다.
     var wanted = '';
     try { wanted = (new URLSearchParams(location.search)).get('tab') || ''; } catch (e) { wanted = ''; }

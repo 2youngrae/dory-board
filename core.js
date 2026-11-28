@@ -128,6 +128,22 @@
   }
 
   function normOwner(v) { return OWNERS.indexOf(v) >= 0 ? v : '아무나'; }
+
+  /* 알림 받을 사람(예약 알림): 모두 | 모고도리 | 도리. 기본은 모두. */
+  var REMIND_TO = ['모두', '모고도리', '도리'];
+  function normRemindTo(v) { return REMIND_TO.indexOf(v) >= 0 ? v : '모두'; }
+
+  /* 예약 알림 시각: 기기에서 고른 local 시각(date-time)을 절대 시각(UTC ISO)으로 담는다.
+     - 해석할 수 없거나, 2000~2100년 밖이면 버린다(깨진 값이 서버까지 가지 않게).
+     - 저장 형태는 항상 toISOString() 하나로 고정한다(두 폰·서버가 같은 순간을 본다). */
+  function normRemindAt(v) {
+    var s = (v === null || v === undefined) ? '' : String(v).trim();
+    if (!s) return '';
+    var t = Date.parse(s);
+    if (!isFinite(t)) return '';
+    if (t < Date.UTC(2000, 0, 1) || t > Date.UTC(2100, 0, 1)) return '';
+    return new Date(t).toISOString();
+  }
   function normUser(v) { return USERS.indexOf(v) >= 0 ? v : USERS[0]; }
   function safeLink(v) {
     var s = str(v, 500).trim();
@@ -200,6 +216,12 @@
       it.owner = normOwner(raw.owner);
       it.memo = str(raw.memo, 120).trim();
       it.done = !!raw.done;
+      // 예약 알림(선택): 시각이 있을 때만 담고, 받을 사람은 그때 함께 담는다.
+      var ra = normRemindAt(raw.remindAt);
+      if (ra) {
+        it.remindAt = ra;
+        it.remindTo = normRemindTo(raw.remindTo);
+      }
     } else if (sec === 'plans') {
       it.title = str(raw.title, 80).trim();
       it.when = parseDateKey(raw.when) ? raw.when : '';
@@ -216,7 +238,7 @@
       it.author = normUser(raw.author);
       it.text = str(raw.text, 300).trim();
     }
-    // 사진(선택, 최대 1장): 장보기·주말·데이트·한줄 쪽지에만 붙는다.
+    // 사진(선택, 최대 1장): 할 일·주말·데이트·한줄 쪽지에만 붙는다.
     if (sec === 'shopping' || sec === 'plans' || sec === 'notes') {
       var ph = normPhoto(raw);
       if (ph) it.photo = ph;
@@ -439,13 +461,17 @@
   }
 
   /* ---------- 탭 기억(새로고침·앱 재실행 시 마지막 탭 복원) ----------
-     URL  #tab=plans  또는  ?tab=plans  → 저장된 마지막 탭 → 기본(장보기) 순서로 고른다.
+     URL  #tab=plans  또는  ?tab=plans  → 저장된 마지막 탭 → 기본(할 일) 순서로 고른다.
      '설정'은 탭이 아니라 시트라서 여기 들어오지 않는다(앱이 따로 처리). */
   var TABS = ['shopping', 'plans', 'ann', 'notes'];
   var DEFAULT_TAB = 'shopping';
+  /* 첫 탭은 v1.8에서 화면 이름이 '할 일'로 바뀌었지만 내부 id는 'shopping' 그대로다
+     (Supabase JSONB 키·localStorage·기존 링크 호환). 새 이름의 주소도 받아 준다. */
+  var TAB_ALIASES = { todos: 'shopping', todo: 'shopping' };
 
   function normTab(v) {
     var s = (v === null || v === undefined) ? '' : String(v).trim().toLowerCase();
+    if (TAB_ALIASES[s]) s = TAB_ALIASES[s];
     return TABS.indexOf(s) >= 0 ? s : '';
   }
 
@@ -519,7 +545,7 @@
     return String((it && (it.name || it.title || it.text)) || '').trim();
   }
 
-  /* 장보기 필터: all | mine(지금 사용자 담당) | anyone(아무나) */
+  /* 할 일 필터: all | mine(지금 사용자 담당) | anyone(아무나) */
   function filterShopping(list, filter, user) {
     var f = (filter === 'mine' || filter === 'anyone') ? filter : 'all';
     var me = normUser(user);
@@ -680,6 +706,9 @@
     remainingCount: remainingCount,
     doneCount: doneCount,
     formatDateKo: formatDateKo,
+    REMIND_TO: REMIND_TO,
+    normRemindAt: normRemindAt,
+    normRemindTo: normRemindTo,
     TABS: TABS,
     DEFAULT_TAB: DEFAULT_TAB,
     normTab: normTab,

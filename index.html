@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <title>도리 보드 · 모고도리 &amp; 도리</title>
-<meta name="description" content="모고도리와 도리가 함께 쓰는 장보기·주말 계획·기념일·한줄 쪽지 미니 보드">
+<meta name="description" content="모고도리와 도리가 함께 쓰는 집안일·할 일·주말 계획·기념일·한줄 쪽지 미니 보드">
 <meta name="theme-color" content="#e8556d">
 <meta name="color-scheme" content="light dark">
 <link rel="manifest" href="manifest.json">
@@ -46,16 +46,16 @@
   </header>
 
   <main id="main">
-    <!-- ============ 장보기 ============ -->
+    <!-- ============ 할 일 ============ -->
     <section class="view active" id="view-shopping" aria-labelledby="h-shopping">
       <div class="view-head">
-        <h2 id="h-shopping">🛒 장보기</h2>
+        <h2 id="h-shopping">✅ 할 일</h2>
         <span class="count" id="shopCount"></span>
       </div>
 
       <form class="form slim" id="shopForm" autocomplete="off">
         <div class="row">
-          <input type="text" id="shopName" placeholder="살 것 (예: 우유 1L)" maxlength="80" aria-label="장볼 것" required>
+          <input type="text" id="shopName" placeholder="할 일 (예: 분리수거, 택배 부치기)" maxlength="80" aria-label="할 일" required>
           <button class="btn primary add" type="submit">추가</button>
         </div>
         <button type="button" class="opt-toggle" id="shopOptToggle" aria-expanded="false" aria-controls="shopOptions">
@@ -70,7 +70,19 @@
             </div>
           </div>
           <div class="row">
-            <input type="text" id="shopMemo" placeholder="메모 (선택) 예: 저지방으로" maxlength="120" aria-label="메모">
+            <input type="text" id="shopMemo" placeholder="메모 (선택) 예: 오늘 밤까지" maxlength="120" aria-label="메모">
+          </div>
+          <div class="row remind-row">
+            <label class="remind-label" for="shopRemind">⏰ 알림 (선택)</label>
+            <input type="datetime-local" id="shopRemind" aria-label="알림 날짜·시간">
+          </div>
+          <div class="row" id="shopRemindToRow" hidden>
+            <span class="remind-label">알림 받을 사람</span>
+            <div class="seg" id="shopRemindTo" role="group" aria-label="알림 받을 사람">
+              <button type="button" data-rto="모두" aria-pressed="true">모두</button>
+              <button type="button" data-rto="모고도리" aria-pressed="false">모고도리</button>
+              <button type="button" data-rto="도리" aria-pressed="false">도리</button>
+            </div>
           </div>
           <div class="row photo-row">
             <input type="file" id="shopPhoto" class="photo-input" accept="image/*,.heic,.heif" hidden>
@@ -80,7 +92,7 @@
         </div>
       </form>
 
-      <div class="filter-chips" id="shopFilter" role="group" aria-label="장보기 필터">
+      <div class="filter-chips" id="shopFilter" role="group" aria-label="할 일 필터">
         <button type="button" data-filter="all" aria-pressed="true">전체</button>
         <button type="button" data-filter="mine" aria-pressed="false">내 담당</button>
         <button type="button" data-filter="anyone" aria-pressed="false">아무나</button>
@@ -204,7 +216,7 @@
   </main>
 
   <nav class="tabbar" aria-label="메뉴">
-    <button type="button" data-tab="shopping" class="active" aria-current="page"><span class="ico">🛒</span><span class="lbl">장보기</span><span class="badge" id="tabBadgeShopping" hidden></span></button>
+    <button type="button" data-tab="shopping" class="active" aria-current="page"><span class="ico">✅</span><span class="lbl">할 일</span><span class="badge" id="tabBadgeShopping" hidden></span></button>
     <button type="button" data-tab="plans"><span class="ico">🗓️</span><span class="lbl">주말·데이트</span><span class="badge" id="tabBadgePlans" hidden></span></button>
     <button type="button" data-tab="ann"><span class="ico">🎉</span><span class="lbl">기념일</span><span class="badge" id="tabBadgeAnn" hidden></span></button>
     <button type="button" data-tab="notes"><span class="ico">💌</span><span class="lbl">쪽지</span><span class="badge" id="tabBadgeNotes" hidden></span></button>
@@ -324,7 +336,7 @@
           <b>아이폰(사파리)</b>: 아래 공유 버튼 → <b>홈 화면에 추가</b><br>
           <b>안드로이드(크롬)</b>: 오른쪽 위 ⋮ → <b>앱 설치</b> 또는 <b>홈 화면에 추가</b>
         </p>
-        <p class="note-text">도리 보드 v1.7.1 · 오프라인에서도 열립니다.</p>
+        <p class="note-text">도리 보드 v1.8 · 오프라인에서도 열립니다.</p>
       </div>
     </div>
   </div>
