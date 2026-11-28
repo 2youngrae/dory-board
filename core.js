@@ -399,6 +399,45 @@
     });
   }
 
+  /* ---------- 탭 기억(새로고침·앱 재실행 시 마지막 탭 복원) ----------
+     URL  #tab=plans  또는  ?tab=plans  → 저장된 마지막 탭 → 기본(장보기) 순서로 고른다.
+     '설정'은 탭이 아니라 시트라서 여기 들어오지 않는다(앱이 따로 처리). */
+  var TABS = ['shopping', 'plans', 'ann', 'notes'];
+  var DEFAULT_TAB = 'shopping';
+
+  function normTab(v) {
+    var s = (v === null || v === undefined) ? '' : String(v).trim().toLowerCase();
+    return TABS.indexOf(s) >= 0 ? s : '';
+  }
+
+  function parseTabHash(hash) {
+    var h = (hash === null || hash === undefined) ? '' : String(hash).replace(/^#/, '');
+    if (!h) return '';
+    var m = /(?:^|[&;])tab=([a-z]+)/i.exec(h);
+    if (m) return normTab(m[1]);
+    // 색인(#plans 같은 짧은 형태)도 받아 준다. '#d=공유코드'는 해당 없음.
+    if (h.indexOf('=') < 0) return normTab(h);
+    return '';
+  }
+
+  function parseTabQuery(search) {
+    var s = (search === null || search === undefined) ? '' : String(search).replace(/^\?/, '');
+    if (!s) return '';
+    var m = /(?:^|[&;])tab=([a-z]+)/i.exec(s);
+    return m ? normTab(m[1]) : '';
+  }
+
+  function tabHash(tab) {
+    var t = normTab(tab);
+    return t ? '#tab=' + t : '';
+  }
+
+  /* opt: { hash, search, saved } → 유효한 탭 id */
+  function resolveInitialTab(opt) {
+    var o = opt || {};
+    return parseTabHash(o.hash) || parseTabQuery(o.search) || normTab(o.saved) || DEFAULT_TAB;
+  }
+
   /* ---------- 카운트/표시 도우미 ---------- */
   function remainingCount(list) {
     return (list || []).filter(function (x) { return !x.deleted && !x.done; }).length;
@@ -442,6 +481,13 @@
     remainingCount: remainingCount,
     doneCount: doneCount,
     formatDateKo: formatDateKo,
+    TABS: TABS,
+    DEFAULT_TAB: DEFAULT_TAB,
+    normTab: normTab,
+    parseTabHash: parseTabHash,
+    parseTabQuery: parseTabQuery,
+    tabHash: tabHash,
+    resolveInitialTab: resolveInitialTab,
     normUser: normUser,
     safeLink: safeLink,
     safePhoto: safePhoto,

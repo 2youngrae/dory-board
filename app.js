@@ -11,6 +11,7 @@
 
   var LS_DATA = 'couple-board:data:v1';
   var LS_CFG = 'couple-board:config:v1';
+  var LS_TAB = 'couple-board:tab:v1'; // 마지막으로 보던 탭
   var POLL_MS = 5000;
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -1168,10 +1169,40 @@
   }
 
   /* ================= 탭 전환 ================= */
+  /* 주소에 탭을 적어 둔다: #tab=plans (기본 탭이면 지운다).
+     replaceState를 쓰므로 뒤로가기 기록은 쌓지 않는다.
+     앱 바로가기가 붙인 ?tab=... 는 해시로 옮긴 뒤 주소에서 지운다. */
+  function cleanSearch(search) {
+    var s = search || '';
+    if (!/(?:^|[?&;])tab=/i.test(s)) return s;
+    s = s.replace(/([?&;])tab=[a-z]*/ig, '$1').replace(/[?&;]+$/, '').replace(/([?&])&+/g, '$1');
+    return s;
+  }
+
+  function setUrlTab(tab) {
+    var want = (tab === C.DEFAULT_TAB) ? '' : C.tabHash(tab);
+    var search = cleanSearch(location.search);
+    if ((location.hash || '') === want && (location.search || '') === search) return;
+    try {
+      var url = location.pathname + search + want;
+      if (root.history && typeof history.replaceState === 'function') history.replaceState(null, '', url);
+    } catch (e) { /* 구형 브라우저/file:// — 아래에서 hash만 맞춘다 */ }
+    try {
+      // replaceState가 반영되지 않는 환경(테스트 포함)에서도 상태를 맞춰 둔다.
+      // 브라우저에서는 이미 같은 값이라 이동이 일어나지 않는다.
+      if ((location.hash || '') !== want) location.hash = want;
+    } catch (e) { /* 무시 */ }
+  }
+
+  function rememberTab(tab) {
+    writeLS(LS_TAB, tab);
+    setUrlTab(tab);
+  }
+
   function switchTab(tab) {
     if (!tab) return;
     if (tab === 'settings') { openSettings(); return; }
-    if (['shopping', 'plans', 'ann', 'notes'].indexOf(tab) < 0) return;
+    if (C.TABS.indexOf(tab) < 0) return;
     ui.tab = tab;
     Array.prototype.forEach.call(document.querySelectorAll('.view'), function (v) { v.classList.remove('active'); });
     var target = $id('view-' + tab);
@@ -1181,6 +1212,7 @@
       b.classList.toggle('active', on);
       if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
+    rememberTab(tab);
     if (root.scrollTo) root.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -1201,6 +1233,14 @@
     // 탭
     Array.prototype.forEach.call(document.querySelectorAll('[data-tab]'), function (btn) {
       btn.addEventListener('click', function () { switchTab(btn.getAttribute('data-tab')); });
+    });
+
+    // 주소의 #tab=... 이 바뀌면 그 탭으로 (북마크·링크로 열 때, 주소를 손으로 고쳤을 때)
+    root.addEventListener('hashchange', function () {
+      var h = location.hash || '';
+      if (/[#&]d=/.test(h)) return; // 공유 코드(#d=...)는 탭 지시가 아니다
+      var t = C.parseTabHash(h);
+      if (t && t !== ui.tab) switchTab(t);
     });
 
     // 담당자 선택
@@ -1477,11 +1517,18 @@
     bind();
     handleShareLink();
 
-    // 앱 바로가기(manifest shortcuts)에서 ?tab=notes 처럼 들어오는 경우
+    // 시작 탭: 주소(#tab= / ?tab=) → 저장된 마지막 탭 → 기본(장보기)
+    // 새로고침·홈 화면 앱 재실행 때 보던 탭이 그대로 남는다.
     var wanted = '';
     try { wanted = (new URLSearchParams(location.search)).get('tab') || ''; } catch (e) { wanted = ''; }
-    if (wanted === 'settings') openSettings();
-    else if (wanted) switchTab(wanted);
+    var startTab = C.resolveInitialTab({
+      hash: location.hash,
+      search: location.search,
+      saved: readLS(LS_TAB)
+    });
+    // 앱 바로가기(manifest shortcuts)에서 ?tab=settings 로 들어오는 경우
+    if (wanted === 'settings' && !C.parseTabHash(location.hash)) openSettings();
+    switchTab(startTab);
 
     var dayEl = $id('annDate');
     if (dayEl) dayEl.value = '';
@@ -1499,6 +1546,9 @@
     _debug: {
       board: function () { return board; },
       cfg: function () { return cfg; },
+      tab: function () { return ui.tab; },
+      setTab: switchTab,
+      savedTab: function () { return readLS(LS_TAB); },
       render: renderAll,
       setBoard: function (b) { board = C.normalizeBoard(b); renderAll(); },
       syncState: function () { return sync.state; },

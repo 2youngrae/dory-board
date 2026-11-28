@@ -8,6 +8,7 @@
 필요할 때만 `vendor/heic2any.min.js`를 받아 JPEG로 바꾼 뒤 저장).
 
 - 설치 없이 브라우저로 열고, **홈 화면에 추가**하면 일반 앱처럼 쓸 수 있어요.
+- **보던 탭이 기억됩니다.** 새로고침하거나 홈 화면 앱을 다시 켜도 마지막으로 보던 탭(장보기·주말·기념일·쪽지)이 그대로 열립니다.
 - 인터넷이 없어도 열리고 저장됩니다(로컬 저장 → 나중에 자동 재전송).
 - 두 분 폰을 실시간으로 맞추고 싶으면 **Supabase 무료 프로젝트**를 5분 만에 연결하면 됩니다.
 
@@ -147,7 +148,8 @@ git push -u origin main
 
 - 외부 라이브러리·CDN·빌드 도구를 쓰지 않습니다(오프라인·속도·수명). 예외는 HEIC 변환기 `vendor/heic2any.min.js`(MIT, 약 1.4MB) 하나이며, HEIC 사진을 고를 때만 동적으로 받아 씁니다.
 - 날짜 계산은 UTC 자정 기준으로 일수를 세어 서머타임·시간대 영향을 받지 않습니다. 2월 29일 기념일은 평년에 3월 1일로 계산합니다.
-- 주요 함수: `computeDday(date, yearly, today)`, `mergeBoards(local, remote)`, `encodeShare/decodeShare`, `normalizeBoard`.
+- 주요 함수: `computeDday(date, yearly, today)`, `mergeBoards(local, remote)`, `encodeShare/decodeShare`, `normalizeBoard`, `resolveInitialTab({hash, search, saved})`.
+- 보던 탭 기억: 탭을 바꿀 때 `localStorage`의 `couple-board:tab:v1`에 저장하고 주소를 `#tab=notes`처럼 `history.replaceState`로 맞춥니다(뒤로가기 기록은 늘지 않음). 시작할 때는 주소의 `#tab=`/`?tab=` → 저장된 탭 → 기본(장보기) 순서로 고릅니다. `#d=…` 공유 링크는 탭 지시로 보지 않습니다.
 - 검증: quickjs(Python 바인딩)로 `core.js` 단위 테스트 + DOM 스텁으로 화면 조작 테스트를 돌렸습니다.
 
-버전 1.4 · 만든 날 2026-11-27 · 푸시 알림 2026-11-28 · 사진 1장 첨부 2026-11-28 · HEIC/HEIF 사진 지원 2026-11-28
+버전 1.4.1 · 만든 날 2026-11-27 · 푸시 알림 2026-11-28 · 사진 1장 첨부 2026-11-28 · HEIC/HEIF 사진 지원 2026-11-28 · 보던 탭 기억 2026-11-28
