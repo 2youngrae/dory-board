@@ -671,6 +671,8 @@
       if (mapState.info && mapState.info.open && mapState.map && entry.marker) {
         mapState.info.open(mapState.map, entry.marker);
       }
+      // 마커를 화면 가운데로 옮겨 말풍선이 지도 밖으로 잘리지 않게 한다.
+      if (mapState.map && mapState.map.panTo && entry.pos) mapState.map.panTo(entry.pos);
     } catch (e) { /* 인포윈도우를 못 열어도 카드로 보여 준다 */ }
   }
 
@@ -678,9 +680,6 @@
     var entry = null;
     mapState.markers.forEach(function (m) { if (m.id === id) entry = m; });
     if (!entry) return;
-    if (mapState.map && mapState.map.panTo && entry.pos) {
-      try { mapState.map.panTo(entry.pos); } catch (e) { /* 무시 */ }
-    }
     openMapInfo(entry);
   }
 

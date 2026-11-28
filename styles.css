@@ -618,6 +618,8 @@ main {
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
 /* ---------- 장소 검색(카카오맵) ---------- */
+.form .row.place-search > input[type="text"] { flex: 1 1 auto; min-width: 0; width: auto; }
+.form .row.place-search > .btn { flex: 0 0 auto; white-space: nowrap; }
 .place-note { margin: 8px 2px 0; font-size: 12px; color: var(--muted); line-height: 1.5; }
 .place-results {
   margin-top: 8px;
