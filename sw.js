@@ -4,7 +4,7 @@
    푸시(push) 알림 표시와 알림 클릭 시 앱 열기를 담당합니다. */
 'use strict';
 
-var VERSION = 'v1.8.1';
+var VERSION = 'v1.8.2';
 var STATIC_CACHE = 'couple-board-static-' + VERSION;
 var RUNTIME_CACHE = 'couple-board-runtime-' + VERSION;
 
@@ -14,13 +14,13 @@ var PRECACHE = [
   './styles.css',
   './core.js',
   './app.js',
-  './manifest.json',
-  './logo-72.png',
-  './icon-192.png',
-  './icon-512.png',
-  './icon-maskable-512.png',
-  './apple-touch-icon.png',
-  './favicon-32.png'
+  './manifest.json?v=18',
+  './logo-72.png?v=18',
+  './icon-192.png?v=18',
+  './icon-512.png?v=18',
+  './icon-maskable-512.png?v=18',
+  './apple-touch-icon.png?v=18',
+  './favicon-32.png?v=18'
 ];
 
 /* vendor/heic2any.min.js(약 1.4MB)는 HEIC 사진을 고를 때만 받는다.
@@ -123,8 +123,8 @@ self.addEventListener('push', function (event) {
   event.waitUntil(
     self.registration.showNotification(title, {
       body: body,
-      icon: data.icon || './icon-192.png',
-      badge: './icon-192.png',
+      icon: data.icon || './icon-192.png?v=18',
+      badge: './icon-192.png?v=18',
       tag: tag,
       renotify: true,
       data: { url: url },
