@@ -1,10 +1,10 @@
-/* 우리 보드 — Service Worker
+/* 도리 보드 — Service Worker
    앱 껍데기는 캐시 우선(stale-while-revalidate), 화면 이동은 네트워크 우선 후 캐시.
    Supabase API(다른 도메인) 요청은 절대 캐시하지 않습니다.
    푸시(push) 알림 표시와 알림 클릭 시 앱 열기를 담당합니다. */
 'use strict';
 
-var VERSION = 'v1.4.1';
+var VERSION = 'v1.5.0';
 var STATIC_CACHE = 'couple-board-static-' + VERSION;
 var RUNTIME_CACHE = 'couple-board-runtime-' + VERSION;
 
@@ -15,11 +15,12 @@ var PRECACHE = [
   './core.js',
   './app.js',
   './manifest.json',
-  './icon.svg',
+  './logo-72.png',
   './icon-192.png',
   './icon-512.png',
   './icon-maskable-512.png',
-  './icon-180.png'
+  './apple-touch-icon.png',
+  './favicon-32.png'
 ];
 
 /* vendor/heic2any.min.js(약 1.4MB)는 HEIC 사진을 고를 때만 받는다.
@@ -107,7 +108,7 @@ function readPushPayload(event) {
 
 self.addEventListener('push', function (event) {
   var data = readPushPayload(event);
-  var title = data.title || '우리 보드';
+  var title = data.title || '도리 보드';
   var body = data.body || '새 소식이 있어요';
   var tag = data.tag || 'dory-board';
   var url = data.url || './';

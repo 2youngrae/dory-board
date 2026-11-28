@@ -1,5 +1,5 @@
 /* ==========================================================================
-   우리 보드 — app.js
+   도리 보드 — app.js
    화면 렌더링 + 이벤트 + 저장 + Supabase REST 동기화(폴링).
    로컬 모드에서는 네트워크 없이 100% 동작합니다.
    ========================================================================== */
@@ -1110,7 +1110,7 @@
 
   function exportJSON() {
     var obj = C.exportObject(board);
-    download('우리보드-' + C.todayKey() + '.json', JSON.stringify(obj, null, 2));
+    download('도리보드-' + C.todayKey() + '.json', JSON.stringify(obj, null, 2));
     toast('JSON 파일로 내보냈어요');
   }
 
@@ -1122,7 +1122,7 @@
       obj = { data: dec };
     }
     var incoming = C.importObject(obj);
-    if (!incoming) { toast('우리 보드 데이터가 아니에요'); return; }
+    if (!incoming) { toast('도리 보드 데이터가 아니에요'); return; }
     var before = visible(board.shopping).length + visible(board.plans).length + visible(board.anniversaries).length + visible(board.notes).length;
     board = C.mergeBoards(board, incoming);
     commit();
@@ -1451,7 +1451,7 @@
     $id('dataShareApp').addEventListener('click', function () {
       var link = shareLink();
       if (root.navigator && navigator.share) {
-        navigator.share({ title: '우리 보드', text: '우리 보드 공유', url: link }).then(null, function () {});
+        navigator.share({ title: '도리 보드', text: '도리 보드 공유', url: link }).then(null, function () {});
       } else {
         copyText(link).then(function () { toast('공유 기능이 없어 링크를 복사했어요'); }, function () {
           root.prompt('아래 링크를 복사해 주세요', link);

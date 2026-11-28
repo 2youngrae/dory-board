@@ -1,6 +1,7 @@
-# 💑 우리 보드 (couple-board)
+# 🦔 도리 보드 (couple-board)
 
 모고도리 & 도리가 안드로이드·아이폰에서 함께 쓰는 **모바일 우선 PWA** 미니 보드입니다.
+홈 화면 아이콘은 살구색 배경의 **3D 클레이 고슴도치**입니다.
 장보기, 주말·데이트 계획, 기념일 D-DAY, 한줄 쪽지를 한 화면에서 주고받습니다.
 장보기·주말·데이트·쪽지에는 **사진 1장**을 붙일 수 있고, 고른 사진은 브라우저가 알아서
 최대 800px·JPEG(또는 WebP)로 줄여 담습니다(보통 40~90KB). 목록의 작은 사진을 누르면 크게 보입니다.
@@ -22,7 +23,7 @@
 | `app.js` | 화면 렌더링, 이벤트, 저장(localStorage), Supabase REST 동기화(5초 폴링) |
 | `manifest.json` | PWA 설치 정보(standalone, 테마색, 아이콘) |
 | `sw.js` | 오프라인 캐시 Service Worker + 푸시 알림 표시/클릭 처리 |
-| `icon.svg` / `icon-192.png` / `icon-512.png` / `icon-180.png` / `icon-maskable-512.png` | 앱 아이콘 |
+| `icon-192.png` / `icon-512.png` / `icon-maskable-512.png` / `apple-touch-icon.png` / `favicon-32.png` / `logo-72.png` | 앱 아이콘(고슴도치) — 전체 화면용·마스커블·iOS·파비콘·헤더 로고 |
 | `schema.sql` | Supabase에 그대로 붙여넣는 테이블·RLS 정책 |
 | `supabase/functions/notify-room/index.ts` | 새 항목을 같은 방의 다른 기기로 Web Push 전송하는 Edge Function(참고용 원본) |
 | `README.md` | 이 문서 |
@@ -53,7 +54,7 @@ PWA는 `https://` 주소에서 열어야 설치·오프라인이 완전히 동�
 
 ```bash
 cd couple-board
-git init && git add . && git commit -m "우리 보드"
+git init && git add . && git commit -m "도리 보드"
 git branch -M main
 git remote add origin https://github.com/<아이디>/couple-board.git
 git push -u origin main
@@ -74,7 +75,7 @@ git push -u origin main
 3. **키 복사** — **Project Settings → API** 에서
    - `Project URL` (예: `https://abcdefgh.supabase.co`)
    - `anon` `public` 키 (긴 `eyJ...` 문자열)
-4. **앱에 넣기** — 각 폰에서 우리 보드 → ⚙️ **설정 → 실시간 동기화** 에 URL·Anon Key·**방 코드**를 넣고 **저장하고 동기화**.
+4. **앱에 넣기** — 각 폰에서 도리 보드 → ⚙️ **설정 → 실시간 동기화** 에 URL·Anon Key·**방 코드**를 넣고 **저장하고 동기화**.
    - 방 코드는 두 분이 같은 값이면 됩니다. 기본값 `mogo-dori`.
    - 보안을 위해 뒤에 임의 문자를 붙이는 걸 권합니다: `mogo-dori-7f3k9q`
 5. 상단 배지가 **로컬 모드 → 실시간 동기화** 로 바뀌면 완료. 한쪽에서 장보기를 추가하고 5초쯤 기다리면 다른 폰에 나타납니다.
@@ -116,7 +117,7 @@ git push -u origin main
 
 ⚙️ 설정 → 데이터
 
-- **JSON 내보내기**: `우리보드-YYYY-MM-DD.json` 파일로 저장(카톡·드라이브 보관용).
+- **JSON 내보내기**: `도리보드-YYYY-MM-DD.json` 파일로 저장(카톡·드라이브 보관용).
 - **JSON 가져오기**: 파일을 고르면 기존 항목을 지우지 않고 **합칩니다**.
 - **공유 링크 복사 / 카톡으로 공유**: 보드 전체가 링크 하나에 담깁니다. 받은 사람이 링크를 열면 "합칠까요?"라고 물어봅니다.
 - **샘플 넣기**: 사용법을 익힐 때만. 전부 지우고 쓰셔도 됩니다.
@@ -144,7 +145,14 @@ git push -u origin main
 - 카드번호·비밀번호·주민번호 같은 민감 정보는 적지 마세요.
 - 더 엄격하게 하려면 Supabase Auth 로그인을 붙이고 RLS를 `auth.uid()` 기준으로 바꾸면 됩니다(현재 앱은 anon 키 방식).
 
-## 8) 개발 메모
+## 8) 이름·아이콘 (v1.5)
+
+- 앱 표시 이름은 **도리 보드**입니다: `index.html`(title·헤더·apple-mobile-web-app-title), `manifest.json`(name·short_name), `sw.js`(알림 기본 제목).
+- 아이콘은 `downloads`의 3D 클레이 고슴도치 원본에서 만들었습니다. 원본의 검은 둥근 모서리를 안쪽 살구색 배경으로 채워 꽉 찬 정사각형으로 만든 뒤, 고슴도치가 프레임에 꽉 차도록 중앙을 크롭(1254px 중 900px)해 축소했습니다.
+  `icon-maskable-512.png`만 안드로이드 원형 마스크에 잘리지 않도록 더 넓게(1150px) 크롭했습니다.
+- 홈 화면에 이미 추가한 앱은 **이름·아이콘이 바로 바뀌지 않을 수 있습니다.** 그때는 홈 화면에서 앱을 지우고 주소를 다시 열어 **홈 화면에 추가**하면 새 아이콘으로 등록됩니다(안드로이드는 앱을 한 번 완전히 닫았다 열면 대부분 갱신).
+
+## 9) 개발 메모
 
 - 외부 라이브러리·CDN·빌드 도구를 쓰지 않습니다(오프라인·속도·수명). 예외는 HEIC 변환기 `vendor/heic2any.min.js`(MIT, 약 1.4MB) 하나이며, HEIC 사진을 고를 때만 동적으로 받아 씁니다.
 - 날짜 계산은 UTC 자정 기준으로 일수를 세어 서머타임·시간대 영향을 받지 않습니다. 2월 29일 기념일은 평년에 3월 1일로 계산합니다.
@@ -152,4 +160,4 @@ git push -u origin main
 - 보던 탭 기억: 탭을 바꿀 때 `localStorage`의 `couple-board:tab:v1`에 저장하고 주소를 `#tab=notes`처럼 `history.replaceState`로 맞춥니다(뒤로가기 기록은 늘지 않음). 시작할 때는 주소의 `#tab=`/`?tab=` → 저장된 탭 → 기본(장보기) 순서로 고릅니다. `#d=…` 공유 링크는 탭 지시로 보지 않습니다.
 - 검증: quickjs(Python 바인딩)로 `core.js` 단위 테스트 + DOM 스텁으로 화면 조작 테스트를 돌렸습니다.
 
-버전 1.4.1 · 만든 날 2026-11-27 · 푸시 알림 2026-11-28 · 사진 1장 첨부 2026-11-28 · HEIC/HEIF 사진 지원 2026-11-28 · 보던 탭 기억 2026-11-28
+버전 1.5 · 만든 날 2026-11-27 · 푸시 알림 2026-11-28 · 사진 1장 첨부 2026-11-28 · HEIC/HEIF 사진 지원 2026-11-28 · 보던 탭 기억 2026-11-28 · 이름·고슴도치 아이콘 2026-11-28

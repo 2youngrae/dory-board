@@ -1,5 +1,5 @@
 /* ==========================================================================
-   우리 보드 — Supabase Edge Function: notify-room
+   도리 보드 — Supabase Edge Function: notify-room
    같은 방(room)의 "다른 기기"로 Web Push(aes128gcm) 알림을 보냅니다.
 
    필요한 시크릿 (Project Settings → Edge Functions → Secrets)
@@ -185,7 +185,7 @@ Deno.serve(async (req: Request) => {
   const room = String(input?.room || '').trim();
   if (!room) return json({ ok: false, error: 'room_required' }, 400);
 
-  const title = String(input?.title || '우리 보드').slice(0, 120);
+  const title = String(input?.title || '도리 보드').slice(0, 120);
   const bodyText = String(input?.body || '새 소식이 있어요').slice(0, 400);
   const tag = String(input?.tag || 'dory-board').slice(0, 60);
   const url = String(input?.url || './').slice(0, 200);
