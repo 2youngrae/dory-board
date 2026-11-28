@@ -59,7 +59,7 @@
           <button class="btn primary add" type="submit">추가</button>
         </div>
         <button type="button" class="opt-toggle" id="shopOptToggle" aria-expanded="false" aria-controls="shopOptions">
-          <span class="opt-mark">＋ 옵션</span> <span class="opt-hint">담당자 · 메모 · 사진</span>
+          <span class="opt-mark">＋ 옵션</span> <span class="opt-hint">담당자 · 메모 · 알림 · 사진</span>
         </button>
         <div class="form-options" id="shopOptions" hidden>
           <div class="row">
@@ -250,48 +250,6 @@
 
   <div class="body">
     <div class="section">
-      <h3>지금 쓰는 사람</h3>
-      <div class="card">
-        <div class="seg" id="settingsUser" role="group" aria-label="현재 사용자">
-          <button type="button" data-user="모고도리" aria-pressed="true">모고도리</button>
-          <button type="button" data-user="도리" aria-pressed="false">도리</button>
-        </div>
-        <p class="note-text" style="margin-bottom:0">쪽지 작성자와 담당자 표시에 쓰여요. 각자 폰에서 자기 이름을 골라 두면 됩니다.</p>
-      </div>
-    </div>
-
-    <div class="section">
-      <h3>실시간 동기화 (Supabase)</h3>
-      <div class="card">
-        <div class="status-line">
-          <span class="sync-badge" id="syncBadge2" data-state="local"><span class="dot" aria-hidden="true"></span><span id="syncText2">로컬 모드</span></span>
-          <span id="syncDetail">이 폰에만 저장 중</span>
-        </div>
-        <div class="field">
-          <label for="sbUrl">Project URL</label>
-          <input type="url" id="sbUrl" placeholder="https://abcdefgh.supabase.co" inputmode="url" autocomplete="off" spellcheck="false">
-        </div>
-        <div class="field">
-          <label for="sbKey">Anon (public) Key</label>
-          <input type="password" id="sbKey" placeholder="eyJhbGciOiJIUzI1NiIs..." autocomplete="off" spellcheck="false">
-        </div>
-        <div class="field">
-          <label for="sbRoom">방 코드</label>
-          <input type="text" id="sbRoom" placeholder="mogo-dori" autocomplete="off" spellcheck="false" maxlength="40">
-        </div>
-        <div class="btn-row">
-          <button type="button" class="btn primary" id="sbSave">저장하고 동기화</button>
-          <button type="button" class="btn" id="sbTest">연결 테스트</button>
-        </div>
-        <div class="btn-row" style="margin-top:8px">
-          <button type="button" class="btn small" id="sbNow">지금 동기화</button>
-          <button type="button" class="btn small danger" id="sbOff">동기화 끄기</button>
-        </div>
-        <p class="note-text">두 분이 같은 URL·키·방 코드를 넣으면 5초 안에 서로 맞춰집니다. Supabase에서 <code>schema.sql</code>을 먼저 실행해 주세요. 준비 방법은 <b>README.md</b>에 5분 가이드로 정리해 두었습니다.</p>
-      </div>
-    </div>
-
-    <div class="section">
       <h3>🔔 푸시 알림</h3>
       <div class="card">
         <div class="status-line">
@@ -302,27 +260,61 @@
           <button type="button" class="btn primary" id="pushEnable">🔔 이 기기에서 푸시 알림 받기</button>
           <button type="button" class="btn small" id="pushDisable" hidden>이 기기 알림 끄기</button>
         </div>
-        <p class="note-text" id="pushIosHelp" hidden>아이폰·아이패드는 <b>홈 화면에 추가한 앱</b>에서 켜야 알림이 옵니다. 사파리 주소창으로 연 상태에서는 알림이 오지 않아요.</p>
-        <p class="note-text">상대가 새 항목을 추가하면 이 기기에 알림이 옵니다. <b>실시간 동기화</b>를 먼저 켜 두고, 알림은 쓰는 기기마다 한 번씩 켜 주세요.</p>
+        <p class="note-text" id="pushIosHelp" hidden>아이폰·아이패드는 <b>홈 화면에 추가한 앱</b>에서 켜야 알림이 옵니다.</p>
+      </div>
+    </div>
+
+    <div class="section">
+      <h3>실시간 동기화 (Supabase)</h3>
+      <div class="card">
+        <div class="status-line">
+          <span class="sync-badge" id="syncBadge2" data-state="local"><span class="dot" aria-hidden="true"></span><span id="syncText2">로컬 모드</span></span>
+          <span id="syncDetail">이 폰에만 저장 중</span>
+        </div>
+        <div class="btn-row" id="syncQuickRow" hidden>
+          <button type="button" class="btn small" id="sbNow">지금 동기화</button>
+        </div>
+        <button type="button" class="acc-toggle" id="syncMoreToggle" aria-expanded="false" aria-controls="syncMore">연결 설정 ▾</button>
+        <div id="syncMore" hidden>
+          <div class="field">
+            <label for="sbUrl">Project URL</label>
+            <input type="url" id="sbUrl" placeholder="https://abcdefgh.supabase.co" inputmode="url" autocomplete="off" spellcheck="false">
+          </div>
+          <div class="field">
+            <label for="sbKey">Anon (public) Key</label>
+            <input type="password" id="sbKey" placeholder="eyJhbGciOiJIUzI1NiIs..." autocomplete="off" spellcheck="false">
+          </div>
+          <div class="field">
+            <label for="sbRoom">방 코드</label>
+            <input type="text" id="sbRoom" placeholder="mogo-dori" autocomplete="off" spellcheck="false" maxlength="40">
+          </div>
+          <div class="btn-row">
+            <button type="button" class="btn primary" id="sbSave">저장하고 동기화</button>
+            <button type="button" class="btn" id="sbTest">연결 테스트</button>
+          </div>
+          <div class="btn-row" style="margin-top:8px">
+            <button type="button" class="btn small danger" id="sbOff">동기화 끄기</button>
+          </div>
+          <p class="note-text">두 분이 같은 URL·키·방 코드를 넣으면 5초 안에 서로 맞춰집니다. Supabase에서 <code>schema.sql</code>을 먼저 실행해 주세요. 준비 방법은 README.md의 5분 가이드에 있어요.</p>
+        </div>
       </div>
     </div>
 
     <div class="section">
       <h3>데이터</h3>
       <div class="card">
-        <div class="btn-row">
-          <button type="button" class="btn" id="dataExport">JSON 내보내기</button>
-          <button type="button" class="btn" id="dataImport">JSON 가져오기</button>
+        <button type="button" class="acc-toggle" id="dataMoreToggle" aria-expanded="false" aria-controls="dataMore">📦 데이터 백업·초기화 ▾</button>
+        <div id="dataMore" hidden>
+          <div class="btn-row">
+            <button type="button" class="btn" id="dataExport">JSON 내보내기</button>
+            <button type="button" class="btn" id="dataImport">JSON 가져오기</button>
+          </div>
+          <div class="btn-row" style="margin-top:8px">
+            <button type="button" class="btn" id="dataShare">공유 링크 복사</button>
+            <button type="button" class="btn small danger" id="dataClear">전체 비우기</button>
+          </div>
+          <p class="note-text">내보낸 JSON 파일이나 공유 링크로 지금 보드를 그대로 옮길 수 있어요. 가져오기는 기존 항목을 지우지 않고 합칩니다.</p>
         </div>
-        <div class="btn-row" style="margin-top:8px">
-          <button type="button" class="btn" id="dataShare">공유 링크 복사</button>
-          <button type="button" class="btn" id="dataShareApp">카톡으로 공유</button>
-        </div>
-        <div class="btn-row" style="margin-top:8px">
-          <button type="button" class="btn small" id="dataSample">샘플 넣기</button>
-          <button type="button" class="btn small danger" id="dataClear">전체 비우기</button>
-        </div>
-        <p class="note-text">내보낸 JSON 파일이나 공유 링크로 지금 보드를 그대로 옮길 수 있어요. 가져오기는 기존 항목을 지우지 않고 합칩니다.</p>
       </div>
     </div>
 

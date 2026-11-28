@@ -1590,6 +1590,9 @@
       else if (sync.state === 'error') detail.textContent = sync.lastError || '연결을 확인해 주세요';
       else detail.textContent = '곧 연결합니다';
     }
+    // 연결된 뒤에는 '지금 동기화' 한 줄만 두고, 입력칸은 '연결 설정' 접기 안에 둔다.
+    var quick = $id('syncQuickRow');
+    if (quick) quick.hidden = !syncConfigured();
   }
 
   /* ================= 설정 화면 ================= */
@@ -1607,6 +1610,9 @@
     syncSettingsInputs();
     renderSyncStatus();
     loadPushState();
+    // 연결돼 있으면 '연결 설정'은 접어 두고, 아직이면 펼쳐 둔다.
+    setAccordion('syncMoreToggle', 'syncMore', !syncConfigured(), '연결 설정 ▾', '연결 설정 ▴');
+    setAccordion('dataMoreToggle', 'dataMore', false, '📦 데이터 백업·초기화 ▾', '📦 데이터 백업·초기화 ▴');
     sheet.classList.add('open');
     sheet.setAttribute('aria-hidden', 'false');
     if (back) back.classList.add('open');
@@ -1620,6 +1626,15 @@
     sheet.setAttribute('aria-hidden', 'true');
     if (back) back.classList.remove('open');
     document.body.style.overflow = '';
+  }
+
+  /* 아코디언을 코드에서 열고 닫는다(버튼 글자·aria-expanded 도 함께). */
+  function setAccordion(btnId, boxId, open, closedText, openText) {
+    var btn = $id(btnId), box = $id(boxId);
+    if (!btn || !box) return;
+    box.hidden = !open;
+    btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    btn.textContent = open ? (openText || '접기') : (closedText || '펼치기');
   }
 
   /* ================= Supabase 동기화 ================= */
@@ -2140,7 +2155,21 @@
     if (root.scrollTo) root.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
-  /* ＋ 옵션 버튼: 숨은 영역을 열고 닫는다. */
+  /* ＋ 옵션 · 설정 아코디언 버튼: 숨은 영역을 열고 닫는다. */
+  function bindAccordion(btnId, boxId, word, openText, closeText) {
+    var btn = $id(btnId), box = $id(boxId);
+    if (!btn || !box) return;
+    btn.addEventListener('click', function () {
+      var open = !!box.hidden;
+      box.hidden = !open;
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      var mark = btn.querySelector('.opt-mark');
+      if (mark) { mark.textContent = (open ? '－ ' : '＋ ') + (word || '옵션'); return; }
+      btn.textContent = (open ? (openText || '접기') : (closeText || '펼치기'));
+    });
+  }
+
+  /* ＝ 옵션 버튼: 숨은 영역을 열고 닫는다. */
   function bindOptionToggle(btnId, boxId, label) {
     var btn = $id(btnId), box = $id(boxId);
     if (!btn || !box) return;
@@ -2185,6 +2214,9 @@
 
     // ↶ 옵션 접기/펴기 (할 일: 담당자·메모·알림·사진)
     bindOptionToggle('shopOptToggle', 'shopOptions', '옵션');
+    // 설정 시트 아코디언 (v1.8)
+    bindAccordion('syncMoreToggle', 'syncMore', '', '연결 설정 ▴', '연결 설정 ▾');
+    bindAccordion('dataMoreToggle', 'dataMore', '', '📦 데이터 백업·초기화 ▴', '📦 데이터 백업·초기화 ▾');
 
     // 예약 알림(v1.8): 날짜·시간을 넣어야 ‘알림 받을 사람’ 선택지가 나타난다.
     if ($id('shopRemind')) {
@@ -2472,23 +2504,6 @@
       }, function () {
         root.prompt('아래 링크를 복사해 주세요', link);
       });
-    });
-    $id('dataShareApp').addEventListener('click', function () {
-      var link = shareLink();
-      if (root.navigator && navigator.share) {
-        navigator.share({ title: '도리 보드', text: '도리 보드 공유', url: link }).then(null, function () {});
-      } else {
-        copyText(link).then(function () { toast('공유 기능이 없어 링크를 복사했어요'); }, function () {
-          root.prompt('아래 링크를 복사해 주세요', link);
-        });
-      }
-    });
-    $id('dataSample').addEventListener('click', function () {
-      var n = visible(board.shopping).length + visible(board.plans).length + visible(board.anniversaries).length + visible(board.notes).length;
-      if (n && !root.confirm('샘플 항목을 함께 넣을까요? 기존 항목은 그대로 둡니다.')) return;
-      board = C.mergeBoards(board, C.sampleBoard());
-      commit();
-      toast('샘플을 넣었어요. 지우고 쓰셔도 됩니다');
     });
     $id('dataClear').addEventListener('click', function () {
       var n = visible(board.shopping).length + visible(board.plans).length + visible(board.anniversaries).length + visible(board.notes).length;

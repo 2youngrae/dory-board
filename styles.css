@@ -323,6 +323,24 @@ main {
 }
 .opt-toggle .opt-hint { font-weight: 500; font-size: 11px; opacity: .85; }
 .opt-toggle[aria-expanded="true"] { color: var(--accent); }
+/* 설정 시트 접기 토글(v1.8): 연결 설정 · 데이터 백업·초기화 */
+.acc-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 8px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 700;
+  text-align: left;
+  min-height: 34px;
+}
+.acc-toggle[aria-expanded="true"] { color: var(--accent); }
+#dataMore, #syncMore { margin-top: 4px; }
+#dataMore .note-text, #syncMore .note-text { margin-top: 8px; }
 .form-options { margin-top: 2px; }
 .form-options .row:first-child { margin-top: 8px; }
 .form .row + .row { margin-top: 8px; }
