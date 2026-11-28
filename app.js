@@ -521,8 +521,7 @@
       chipRow: edit ? 'editPlaceChipRow' : 'planPlaceChipRow',
       chip: edit ? 'editPlaceChip' : 'planPlaceChip',
       title: edit ? 'editTitle' : 'planTitle',
-      memo: edit ? 'editMemo' : 'planMemo',
-      link: edit ? 'editLink' : 'planLink'
+      memo: edit ? 'editMemo' : 'planMemo'
     };
   }
 
@@ -590,7 +589,8 @@
     clearPlaceResults(target);
   }
 
-  /* 검색 결과 하나를 골랐을 때: 장소를 묶고, 비어 있는 제목·주소·링크를 채운다. */
+  /* 검색 결과 하나를 골랐을 때: 장소를 묶고, 비어 있는 제목·주소를 채운다.
+     지도 링크는 장소(place.url·좌표)에서 바로 만들므로 따로 적지 않는다(v1.7.1). */
   function selectPlace(target, raw) {
     if (raw === undefined) { raw = target; target = 'add'; }
     target = target === 'edit' ? 'edit' : 'add';
@@ -608,8 +608,6 @@
     if (title && !String(title.value || '').trim()) title.value = place.name;
     var memo = $id(uiIds.memo);
     if (memo && !String(memo.value || '').trim() && place.address) memo.value = place.address;
-    var link = $id(uiIds.link);
-    if (link && !String(link.value || '').trim()) link.value = C.placeLink(place);
     toast('📍 ' + place.name + ' 장소를 담았어요');
   }
 
@@ -1091,14 +1089,6 @@
         }
       }));
     }
-    if (it.link) {
-      meta.appendChild(h('a', {
-        className: 'mini-btn link-btn',
-        text: '↗',
-        attrs: { href: it.link, target: '_blank', rel: 'noopener noreferrer', 'aria-label': it.title + ' 지도 링크 열기' },
-        on: { click: function (e) { e.stopPropagation(); } }
-      }));
-    }
     var body = h('div', { className: 'grow' }, [
       h('div', { className: 'title', text: it.title }),
       it.memo ? h('div', { className: 'meta memo-line', text: it.memo }) : null,
@@ -1354,7 +1344,6 @@
       body.appendChild(editField('제목', editInput('editTitle', { value: it.title, maxlength: 80, placeholder: '예: 남산 산책', aria: '제목' })));
       body.appendChild(editField('날짜 (선택)', editInput('editWhen', { type: 'date', value: it.when || '', aria: '날짜' })));
       body.appendChild(editField('메모 / 주소 (선택)', editInput('editMemo', { value: it.memo, maxlength: 200, placeholder: '예: 오전 10시 출발', aria: '메모' })));
-      body.appendChild(editField('지도 링크 (선택)', editInput('editLink', { type: 'url', value: it.link || '', maxlength: 500, placeholder: 'https://...', aria: '지도 링크' })));
       body.appendChild(editPhotoField());
     } else if (sec === 'anniversaries') {
       editState.yearly = !!it.yearly;
@@ -1467,10 +1456,8 @@
     } else if (sec === 'plans') {
       var title = val('editTitle').trim();
       if (!title) { toast('제목을 적어 주세요'); return; }
-      var linkRaw = val('editLink').trim();
-      var safe = C.safeLink(linkRaw);
-      if (linkRaw && !safe) { toast('지도 링크는 https:// 로 시작해야 저장돼요'); return; }
-      patch = { title: title, when: val('editWhen'), memo: val('editMemo').trim(), link: safe, place: editState.place || null };
+      // link는 patch에 넣지 않는다: 예전에 적어 둔 링크는 그대로 남고(데이터 호환), 새 링크는 받지 않는다.
+      patch = { title: title, when: val('editWhen'), memo: val('editMemo').trim(), place: editState.place || null };
     } else if (sec === 'anniversaries') {
       var at = val('editTitle').trim();
       var ad = val('editAnnDate');
@@ -2118,9 +2105,8 @@
       if (t && t !== ui.tab) switchTab(t);
     });
 
-    // ↶ 옵션 접기/펴기 (장보기: 담당자·메모·사진 / 계획: 지도 링크·사진)
+    // ↶ 옵션 접기/펴기 (장보기: 담당자·메모·사진)
     bindOptionToggle('shopOptToggle', 'shopOptions', '옵션');
-    bindOptionToggle('planOptToggle', 'planOptions', '세부');
 
     // 필터 칩
     Array.prototype.forEach.call(document.querySelectorAll('#shopFilter [data-filter]'), function (btn) {
@@ -2199,13 +2185,12 @@
 
     $id('planForm').addEventListener('submit', function (e) {
       e.preventDefault();
-      var t = $id('planTitle'), when = $id('planWhen'), memo = $id('planMemo'), link = $id('planLink');
+      var t = $id('planTitle'), when = $id('planWhen'), memo = $id('planMemo');
       var title = (t.value || '').trim();
       if (!title) { t.focus(); return; }
-      var safe = C.safeLink(link.value);
-      if ((link.value || '').trim() && !safe) toast('지도 링크는 https:// 로 시작해야 저장돼요');
-      addItem('plans', { title: title, when: when.value || '', memo: (memo.value || '').trim(), link: safe, place: mapState.place, done: false, photo: takePendingPhoto('plans') });
-      t.value = ''; when.value = ''; memo.value = ''; link.value = '';
+      // 지도는 고른 장소(place)로만 연다: 지도 링크를 손으로 적는 칸은 v1.7.1에서 없앴다.
+      addItem('plans', { title: title, when: when.value || '', memo: (memo.value || '').trim(), place: mapState.place, done: false, photo: takePendingPhoto('plans') });
+      t.value = ''; when.value = ''; memo.value = '';
       var placeQuery = $id('planPlaceQuery');
       if (placeQuery) placeQuery.value = '';
       clearSelectedPlace();
