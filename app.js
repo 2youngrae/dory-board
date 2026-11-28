@@ -1820,6 +1820,35 @@
     return out;
   }
 
+  /* v1.8.3: 알림 준비 단계가 '알림을 준비하는 중…'에서 멈추지 않도록 모든 단계에 시간 제한을 둔다.
+     (서비스 워커가 늦게 켜지거나 구독/저장 요청이 응답하지 않아도 화면이 잠기지 않게) */
+  var SW_READY_TIMEOUT = 10000;
+  var PUSH_STEP_TIMEOUT = 12000;
+  var SW_TIMEOUT_MSG = '서비스 워커 준비 시간이 초과됐어요. 앱을 한 번 닫았다 다시 열어 주세요';
+  var SW_REGISTER_FAIL_MSG = '앱 백그라운드 준비에 실패했어요. 잠시 뒤 다시 시도해 주세요';
+  var PUSH_ASK_TIMEOUT_MSG = '알림 권한 확인이 응답하지 않아요. 잠시 뒤 다시 시도해 주세요';
+  var PUSH_KEY_TIMEOUT_MSG = '기기 푸시 키 발급이 응답하지 않아요. 잠시 뒤 다시 시도해 주세요';
+  var PUSH_SAVE_TIMEOUT_MSG = '서버에 알림을 등록하지 못했어요(응답 시간 초과). 잠시 뒤 다시 시도해 주세요';
+
+  /* promise가 ms 안에 끝나지 않으면 message 오류로 실패시킨다(끝난 뒤의 늦은 결과는 버린다). */
+  function withTimeout(promise, ms, message) {
+    return new Promise(function (resolve, reject) {
+      var done = false;
+      var timer = setTimeout(function () {
+        if (done) return;
+        done = true;
+        reject(new Error(message));
+      }, ms);
+      function settle(fn, value) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        fn(value);
+      }
+      Promise.resolve(promise).then(function (v) { settle(resolve, v); }, function (e) { settle(reject, e); });
+    });
+  }
+
   function pushSupported() {
     return !!(root.navigator && navigator.serviceWorker && root.PushManager && root.Notification);
   }
@@ -1863,8 +1892,19 @@
     if (!(root.navigator && navigator.serviceWorker)) {
       return Promise.reject(new Error('이 브라우저는 알림을 지원하지 않아요'));
     }
-    return navigator.serviceWorker.register('sw.js').then(function () {
-      return navigator.serviceWorker.ready;
+    var sw = navigator.serviceWorker;
+    return Promise.resolve(sw.register('sw.js')).then(function (reg) {
+      // 이미 켜져 있으면 ready를 기다리지 않고 바로 쓴다(ready가 안 풀리는 경우의 멈춤 방지).
+      if (reg && reg.active) return reg;
+      return withTimeout(sw.ready, SW_READY_TIMEOUT, SW_TIMEOUT_MSG).then(function (readyReg) {
+        return readyReg || reg;
+      }, function (err) {
+        if (reg && reg.active) return reg; // 늦게라도 켜졌으면 그대로 진행
+        throw err;
+      });
+    }, function () {
+      // sw.js 등록 자체가 거부된 경우(브라우저 정책·사생활 보호 모드 등)
+      throw new Error(SW_REGISTER_FAIL_MSG);
     });
   }
 
@@ -1908,13 +1948,18 @@
       updated_at: new Date().toISOString()
     };
     var url = sbBase() + '/rest/v1/push_subscriptions?on_conflict=endpoint';
+    /* fetchJSON 자체에도 12초 제한이 있지만, 여기서도 같은 값을 못 박아 두고
+       시간 초과는 사용자가 읽을 수 있는 문구로 바꿔 준다. */
     return fetchJSON(url, {
       method: 'POST',
       headers: sbHeaders({ 'Prefer': 'resolution=merge-duplicates,return=minimal' }),
       body: JSON.stringify([row])
-    }).then(function (res) {
+    }, PUSH_STEP_TIMEOUT).then(function (res) {
       if (!res.ok) throw new Error(pushError(res.status, res.data));
       return true;
+    }, function (err) {
+      if (err && err.message === 'timeout') throw new Error(PUSH_SAVE_TIMEOUT_MSG);
+      throw err || new Error(PUSH_SAVE_TIMEOUT_MSG);
     });
   }
 
@@ -1937,28 +1982,37 @@
       return;
     }
     push.busy = true;
-    setPushUI('busy');
+    setPushUI('busy', '알림 권한 확인 중…');
 
-    var ask = root.Notification.permission === 'granted'
-      ? Promise.resolve('granted')
-      : root.Notification.requestPermission();
+    var ask;
+    try {
+      ask = root.Notification.permission === 'granted'
+        ? Promise.resolve('granted')
+        : root.Notification.requestPermission();
+    } catch (e) {
+      ask = Promise.reject(e);
+    }
 
-    ask.then(function (perm) {
+    withTimeout(ask, PUSH_STEP_TIMEOUT, PUSH_ASK_TIMEOUT_MSG).then(function (perm) {
       if (perm !== 'granted') {
         throw new Error(perm === 'denied' ? 'alarm-denied' : 'alarm-dismissed');
       }
+      setPushUI('busy', '앱 백그라운드 준비 중…');
       return ensureSW();
     }).then(function (reg) {
-      return reg.pushManager.getSubscription().then(function (existing) {
+      setPushUI('busy', '기기 푸시 키 발급 중…');
+      return withTimeout(reg.pushManager.getSubscription().then(function (existing) {
         if (existing) return existing;
         return reg.pushManager.subscribe({
           userVisibleOnly: true,
           applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY)
         });
-      });
+      }), PUSH_STEP_TIMEOUT, PUSH_KEY_TIMEOUT_MSG);
     }).then(function (sub) {
+      if (!sub) throw new Error(PUSH_KEY_TIMEOUT_MSG);
       push.sub = sub;
-      return savePushSubscription(sub).then(function () { return sub; });
+      setPushUI('busy', '서버에 알림 등록 중…');
+      return withTimeout(savePushSubscription(sub), PUSH_STEP_TIMEOUT, PUSH_SAVE_TIMEOUT_MSG);
     }).then(function () {
       push.busy = false;
       setPushUI('on');

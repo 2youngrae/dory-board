@@ -4,16 +4,16 @@
    푸시(push) 알림 표시와 알림 클릭 시 앱 열기를 담당합니다. */
 'use strict';
 
-var VERSION = 'v1.8.2';
+var VERSION = 'v1.8.3';
 var STATIC_CACHE = 'couple-board-static-' + VERSION;
 var RUNTIME_CACHE = 'couple-board-runtime-' + VERSION;
 
 var PRECACHE = [
   './',
   './index.html',
-  './styles.css',
-  './core.js',
-  './app.js',
+  './styles.css?v=19',
+  './core.js?v=19',
+  './app.js?v=19',
   './manifest.json?v=18',
   './logo-72.png?v=18',
   './icon-192.png?v=18',
