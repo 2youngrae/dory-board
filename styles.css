@@ -89,16 +89,54 @@ a { color: var(--accent); }
   position: sticky;
   top: 0;
   z-index: 20;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 14px 10px;
+  padding: 12px 14px 8px;
   background: var(--bg);
-  background: color-mix(in srgb, var(--bg) 88%, transparent);
+  background: color-mix(in srgb, var(--bg) 90%, transparent);
   backdrop-filter: saturate(180%) blur(12px);
   -webkit-backdrop-filter: saturate(180%) blur(12px);
   border-bottom: 1px solid var(--line);
 }
+.topbar-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* 오늘 요약 배너 (v1.7) */
+.summary-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 9px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.summary-bar::-webkit-scrollbar { display: none; }
+.sum-chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--text);
+  border-radius: 999px;
+  padding: 5px 10px;
+  min-height: 28px;
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: var(--shadow);
+}
+.sum-chip:active { transform: scale(.98); }
+.sum-chip[data-sum="shopping"] { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
+.sum-chip[data-sum="plans"] { color: var(--ok); background: var(--ok-soft); border-color: transparent; }
+.sum-chip[data-sum="ann"] { color: var(--warn); background: var(--warn-soft); border-color: transparent; }
+.sum-chip .sum-dday { font-weight: 800; }
 .brand { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1; }
 .brand > div { min-width: 0; }
 .brand img { width: 34px; height: 34px; border-radius: 10px; flex: none; }
@@ -256,9 +294,33 @@ main {
   box-shadow: var(--shadow);
   margin-bottom: 12px;
 }
+.form.slim { padding: 10px; }
 .form .row { display: flex; gap: 8px; }
+
+/* ＋ 옵션 토글: 기본은 1줄만 보이고 나머지는 접어 둔다 (v1.7) */
+.opt-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  margin-top: 8px;
+  padding: 7px 4px;
+  border: 0;
+  border-top: 1px dashed var(--line);
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  text-align: left;
+  min-height: 34px;
+}
+.opt-toggle .opt-hint { font-weight: 500; font-size: 11px; opacity: .85; }
+.opt-toggle[aria-expanded="true"] { color: var(--accent); }
+.form-options { margin-top: 2px; }
+.form-options .row:first-child { margin-top: 8px; }
 .form .row + .row { margin-top: 8px; }
 .form input[type="text"],
+.form input[type="search"],
 .form input[type="date"],
 .form input[type="url"],
 .form input[type="password"],
@@ -469,6 +531,51 @@ main {
 }
 .empty strong { color: var(--text); display: block; font-size: 14px; margin-bottom: 2px; }
 
+/* ---------- 필터 칩 · 완료 접기 (v1.7) ---------- */
+.filter-chips {
+  display: flex;
+  gap: 6px;
+  margin: 0 2px 10px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.filter-chips::-webkit-scrollbar { display: none; }
+.filter-chips button {
+  flex: none;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  border-radius: 999px;
+  padding: 6px 12px;
+  min-height: 32px;
+  font-size: 12px;
+  font-weight: 700;
+  transition: background .15s, color .15s, border-color .15s;
+}
+.filter-chips button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  border-color: var(--accent-2);
+  color: var(--accent);
+}
+.done-wrap { margin-top: 12px; }
+.done-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  border: 1px dashed var(--line);
+  background: color-mix(in srgb, var(--surface) 55%, transparent);
+  color: var(--muted);
+  border-radius: 12px;
+  padding: 9px 12px;
+  min-height: 40px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.done-wrap .done-list { margin-top: 8px; opacity: .92; }
+.done-wrap .btn-row { margin-top: 8px; }
+
 /* ---------- 하단 탭바 ---------- */
 .tabbar {
   position: fixed;
@@ -487,6 +594,7 @@ main {
   border-top: 1px solid var(--line);
 }
 .tabbar button {
+  position: relative;
   flex: 1;
   border: 0;
   background: transparent;
@@ -505,19 +613,26 @@ main {
 .tabbar button .ico { font-size: 20px; line-height: 1; transition: transform .15s; }
 .tabbar button.active { color: var(--accent); }
 .tabbar button.active .ico { transform: translateY(-1px) scale(1.06); }
-.tabbar button .tag {
+.tabbar button .ico-wrap { display: flex; }
+.tabbar button .badge {
   position: absolute;
-  transform: translate(14px, -6px);
+  top: 2px;
+  left: 50%;
+  transform: translateX(2px);
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
   background: var(--accent);
   color: #fff;
-  font-size: 9px;
-  min-width: 15px;
-  height: 15px;
-  border-radius: 999px;
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 16px;
   display: grid;
   place-items: center;
-  padding: 0 4px;
+  box-shadow: 0 1px 4px rgba(232, 85, 109, .4);
 }
+.tabbar button .badge[data-kind="muted"] { background: var(--muted); box-shadow: none; }
 
 /* ---------- 설정 시트 ---------- */
 .sheet-backdrop {
@@ -594,6 +709,66 @@ main {
 .btn-row { display: flex; gap: 8px; flex-wrap: wrap; }
 .btn-row .btn { flex: 1 1 0; min-width: 140px; }
 .status-line { display: flex; align-items: center; gap: 6px; font-size: 12.5px; color: var(--muted); margin-bottom: 10px; }
+
+/* ---------- 카드 더보기(⋯) · 수정 시트 (v1.7) ---------- */
+.icon-btn.more {
+  width: 36px;
+  height: 36px;
+  margin: -4px -6px -4px 0;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 1px;
+  color: var(--muted);
+}
+.icon-btn.more:active { background: var(--surface-2); color: var(--accent); }
+.note .head .icon-btn.more { margin-left: auto; width: 30px; height: 30px; margin-top: -4px; margin-right: -6px; }
+.item .meta .memo {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.item .meta .memo-line { color: var(--muted); }
+.item .meta .memo-line + .meta,
+.item .memo-line { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: block; max-width: 100%; }
+/* 카드 안의 작은 동작 버튼(지도·링크) — 설명은 화면 낭독기용 aria-label에 */
+.mini-btn {
+  flex: none;
+  display: inline-grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  margin-left: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 12px;
+  text-decoration: none;
+}
+.mini-btn + .mini-btn { margin-left: 4px; }
+.mini-btn:active { color: var(--accent); border-color: var(--accent-2); }
+.note-row { align-items: center; }
+.note-row .photo-icon {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface-2);
+  font-size: 16px;
+}
+.note-row .photo-icon[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-2); }
+.note-photo-preview { margin-top: 8px; }
+
+.edit-field { margin-top: 10px; }
+.edit-field:first-child { margin-top: 2px; }
+.edit-label { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin: 0 0 5px 2px; }
+.edit-field .seg { margin-top: 2px; }
+.edit-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+.edit-actions .btn { flex: 1 1 0; min-width: 120px; }
+.edit-delete { margin-top: 10px; color: var(--danger); border-color: color-mix(in srgb, var(--danger) 32%, var(--line)); background: transparent; }
+.edit-meta { margin: 14px 2px 0; font-size: 11.5px; color: var(--muted); }
 
 /* ---------- 토스트 ---------- */
 .toast {
@@ -708,8 +883,7 @@ main {
 .map-card-name { font-weight: 700; }
 .map-card-addr { color: var(--muted); overflow-wrap: anywhere; }
 .map-card-body .btn { margin-left: auto; }
-.item .map-link { margin-top: 8px; align-self: flex-start; }
-.chip.place { background: var(--surface-2); }
+.chip.place { display: inline-block; max-width: 62%; overflow: hidden; text-overflow: ellipsis; }
 
 /* 카카오맵 인포윈도우 안의 카드(지도 위에 얹히므로 밝은 색 고정) */
 .map-info {

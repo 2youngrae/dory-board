@@ -12,6 +12,7 @@
   var LS_DATA = 'couple-board:data:v1';
   var LS_CFG = 'couple-board:config:v1';
   var LS_TAB = 'couple-board:tab:v1'; // 마지막으로 보던 탭
+  var LS_NOTES_SEEN = 'couple-board:notes-seen:v1'; // 쪽지 탭을 마지막으로 연 시각(새 쪽지 배지)
   var POLL_MS = 5000;
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -30,12 +31,19 @@
   var PHOTO_IDS = {
     shopping: { input: 'shopPhoto', btn: 'shopPhotoBtn', box: 'shopPhotoPreview' },
     plans: { input: 'planPhoto', btn: 'planPhotoBtn', box: 'planPhotoPreview' },
-    notes: { input: 'notePhoto', btn: 'notePhotoBtn', box: 'notePhotoPreview' }
+    notes: { input: 'notePhoto', btn: 'notePhotoBtn', box: 'notePhotoPreview', iconOnly: true },
+    edit: { input: 'editPhotoInput', btn: 'editPhotoBtn', box: 'editPhotoPreview' }
   };
+  /* 수정 시트의 사진 입력도 같은 흐름(준비→축소→data URL)을 쓴다. */
+  var EDIT_SECTIONS = { shopping: '장보기', plans: '계획', anniversaries: '기념일', notes: '쪽지' };
 
   var board = C.emptyBoard();
   var cfg = { user: '모고도리', supa: { url: '', key: '', room: DEFAULT_ROOM }, lastSyncAt: 0 };
-  var ui = { tab: 'shopping', shopOwner: '아무나', annYearly: true, installPrompt: null, photos: {} };
+  var ui = {
+    tab: 'shopping', shopOwner: '아무나', annYearly: true, installPrompt: null, photos: {},
+    shopFilter: 'all', planFilter: 'all', doneOpen: false // v1.7: 필터 · 완료 접기 상태
+  };
+  var editState = null; // v1.7: 수정 중인 항목 { sec, id, owner, yearly, place, results, seq }
   var sync = { timer: null, pushTimer: null, inFlight: false, state: 'local', detail: '', lastError: '', lastPushedFp: '' };
 
   /* ================= 저장 ================= */
@@ -307,7 +315,9 @@
     var url = C.safePhoto(ui.photos[sec]);
     if (btn) {
       btn.disabled = false;
-      btn.textContent = url ? '📷 사진 바꾸기' : '📷 사진';
+      // 쪽지의 사진 버튼은 작은 아이콘(📷)이라 글자를 바꾸지 않고 이름만 바꾼다.
+      if (ids.iconOnly) btn.setAttribute('aria-label', url ? '사진 바꾸기' : '사진 붙이기');
+      else btn.textContent = url ? '📷 사진 바꾸기' : '📷 사진';
       btn.setAttribute('aria-pressed', url ? 'true' : 'false');
     }
     if (!box) return;
@@ -489,26 +499,51 @@
     };
   }
 
-  function setPlaceNote(text) {
-    var el = $id('planPlaceNote');
+  function setPlaceNote(target, text) {
+    if (typeof target === 'string' && arguments.length === 1) { text = target; target = 'add'; }
+    var el = $id(placeUI(target).note);
     if (!el) return;
     var msg = text || '';
     el.textContent = msg;
     el.hidden = !msg;
   }
 
-  function renderPlaceResults() {
-    var box = $id('planPlaceResults');
+  /* 장소 검색 UI는 계획 추가 폼과 수정 시트 두 곳에서 같은 코드로 쓴다.
+     target: 'add'(계획 추가 폼) | 'edit'(수정 시트) */
+  function placeUI(target) {
+    var edit = target === 'edit';
+    return {
+      edit: edit,
+      q: edit ? 'editPlaceQuery' : 'planPlaceQuery',
+      btn: edit ? 'editPlaceSearch' : 'planPlaceSearch',
+      note: edit ? 'editPlaceNote' : 'planPlaceNote',
+      results: edit ? 'editPlaceResults' : 'planPlaceResults',
+      chipRow: edit ? 'editPlaceChipRow' : 'planPlaceChipRow',
+      chip: edit ? 'editPlaceChip' : 'planPlaceChip',
+      title: edit ? 'editTitle' : 'planTitle',
+      memo: edit ? 'editMemo' : 'planMemo',
+      link: edit ? 'editLink' : 'planLink'
+    };
+  }
+
+  /* add 폼은 mapState가, 수정 시트는 editState가 장소·결과·순번을 들고 있다. */
+  function placeSlot(target) {
+    return target === 'edit' ? (editState || mapState) : mapState;
+  }
+
+  function renderPlaceResults(target) {
+    target = target === 'edit' ? 'edit' : 'add';
+    var box = $id(placeUI(target).results);
     if (!box) return;
     clear(box);
-    var list = mapState.results || [];
+    var list = placeSlot(target).results || [];
     if (!list.length) { box.hidden = true; return; }
     box.hidden = false;
     list.forEach(function (r) {
       box.appendChild(h('button', {
         className: 'place-result',
         attrs: { type: 'button', 'aria-label': r.name + ' 선택' },
-        on: { click: function () { selectPlace(r); } }
+        on: { click: function () { selectPlace(target, r); } }
       }, [
         h('span', { className: 'place-result-name', text: r.name }),
         h('span', {
@@ -519,12 +554,14 @@
     });
   }
 
-  function renderPlaceChip() {
-    var row = $id('planPlaceChipRow');
-    var box = $id('planPlaceChip');
+  function renderPlaceChip(target) {
+    target = target === 'edit' ? 'edit' : 'add';
+    var uiIds = placeUI(target);
+    var row = $id(uiIds.chipRow);
+    var box = $id(uiIds.chip);
     if (!row || !box) return;
     clear(box);
-    var p = mapState.place;
+    var p = placeSlot(target).place;
     if (!p) { row.hidden = true; return; }
     row.hidden = false;
     box.appendChild(h('span', { className: 'place-chip-text' }, [
@@ -535,56 +572,70 @@
       className: 'place-chip-clear',
       text: '✕',
       attrs: { type: 'button', 'aria-label': p.name + ' 장소 선택 해제' },
-      on: { click: function () { clearSelectedPlace(); } }
+      on: { click: function () { clearSelectedPlace(target); } }
     }));
   }
 
-  function clearPlaceResults() {
-    mapState.results = [];
-    renderPlaceResults();
-    setPlaceNote('');
+  function clearPlaceResults(target) {
+    target = target === 'edit' ? 'edit' : 'add';
+    placeSlot(target).results = [];
+    renderPlaceResults(target);
+    setPlaceNote(target, '');
   }
 
-  function clearSelectedPlace() {
-    mapState.place = null;
-    renderPlaceChip();
-    clearPlaceResults();
+  function clearSelectedPlace(target) {
+    target = target === 'edit' ? 'edit' : 'add';
+    placeSlot(target).place = null;
+    renderPlaceChip(target);
+    clearPlaceResults(target);
   }
 
-  /* 검색 결과 하나를 골랐을 때: 장소를 묶고, 제목이 비어 있으면 장소명을 채운다. */
-  function selectPlace(raw) {
+  /* 검색 결과 하나를 골랐을 때: 장소를 묶고, 비어 있는 제목·주소·링크를 채운다. */
+  function selectPlace(target, raw) {
+    if (raw === undefined) { raw = target; target = 'add'; }
+    target = target === 'edit' ? 'edit' : 'add';
     var place = C.normPlace(raw);
     if (!place) { toast('이 장소는 위치 정보가 없어 담을 수 없어요'); return; }
-    mapState.place = place;
-    mapState.results = [];
-    renderPlaceResults();
-    setPlaceNote('');
-    renderPlaceChip();
-    var title = $id('planTitle');
+    var slot = placeSlot(target);
+    var uiIds = placeUI(target);
+    slot.place = place;
+    slot.results = [];
+    renderPlaceResults(target);
+    setPlaceNote(target, '');
+    renderPlaceChip(target);
+    // 제목·주소·링크는 직접 적어 둔 값이 있으면 그대로 둔다
+    var title = $id(uiIds.title);
     if (title && !String(title.value || '').trim()) title.value = place.name;
+    var memo = $id(uiIds.memo);
+    if (memo && !String(memo.value || '').trim() && place.address) memo.value = place.address;
+    var link = $id(uiIds.link);
+    if (link && !String(link.value || '').trim()) link.value = C.placeLink(place);
     toast('📍 ' + place.name + ' 장소를 담았어요');
   }
 
-  function searchPlaces() {
-    var input = $id('planPlaceQuery');
+  function searchPlaces(target) {
+    target = target === 'edit' ? 'edit' : 'add';
+    var uiIds = placeUI(target);
+    var slot = placeSlot(target);
+    var input = $id(uiIds.q);
     var q = ((input && input.value) || '').trim();
-    mapState.results = [];
-    renderPlaceResults();
+    slot.results = [];
+    renderPlaceResults(target);
     if (!q) {
-      setPlaceNote('장소 이름을 먼저 적어 주세요 (예: 성수 카페)');
+      setPlaceNote(target, '장소 이름을 먼저 적어 주세요 (예: 성수 카페)');
       if (input) input.focus();
       return;
     }
     if (isOffline()) {
-      setPlaceNote(MAP_OFFLINE_MSG);
+      setPlaceNote(target, MAP_OFFLINE_MSG);
       toast(MAP_OFFLINE_MSG);
       return;
     }
-    setPlaceNote('장소를 찾는 중…');
-    mapState.seq++;
-    var seq = mapState.seq;
+    setPlaceNote(target, '장소를 찾는 중…');
+    slot.seq = (slot.seq || 0) + 1;
+    var seq = slot.seq;
     loadKakaoSDK().then(function (kakao) {
-      if (seq !== mapState.seq) return null;
+      if (seq !== slot.seq) return null;
       var places = new kakao.maps.services.Places();
       return new Promise(function (resolve, reject) {
         places.keywordSearch(q, function (data, status) {
@@ -594,20 +645,20 @@
         }, { size: MAP_SEARCH_SIZE, page: 1 });
       });
     }).then(function (rows) {
-      if (seq !== mapState.seq || !rows) return;
-      mapState.results = rows.slice(0, MAP_SEARCH_SIZE).map(placeFromSearch).filter(function (x) { return !!x; });
-      if (!mapState.results.length) {
-        setPlaceNote('검색 결과가 없어요. 다른 이름으로 찾아보세요');
+      if (seq !== slot.seq || !rows) return;
+      slot.results = rows.slice(0, MAP_SEARCH_SIZE).map(placeFromSearch).filter(function (x) { return !!x; });
+      if (!slot.results.length) {
+        setPlaceNote(target, '검색 결과가 없어요. 다른 이름으로 찾아보세요');
         return;
       }
-      setPlaceNote('');
-      renderPlaceResults();
+      setPlaceNote(target, '');
+      renderPlaceResults(target);
     }, function (err) {
-      if (seq !== mapState.seq) return;
+      if (seq !== slot.seq) return;
       var msg = (err && err.message === 'offline') ? MAP_OFFLINE_MSG
         : (err && err.message === 'timeout') ? '지도 서버 응답이 없어요. 잠시 뒤 다시 해 보세요'
         : '지도 검색을 불러오지 못했어요. 잠시 뒤 다시 해 보세요';
-      setPlaceNote(msg);
+      setPlaceNote(target, msg);
     });
   }
 
@@ -824,8 +875,98 @@
     renderPlans();
     renderAnn();
     renderNotes();
+    renderSummary();
+    renderBadges();
     renderSyncStatus();
     syncSettingsInputs();
+  }
+
+  function setPressed(selector, attr, value) {
+    Array.prototype.forEach.call(document.querySelectorAll(selector), function (b) {
+      b.setAttribute('aria-pressed', b.getAttribute(attr) === value ? 'true' : 'false');
+    });
+  }
+
+  /* 상단 1줄 요약 배너: 누르면 그 화면으로 이동한다. */
+  function renderSummary() {
+    var bar = $id('summaryBanner');
+    if (!bar) return;
+    var s = C.summary(board, { today: C.todayKey() });
+    var counts = C.tabCounts(board, C.todayKey(), { user: cfg.user, notesSeenAt: currentNotesSeen() });
+    var parts = 0;
+
+    var shop = $id('sumShopping');
+    if (shop) {
+      if (s.shopping > 0) {
+        shop.textContent = '🛒 장보기 ' + s.shopping + '개';
+        shop.hidden = false;
+        parts++;
+      } else {
+        shop.hidden = true;
+      }
+      shop.setAttribute('aria-label', '장보기 화면 열기');
+    }
+
+    var plan = $id('sumPlans');
+    if (plan) {
+      if (s.plan) {
+        plan.textContent = '🗓️ ' + (s.plan.title || '계획') + ' ' + (s.plan.label || '');
+        plan.hidden = false;
+        parts++;
+      } else if (counts.plans > 0) {
+        // 날짜를 안 정한 계획만 있으면 개수로만 알린다.
+        plan.textContent = '🗓️ 계획 ' + counts.plans + '개';
+        plan.hidden = false;
+        parts++;
+      } else {
+        plan.hidden = true;
+      }
+      plan.setAttribute('aria-label', '주말·데이트 화면 열기');
+    }
+
+    var ann = $id('sumAnn');
+    if (ann) {
+      if (s.ann) {
+        ann.textContent = '🎉 ' + (s.ann.title || '기념일') + ' ' + (s.ann.label || '');
+        ann.hidden = false;
+        parts++;
+      } else {
+        ann.hidden = true;
+      }
+      ann.setAttribute('aria-label', '기념일 화면 열기');
+    }
+
+    bar.hidden = parts === 0;
+  }
+
+  function notesSeenAt() {
+    return Number(readLS(LS_NOTES_SEEN)) || 0;
+  }
+  function markNotesSeen() {
+    writeLS(LS_NOTES_SEEN, String(Date.now()));
+  }
+
+  function setBadge(id, n) {
+    var el = $id(id);
+    if (!el) return;
+    var count = Number(n) || 0;
+    if (count <= 0) { el.hidden = true; el.textContent = ''; return; }
+    el.hidden = false;
+    el.textContent = count > 99 ? '99+' : String(count);
+  }
+
+  function renderBadges() {
+    var c = C.tabCounts(board, C.todayKey(), { user: cfg.user, notesSeenAt: currentNotesSeen() });
+    setBadge('tabBadgeShopping', c.shopping);
+    setBadge('tabBadgePlans', c.plans);
+    setBadge('tabBadgeAnn', c.ann);
+    setBadge('tabBadgeNotes', c.notes);
+  }
+
+  /* 쪽지 탭을 보고 있는 동안에는 새 쪽지 배지를 달지 않는다(보는 순간 = 읽음). */
+  function currentNotesSeen() {
+    if (ui.tab === 'notes') { markNotesSeen(); return Date.now(); }
+    return notesSeenAt();
   }
 
   function renderHeader() {
@@ -842,6 +983,31 @@
   }
 
   /* --- 장보기 --- */
+  function shopCard(it) {
+    var check = h('button', {
+      className: 'check',
+      text: '✓',
+      attrs: { type: 'button', role: 'button', 'aria-pressed': it.done ? 'true' : 'false', 'aria-label': (it.name || '항목') + ' 체크' },
+      on: { click: function () { toggleShopping(it.id); } }
+    });
+    var meta = h('div', { className: 'meta' }, [
+      h('span', { className: 'chip owner-' + it.owner, text: it.owner === '아무나' ? '🙋 아무나' : it.owner }),
+      it.memo ? h('span', { className: 'memo', text: it.memo }) : null
+    ]);
+    var more = h('button', {
+      className: 'icon-btn more',
+      text: '⋯',
+      attrs: { type: 'button', 'aria-label': (it.name || '항목') + ' 수정·삭제' },
+      on: { click: function () { openEdit('shopping', it.id); } }
+    });
+    return h('div', { className: 'item' + (it.done ? ' done' : '') }, [
+      check,
+      photoThumb(it.photo, it.name),
+      h('div', { className: 'grow' }, [h('div', { className: 'title', text: it.name }), meta]),
+      more
+    ]);
+  }
+
   function renderShop() {
     var box = $id('shopList');
     if (!box) return;
@@ -850,42 +1016,39 @@
     var done = items.filter(function (x) { return x.done; });
     open.sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
     done.sort(function (a, b) { return (b.updatedAt || 0) - (a.updatedAt || 0); });
+    var shown = C.filterShopping(open, ui.shopFilter, cfg.user);
 
     clear(box);
     var count = $id('shopCount');
     if (count) count.textContent = open.length ? open.length + '개 남음' : (items.length ? '다 샀어요 🎉' : '');
 
-    if (!items.length) {
-      box.appendChild(emptyBox('장볼 것이 없어요', '위에 첫 항목을 추가해 보세요.'));
+    if (!open.length) {
+      box.appendChild(emptyBox('장볼 것이 없어요', items.length ? '완료한 것은 아래 접힌 곳에 있어요.' : '위에 첫 항목을 추가해 보세요.'));
+    } else if (!shown.length) {
+      box.appendChild(emptyBox('이 필터에 맞는 항목이 없어요', '‘전체’로 바꾸면 다른 항목도 보여요.'));
     } else {
-      open.concat(done).forEach(function (it) {
-        var check = h('button', {
-          className: 'check',
-          text: '✓',
-          attrs: { type: 'button', role: 'button', 'aria-pressed': it.done ? 'true' : 'false', 'aria-label': (it.name || '항목') + ' 체크' },
-          on: { click: function () { toggleShopping(it.id); } }
-        });
-        var title = h('div', { className: 'title', text: it.name });
-        var meta = h('div', { className: 'meta' }, [
-          h('span', { className: 'chip owner-' + it.owner, text: it.owner === '아무나' ? '🙋 아무나' : it.owner }),
-          it.memo ? h('span', { text: it.memo }) : null
-        ]);
-        var del = h('button', {
-          className: 'icon-btn danger',
-          text: '✕',
-          attrs: { type: 'button', 'aria-label': it.name + ' 삭제' },
-          on: { click: function () { deleteItem('shopping', it.id, '장볼 것'); } }
-        });
-        box.appendChild(h('div', { className: 'item' + (it.done ? ' done' : '') }, [
-          check,
-          photoThumb(it.photo, it.name),
-          h('div', { className: 'grow' }, [title, meta]),
-          del
-        ]));
-      });
+      shown.forEach(function (it) { box.appendChild(shopCard(it)); });
     }
 
+    // 필터 칩 상태
+    setPressed('#shopFilter [data-filter]', 'data-filter', ui.shopFilter);
+
+    // 완료한 것: 접힌 영역에 모아 두고 ‘완료한 것 비우기’도 여기에
+    var doneBox = $id('shopDoneList');
+    if (doneBox) {
+      clear(doneBox);
+      done.forEach(function (it) { doneBox.appendChild(shopCard(it)); });
+    }
+    var wrap = $id('shopDoneWrap');
+    var toggle = $id('shopDoneToggle');
     var clearRow = $id('shopClearRow');
+    var openDone = ui.doneOpen && done.length > 0;
+    if (wrap) wrap.hidden = done.length === 0;
+    if (toggle) {
+      toggle.setAttribute('aria-expanded', openDone ? 'true' : 'false');
+      toggle.textContent = '완료됨 (' + done.length + ') ' + (openDone ? '▴' : '▾');
+    }
+    if (doneBox) doneBox.hidden = !openDone;
     if (clearRow) clearRow.hidden = done.length === 0;
   }
 
@@ -908,6 +1071,52 @@
   }
 
   /* --- 주말·데이트 --- */
+  function planCard(it) {
+    var today = C.todayKey();
+    var isPast = it.when && it.when < today;
+    var meta = h('div', { className: 'meta' }, [
+      it.when ? h('span', { className: 'chip' + (isPast && !it.done ? '' : ' ok'), text: (isPast && !it.done ? '지난 ' : '') + C.formatDateKo(it.when) }) : h('span', { className: 'chip', text: '날짜 미정' }),
+      it.place ? h('span', { className: 'chip place', text: '📍 ' + (it.place.address || it.place.name) }) : null
+    ]);
+    if (it.place) {
+      meta.appendChild(h('button', {
+        className: 'mini-btn map-link',
+        text: '🗺️',
+        attrs: { type: 'button', 'aria-label': it.title + ' 지도에서 보기' },
+        on: {
+          click: function (e) {
+            if (e && e.stopPropagation) e.stopPropagation();
+            openPlanMap(it.id);
+          }
+        }
+      }));
+    }
+    if (it.link) {
+      meta.appendChild(h('a', {
+        className: 'mini-btn link-btn',
+        text: '↗',
+        attrs: { href: it.link, target: '_blank', rel: 'noopener noreferrer', 'aria-label': it.title + ' 지도 링크 열기' },
+        on: { click: function (e) { e.stopPropagation(); } }
+      }));
+    }
+    var body = h('div', { className: 'grow' }, [
+      h('div', { className: 'title', text: it.title }),
+      it.memo ? h('div', { className: 'meta memo-line', text: it.memo }) : null,
+      meta
+    ]);
+    var check = h('button', {
+      className: 'check', text: '✓',
+      attrs: { type: 'button', 'aria-pressed': it.done ? 'true' : 'false', 'aria-label': it.title + ' 완료' },
+      on: { click: function () { togglePlan(it.id); } }
+    });
+    var more = h('button', {
+      className: 'icon-btn more', text: '⋯',
+      attrs: { type: 'button', 'aria-label': it.title + ' 수정·삭제' },
+      on: { click: function () { openEdit('plans', it.id); } }
+    });
+    return h('div', { className: 'item' + (it.done ? ' done' : '') }, [check, photoThumb(it.photo, it.title), body, more]);
+  }
+
   function renderPlans() {
     var box = $id('planList');
     if (!box) return;
@@ -924,6 +1133,7 @@
     clear(box);
     var count = $id('planCount');
     if (count) count.textContent = open.length ? open.length + '개 예정' : (items.length ? '완료' : '');
+    setPressed('#planFilter [data-pfilter]', 'data-pfilter', ui.planFilter);
 
     if (!items.length) {
       box.appendChild(emptyBox('아직 계획이 없어요', '주말에 가고 싶은 곳이나 맛집을 적어 두세요.'));
@@ -931,48 +1141,17 @@
       return;
     }
 
-    open.concat(done).forEach(function (it) {
-      var today = C.todayKey();
-      var isPast = it.when && it.when < today;
-      var meta = h('div', { className: 'meta' }, [
-        it.when ? h('span', { className: 'chip' + (isPast && !it.done ? '' : ' ok'), text: (isPast && !it.done ? '지난 ' : '') + C.formatDateKo(it.when) }) : h('span', { className: 'chip', text: '날짜 미정' }),
-        it.place ? h('span', { className: 'chip place', text: '📍 ' + (it.place.address || it.place.name) }) : null,
-        it.link ? h('a', {
-          className: 'btn small ghost',
-          text: '지도 ↗',
-          attrs: { href: it.link, target: '_blank', rel: 'noopener noreferrer' },
-          on: { click: function (e) { e.stopPropagation(); } }
-        }) : null
-      ]);
-      var body = h('div', { className: 'grow' }, [
-        h('div', { className: 'title', text: it.title }),
-        it.memo ? h('div', { className: 'meta', text: it.memo }) : null,
-        meta,
-        it.place ? h('button', {
-          className: 'btn small ghost map-link',
-          text: '🗺️ 지도에서 보기',
-          attrs: { type: 'button', 'aria-label': it.title + ' 지도에서 보기' },
-          on: {
-            click: function (e) {
-              if (e && e.stopPropagation) e.stopPropagation();
-              openPlanMap(it.id);
-            }
-          }
-        }) : null
-      ]);
-      var check = h('button', {
-        className: 'check', text: '✓',
-        attrs: { type: 'button', 'aria-pressed': it.done ? 'true' : 'false', 'aria-label': it.title + ' 완료' },
-        on: { click: function () { togglePlan(it.id); } }
-      });
-      var del = h('button', {
-        className: 'icon-btn danger', text: '✕',
-        attrs: { type: 'button', 'aria-label': it.title + ' 삭제' },
-        on: { click: function () { deleteItem('plans', it.id, '계획'); } }
-      });
-      box.appendChild(h('div', { className: 'item' + (it.done ? ' done' : '') }, [check, photoThumb(it.photo, it.title), body, del]));
-    });
+    var shown = ui.planFilter === 'done' ? C.filterPlans(done, 'done')
+      : ui.planFilter === 'todo' ? C.filterPlans(open, 'todo')
+      : C.filterPlans(open, 'all').concat(C.filterPlans(done, 'all'));
 
+    if (!shown.length) {
+      box.appendChild(emptyBox(ui.planFilter === 'done' ? '다녀온 곳이 아직 없어요' : '갈 곳이 아직 없어요', '‘전체’로 바꾸면 모두 볼 수 있어요.'));
+      refreshPlanMap();
+      return;
+    }
+
+    shown.forEach(function (it) { box.appendChild(planCard(it)); });
     refreshPlanMap();
   }
 
@@ -1005,10 +1184,10 @@
       var sub = C.formatDateKo(it.date) + (it.yearly ? ' · 매년' : '');
       if (it.yearly && d.isNextYear) sub += ' → ' + C.formatDateKo(d.targetKey).slice(0, 10) + ' 기준';
       else if (!it.yearly && d.days > 0) sub += ' · ' + d.targetYear + '년';
-      var del = h('button', {
-        className: 'icon-btn danger', text: '✕',
-        attrs: { type: 'button', 'aria-label': it.title + ' 삭제' },
-        on: { click: function () { deleteItem('anniversaries', it.id, '기념일'); } }
+      var more = h('button', {
+        className: 'icon-btn more', text: '⋯',
+        attrs: { type: 'button', 'aria-label': it.title + ' 수정·삭제' },
+        on: { click: function () { openEdit('anniversaries', it.id); } }
       });
       box.appendChild(h('div', { className: cls }, [
         h('div', { className: 'dday', text: d.label }),
@@ -1016,7 +1195,7 @@
           h('div', { className: 'title', text: it.title }),
           h('div', { className: 'sub', text: sub })
         ]),
-        del
+        more
       ]));
     });
   }
@@ -1035,16 +1214,16 @@
       return;
     }
     list.forEach(function (it) {
-      var del = h('button', {
-        className: 'icon-btn danger del', text: '✕',
-        attrs: { type: 'button', 'aria-label': '쪽지 삭제' },
-        on: { click: function () { deleteItem('notes', it.id, '쪽지'); } }
+      var more = h('button', {
+        className: 'icon-btn more', text: '⋯',
+        attrs: { type: 'button', 'aria-label': '쪽지 수정·삭제' },
+        on: { click: function () { openEdit('notes', it.id); } }
       });
       box.appendChild(h('div', { className: 'note' + (it.author === cfg.user ? ' mine' : '') }, [
         h('div', { className: 'head' }, [
           h('span', { className: 'who', text: it.author }),
           h('span', { text: relTime(it.createdAt) }),
-          del
+          more
         ]),
         photoThumb(it.photo, it.author + ' 님 사진'),
         h('div', { className: 'body', text: it.text })
@@ -1082,6 +1261,242 @@
     it.updatedAt = Date.now();
     commit();
     toast(label + '을(를) 지웠어요');
+  }
+
+  /* ================= 항목 수정 시트 (v1.7) =================
+     카드의 ⋯ 를 누르면 이 시트가 열린다. 저장은 core.updateItem을 거쳐
+     id·createdAt은 그대로 두고 updatedAt만 올린다(동기화 병합 호환). */
+  function val(id) {
+    var el = $id(id);
+    return el && el.value !== undefined && el.value !== null ? String(el.value) : '';
+  }
+
+  function editLabel(sec) {
+    return EDIT_SECTIONS[sec] || '항목';
+  }
+
+  function editField(labelText, node) {
+    return h('div', { className: 'edit-field' }, [
+      h('label', { className: 'edit-label', text: labelText }),
+      node
+    ]);
+  }
+
+  function editInput(id, opts) {
+    var o = opts || {};
+    return h('input', {
+      attrs: {
+        id: id,
+        type: o.type || 'text',
+        value: o.value || '',
+        placeholder: o.placeholder || '',
+        maxlength: o.maxlength || false,
+        'aria-label': o.aria || o.placeholder || '',
+        autocomplete: 'off'
+      }
+    });
+  }
+
+  /* 사진 한 장: 고르기 · 바꾸기 · 빼기 */
+  function editPhotoField() {
+    return editField('사진 (선택)', h('div', { className: 'photo-row' }, [
+      h('input', { attrs: { type: 'file', id: 'editPhotoInput', class: 'photo-input', accept: 'image/*,.heic,.heif', hidden: true } }),
+      h('button', { className: 'btn small ghost photo-btn', text: '📷 사진', attrs: { type: 'button', id: 'editPhotoBtn', 'aria-pressed': 'false' } }),
+      h('div', { className: 'photo-preview', attrs: { id: 'editPhotoPreview', hidden: true } })
+    ]));
+  }
+
+  function renderEditSeg(sec, it) {
+    var btns = C.OWNERS.map(function (o) {
+      return h('button', {
+        text: o === '아무나' ? '🙋 아무나' : o,
+        attrs: { type: 'button', 'data-eowner': o, 'aria-pressed': editState.owner === o ? 'true' : 'false' },
+        on: {
+          click: function () {
+            editState.owner = o;
+            setPressed('#editBody [data-eowner]', 'data-eowner', o);
+          }
+        }
+      });
+    });
+    return h('div', { className: 'seg', attrs: { role: 'group', 'aria-label': '담당자' } }, btns);
+  }
+
+  function renderEditBody() {
+    var body = $id('editBody');
+    if (!body || !editState) return;
+    clear(body);
+    var sec = editState.sec;
+    var it = findItem(sec, editState.id);
+    if (!it) return;
+    var head = $id('h-edit');
+    if (head) head.textContent = '✏️ ' + editLabel(sec) + ' 수정';
+
+    if (sec === 'shopping') {
+      editState.owner = it.owner;
+      body.appendChild(editField('살 것', editInput('editName', { value: it.name, maxlength: 80, placeholder: '살 것', aria: '살 것' })));
+      body.appendChild(editField('담당자', renderEditSeg(sec, it)));
+      body.appendChild(editField('메모 (선택)', editInput('editMemo', { value: it.memo, maxlength: 120, placeholder: '예: 저지방으로', aria: '메모' })));
+      body.appendChild(editPhotoField());
+    } else if (sec === 'plans') {
+      var placeBox = h('div', { className: 'place-first' }, [
+        h('div', { className: 'row place-search' }, [
+          editInput('editPlaceQuery', { maxlength: 60, placeholder: '장소 검색 (예: 성수 카페)', aria: '장소 검색어' }),
+          h('button', { className: 'btn small', text: '장소 검색', attrs: { type: 'button', id: 'editPlaceSearch' } })
+        ]),
+        h('p', { className: 'place-note', attrs: { id: 'editPlaceNote', hidden: true } }),
+        h('div', { className: 'place-results', attrs: { id: 'editPlaceResults', hidden: true } }),
+        h('div', { className: 'place-chip-row', attrs: { id: 'editPlaceChipRow', hidden: true } }, [
+          h('div', { className: 'place-chip', attrs: { id: 'editPlaceChip' } })
+        ])
+      ]);
+      body.appendChild(editField('장소 (선택)', placeBox));
+      body.appendChild(editField('제목', editInput('editTitle', { value: it.title, maxlength: 80, placeholder: '예: 남산 산책', aria: '제목' })));
+      body.appendChild(editField('날짜 (선택)', editInput('editWhen', { type: 'date', value: it.when || '', aria: '날짜' })));
+      body.appendChild(editField('메모 / 주소 (선택)', editInput('editMemo', { value: it.memo, maxlength: 200, placeholder: '예: 오전 10시 출발', aria: '메모' })));
+      body.appendChild(editField('지도 링크 (선택)', editInput('editLink', { type: 'url', value: it.link || '', maxlength: 500, placeholder: 'https://...', aria: '지도 링크' })));
+      body.appendChild(editPhotoField());
+    } else if (sec === 'anniversaries') {
+      editState.yearly = !!it.yearly;
+      body.appendChild(editField('기념일', editInput('editTitle', { value: it.title, maxlength: 80, placeholder: '예: 결혼기념일', aria: '기념일 이름' })));
+      body.appendChild(editField('날짜', editInput('editAnnDate', { type: 'date', value: it.date || '', aria: '날짜' })));
+      body.appendChild(editField('반복', h('div', { className: 'seg' }, [
+        h('button', {
+          text: '매년 반복',
+          attrs: { type: 'button', id: 'editAnnYearly', 'aria-pressed': editState.yearly ? 'true' : 'false' },
+          on: {
+            click: function () {
+              editState.yearly = !editState.yearly;
+              this.setAttribute('aria-pressed', editState.yearly ? 'true' : 'false');
+            }
+          }
+        })
+      ])));
+    } else {
+      body.appendChild(editField('쪽지 내용', h('textarea', {
+        attrs: { id: 'editNoteText', 'aria-label': '쪽지 내용', maxlength: 300, rows: 3, value: it.text }
+      })));
+      body.appendChild(editPhotoField());
+    }
+
+    body.appendChild(h('div', { className: 'edit-actions' }, [
+      h('button', { className: 'btn primary', text: '저장', attrs: { type: 'button', id: 'editSave' } }),
+      h('button', { className: 'btn', text: '취소', attrs: { type: 'button', id: 'editCancel' } })
+    ]));
+    body.appendChild(h('button', {
+      className: 'btn wide edit-delete',
+      text: '🗑 ' + editLabel(sec) + ' 삭제',
+      attrs: { type: 'button', id: 'editDelete' }
+    }));
+    body.appendChild(h('p', { className: 'edit-meta', text: '지운 항목은 두 분 기기에서도 함께 사라져요.' }));
+
+    // 시트를 새로 그렸으니 이벤트를 붙인다(요소가 방클 때마다 새로 만들어지므로).
+    bindEditSheet();
+  }
+
+  function bindEditSheet() {
+    if ($id('editSave')) $id('editSave').addEventListener('click', saveEdit);
+    if ($id('editCancel')) $id('editCancel').addEventListener('click', closeEditSheet);
+    if ($id('editDelete')) $id('editDelete').addEventListener('click', deleteFromEdit);
+    if ($id('editPlaceSearch')) $id('editPlaceSearch').addEventListener('click', function () { searchPlaces('edit'); });
+    var q = $id('editPlaceQuery');
+    if (q) {
+      q.addEventListener('keydown', function (e) {
+        if (e && e.key === 'Enter') {
+          if (e.preventDefault) e.preventDefault();
+          searchPlaces('edit');
+        }
+      });
+    }
+    var input = $id('editPhotoInput'), btn = $id('editPhotoBtn');
+    if (btn) btn.addEventListener('click', function () { if (input) input.click(); });
+    if (input) {
+      input.addEventListener('change', function () {
+        handlePhotoPick('edit', input.files && input.files[0]);
+        input.value = '';
+      });
+    }
+    renderPhotoPreview('edit');
+    renderPlaceChip('edit');
+    renderPlaceResults('edit');
+  }
+
+  function openEditSheet() {
+    var sheet = $id('editSheet'), back = $id('editBackdrop');
+    if (!sheet) return;
+    sheet.classList.add('open');
+    sheet.setAttribute('aria-hidden', 'false');
+    if (back) back.classList.add('open');
+    document.body.style.overflow = 'hidden';
+  }
+
+  function closeEditSheet() {
+    var sheet = $id('editSheet'), back = $id('editBackdrop');
+    if (!sheet) return;
+    if (!sheet.classList.contains('open')) { editState = null; return; }
+    sheet.classList.remove('open');
+    sheet.setAttribute('aria-hidden', 'true');
+    if (back) back.classList.remove('open');
+    editState = null;
+    var settings = $id('settingsSheet');
+    var light = $id('lightbox');
+    var otherOpen = (settings && settings.classList.contains('open')) || (light && light.classList.contains('open'));
+    if (!otherOpen) document.body.style.overflow = '';
+  }
+
+  function openEdit(sec, id) {
+    var it = findItem(sec, id);
+    if (!it) return;
+    editState = { sec: sec, id: id, owner: it.owner || '아무나', yearly: !!it.yearly, place: it.place || null, results: [], seq: 0 };
+    ui.photos.edit = it.photo || '';
+    renderEditBody();
+    openEditSheet();
+    return editState;
+  }
+
+  function saveEdit() {
+    if (!editState) return;
+    var sec = editState.sec, id = editState.id;
+    var it = findItem(sec, id);
+    if (!it) { closeEditSheet(); return; }
+    var patch = null;
+    if (sec === 'shopping') {
+      var name = val('editName').trim();
+      if (!name) { toast('살 것을 적어 주세요'); return; }
+      patch = { name: name, owner: editState.owner, memo: val('editMemo').trim() };
+    } else if (sec === 'plans') {
+      var title = val('editTitle').trim();
+      if (!title) { toast('제목을 적어 주세요'); return; }
+      var linkRaw = val('editLink').trim();
+      var safe = C.safeLink(linkRaw);
+      if (linkRaw && !safe) { toast('지도 링크는 https:// 로 시작해야 저장돼요'); return; }
+      patch = { title: title, when: val('editWhen'), memo: val('editMemo').trim(), link: safe, place: editState.place || null };
+    } else if (sec === 'anniversaries') {
+      var at = val('editTitle').trim();
+      var ad = val('editAnnDate');
+      if (!at) { toast('기념일 이름을 적어 주세요'); return; }
+      if (!ad) { toast('날짜를 골라 주세요'); return; }
+      patch = { title: at, date: ad, yearly: !!editState.yearly };
+    } else {
+      var text = val('editNoteText').trim();
+      if (!text) { toast('쪽지 내용을 적어 주세요'); return; }
+      patch = { text: text };
+    }
+    if (sec === 'shopping' || sec === 'plans' || sec === 'notes') {
+      patch.photo = C.safePhoto(ui.photos.edit);
+    }
+    board = C.updateItem(board, sec, id, patch, Date.now());
+    ui.photos.edit = '';
+    commit();
+    closeEditSheet();
+    toast('수정했어요');
+  }
+
+  function deleteFromEdit() {
+    if (!editState) return;
+    var sec = editState.sec, id = editState.id;
+    closeEditSheet();
+    deleteItem(sec, id, sec === 'shopping' ? '장볼 것' : sec === 'plans' ? '계획' : sec === 'anniversaries' ? '기념일' : '쪽지');
   }
 
   /* ================= 상태 배지 ================= */
@@ -1658,7 +2073,22 @@
       if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
     rememberTab(tab);
+    if (tab === 'notes') { markNotesSeen(); renderBadges(); }
     if (root.scrollTo) root.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  /* ＋ 옵션 버튼: 숨은 영역을 열고 닫는다. */
+  function bindOptionToggle(btnId, boxId, label) {
+    var btn = $id(btnId), box = $id(boxId);
+    if (!btn || !box) return;
+    var word = label || '옵션';
+    btn.addEventListener('click', function () {
+      var open = !!box.hidden;
+      box.hidden = !open;
+      btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+      var mark = btn.querySelector('.opt-mark');
+      if (mark) mark.textContent = (open ? '－ ' : '＋ ') + word;
+    });
   }
 
   /* ================= 이벤트 연결 ================= */
@@ -1688,6 +2118,35 @@
       if (t && t !== ui.tab) switchTab(t);
     });
 
+    // ↶ 옵션 접기/펴기 (장보기: 담당자·메모·사진 / 계획: 지도 링크·사진)
+    bindOptionToggle('shopOptToggle', 'shopOptions', '옵션');
+    bindOptionToggle('planOptToggle', 'planOptions', '세부');
+
+    // 필터 칩
+    Array.prototype.forEach.call(document.querySelectorAll('#shopFilter [data-filter]'), function (btn) {
+      btn.addEventListener('click', function () {
+        ui.shopFilter = btn.getAttribute('data-filter');
+        renderShop();
+      });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('#planFilter [data-pfilter]'), function (btn) {
+      btn.addEventListener('click', function () {
+        ui.planFilter = btn.getAttribute('data-pfilter');
+        renderPlans();
+      });
+    });
+
+    // 완료한 항목 접기/펴기
+    if ($id('shopDoneToggle')) $id('shopDoneToggle').addEventListener('click', function () {
+      ui.doneOpen = !ui.doneOpen;
+      renderShop();
+    });
+
+    // 오늘 요약 배너 → 해당 화면으로
+    Array.prototype.forEach.call(document.querySelectorAll('[data-sum]'), function (btn) {
+      btn.addEventListener('click', function () { switchTab(btn.getAttribute('data-sum')); });
+    });
+
     // 담당자 선택
     Array.prototype.forEach.call(document.querySelectorAll('#shopOwner [data-owner]'), function (btn) {
       btn.addEventListener('click', function () {
@@ -1704,7 +2163,10 @@
       var nameEl = $id('shopName'), memoEl = $id('shopMemo');
       var name = (nameEl.value || '').trim();
       if (!name) { nameEl.focus(); return; }
-      addItem('shopping', { name: name, owner: ui.shopOwner, memo: (memoEl.value || '').trim(), done: false, photo: takePendingPhoto('shopping') });
+      // 옵션을 접어 둔 채 추가하면 보이지 않는 담당자에 몰래 지정되지 않도록 ‘아무나’로 담는다.
+      var opts = $id('shopOptions');
+      var owner = (opts && !opts.hidden) ? ui.shopOwner : '아무나';
+      addItem('shopping', { name: name, owner: owner, memo: (memoEl.value || '').trim(), done: false, photo: takePendingPhoto('shopping') });
       nameEl.value = '';
       memoEl.value = '';
       nameEl.focus();
@@ -1718,7 +2180,7 @@
       form.hidden = !open;
       this.setAttribute('aria-expanded', open ? 'true' : 'false');
       this.textContent = open ? '－ 접기' : '＋ 새 계획 / 맛집 추가';
-      if (open) $id('planTitle').focus();
+      if (open) $id('planPlaceQuery').focus();
     });
 
     // 장소 검색(카카오맵) · 고른 장소 칩 · 지도 토글
@@ -1795,9 +2257,15 @@
     // 설정 시트
     $id('sheetClose').addEventListener('click', closeSettings);
     $id('sheetBackdrop').addEventListener('click', closeSettings);
+
+    // 항목 수정 시트
+    if ($id('editClose')) $id('editClose').addEventListener('click', closeEditSheet);
+    if ($id('editBackdrop')) $id('editBackdrop').addEventListener('click', closeEditSheet);
+
     document.addEventListener('keydown', function (e) {
       if (e.key !== 'Escape') return;
       closeLightbox();
+      closeEditSheet();
       closeSettings();
     });
 
@@ -2034,13 +2502,36 @@
       openLightbox: openLightbox,
       closeLightbox: closeLightbox,
       lightboxOpen: function () { var b = $id('lightbox'); return !!(b && b.classList.contains('open')); },
+      /* v1.7: 필터 · 완료 접기 · 배지 · 요약 · 수정 */
+      shopFilter: function () { return ui.shopFilter; },
+      setShopFilter: function (f) { ui.shopFilter = f; renderShop(); return ui.shopFilter; },
+      planFilter: function () { return ui.planFilter; },
+      setPlanFilter: function (f) { ui.planFilter = f; renderPlans(); return ui.planFilter; },
+      doneOpen: function () { return ui.doneOpen; },
+      setDoneOpen: function (v) { ui.doneOpen = !!v; renderShop(); return ui.doneOpen; },
+      summary: function () { return C.summary(board, { today: C.todayKey() }); },
+      counts: function () { return C.tabCounts(board, C.todayKey(), { user: cfg.user, notesSeenAt: currentNotesSeen() }); },
+      notesSeen: function () { markNotesSeen(); renderBadges(); return notesSeenAt(); },
+      edit: {
+        open: openEdit,
+        save: saveEdit,
+        close: function () { closeEditSheet(); return editState; },
+        remove: deleteFromEdit,
+        current: function () {
+          if (!editState) return null;
+          return { sec: editState.sec, id: editState.id, owner: editState.owner, yearly: !!editState.yearly, place: editState.place };
+        },
+        isOpen: function () { var s = $id('editSheet'); return !!(s && s.classList.contains('open')); }
+      },
       /* 카카오맵: 테스트·점검용 */
       place: {
         status: function () { return mapState.status; },
         selected: function () { return mapState.place; },
         results: function () { return mapState.results; },
         search: searchPlaces,
+        searchFor: function (t) { searchPlaces(t); },
         select: selectPlace,
+        selectFor: function (t, raw) { selectPlace(t, raw); },
         clear: clearSelectedPlace,
         setQuery: function (q) {
           var el = $id('planPlaceQuery');

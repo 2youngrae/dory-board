@@ -20,20 +20,28 @@
 <body>
 <div class="app">
   <header class="topbar">
-    <div class="brand">
-      <img src="logo-72.png" alt="" width="34" height="34">
-      <div>
-        <h1>도리 보드</h1>
-        <p class="sub">
-          <span class="sync-badge" id="syncBadge" data-state="local" title="동기화 상태">
-            <span class="dot" aria-hidden="true"></span><span id="syncText">로컬 모드</span>
-          </span>
-        </p>
+    <div class="topbar-row">
+      <div class="brand">
+        <img src="logo-72.png" alt="" width="34" height="34">
+        <div>
+          <h1>도리 보드</h1>
+          <p class="sub">
+            <span class="sync-badge" id="syncBadge" data-state="local" title="동기화 상태">
+              <span class="dot" aria-hidden="true"></span><span id="syncText">로컬 모드</span>
+            </span>
+          </p>
+        </div>
+      </div>
+      <div class="user-switch" role="group" aria-label="현재 사용자">
+        <button type="button" data-user="모고도리" aria-pressed="true">모고도리</button>
+        <button type="button" data-user="도리" aria-pressed="false">도리</button>
       </div>
     </div>
-    <div class="user-switch" role="group" aria-label="현재 사용자">
-      <button type="button" data-user="모고도리" aria-pressed="true">모고도리</button>
-      <button type="button" data-user="도리" aria-pressed="false">도리</button>
+    <!-- 오늘 요약 배너: 누르면 해당 화면으로 이동 -->
+    <div class="summary-bar" id="summaryBanner" hidden>
+      <button type="button" class="sum-chip" id="sumShopping" data-sum="shopping" hidden></button>
+      <button type="button" class="sum-chip" id="sumPlans" data-sum="plans" hidden></button>
+      <button type="button" class="sum-chip" id="sumAnn" data-sum="ann" hidden></button>
     </div>
   </header>
 
@@ -45,31 +53,47 @@
         <span class="count" id="shopCount"></span>
       </div>
 
-      <form class="form" id="shopForm" autocomplete="off">
+      <form class="form slim" id="shopForm" autocomplete="off">
         <div class="row">
           <input type="text" id="shopName" placeholder="살 것 (예: 우유 1L)" maxlength="80" aria-label="장볼 것" required>
           <button class="btn primary add" type="submit">추가</button>
         </div>
-        <div class="row">
-          <div class="seg" id="shopOwner" role="group" aria-label="담당자">
-            <button type="button" data-owner="아무나" aria-pressed="true">아무나</button>
-            <button type="button" data-owner="모고도리" aria-pressed="false">모고도리</button>
-            <button type="button" data-owner="도리" aria-pressed="false">도리</button>
+        <button type="button" class="opt-toggle" id="shopOptToggle" aria-expanded="false" aria-controls="shopOptions">
+          <span class="opt-mark">＋ 옵션</span> <span class="opt-hint">담당자 · 메모 · 사진</span>
+        </button>
+        <div class="form-options" id="shopOptions" hidden>
+          <div class="row">
+            <div class="seg" id="shopOwner" role="group" aria-label="담당자">
+              <button type="button" data-owner="아무나" aria-pressed="true">아무나</button>
+              <button type="button" data-owner="모고도리" aria-pressed="false">모고도리</button>
+              <button type="button" data-owner="도리" aria-pressed="false">도리</button>
+            </div>
           </div>
-        </div>
-        <div class="row">
-          <input type="text" id="shopMemo" placeholder="메모 (선택) 예: 저지방으로" maxlength="120" aria-label="메모">
-        </div>
-        <div class="row photo-row">
-          <input type="file" id="shopPhoto" class="photo-input" accept="image/*,.heic,.heif" hidden>
-          <button type="button" class="btn small ghost photo-btn" id="shopPhotoBtn" aria-pressed="false">📷 사진</button>
-          <div class="photo-preview" id="shopPhotoPreview" hidden></div>
+          <div class="row">
+            <input type="text" id="shopMemo" placeholder="메모 (선택) 예: 저지방으로" maxlength="120" aria-label="메모">
+          </div>
+          <div class="row photo-row">
+            <input type="file" id="shopPhoto" class="photo-input" accept="image/*,.heic,.heif" hidden>
+            <button type="button" class="btn small ghost photo-btn" id="shopPhotoBtn" aria-pressed="false">📷 사진</button>
+            <div class="photo-preview" id="shopPhotoPreview" hidden></div>
+          </div>
         </div>
       </form>
 
+      <div class="filter-chips" id="shopFilter" role="group" aria-label="장보기 필터">
+        <button type="button" data-filter="all" aria-pressed="true">전체</button>
+        <button type="button" data-filter="mine" aria-pressed="false">내 담당</button>
+        <button type="button" data-filter="anyone" aria-pressed="false">아무나</button>
+      </div>
+
       <div id="shopList" class="list"></div>
-      <div class="btn-row" id="shopClearRow" style="margin-top:10px">
-        <button type="button" class="btn small" id="shopClearDone">완료한 것 비우기</button>
+
+      <div class="done-wrap" id="shopDoneWrap" hidden>
+        <button type="button" class="done-toggle" id="shopDoneToggle" aria-expanded="false" aria-controls="shopDoneList">완료됨 (0) ▾</button>
+        <div id="shopDoneList" class="list done-list" hidden></div>
+        <div class="btn-row" id="shopClearRow" hidden>
+          <button type="button" class="btn small" id="shopClearDone">완료한 것 비우기</button>
+        </div>
       </div>
     </section>
 
@@ -83,31 +107,38 @@
       <button type="button" class="btn wide ghost" id="planToggle" style="margin-bottom:10px" aria-expanded="false" aria-controls="planForm">＋ 새 계획 / 맛집 추가</button>
 
       <form class="form" id="planForm" autocomplete="off" hidden>
+        <div class="place-first">
+          <div class="row place-search">
+            <input type="text" id="planPlaceQuery" placeholder="장소 검색 (예: 성수 카페)" maxlength="60" aria-label="장소 검색어" autocomplete="off">
+            <button class="btn small" type="button" id="planPlaceSearch">장소 검색</button>
+          </div>
+          <p class="place-note" id="planPlaceNote" hidden></p>
+          <div class="place-results" id="planPlaceResults" hidden></div>
+          <div class="place-chip-row" id="planPlaceChipRow" hidden>
+            <div class="place-chip" id="planPlaceChip"></div>
+          </div>
+        </div>
         <div class="row">
           <input type="text" id="planTitle" placeholder="제목 (예: 남산 산책, 가고 싶은 파스타집)" maxlength="80" aria-label="제목" required>
         </div>
         <div class="row">
           <input type="date" id="planWhen" aria-label="날짜(선택)">
         </div>
-        <div class="row place-search">
-          <input type="text" id="planPlaceQuery" placeholder="장소 검색 (예: 성수 카페)" maxlength="60" aria-label="장소 검색어" autocomplete="off">
-          <button class="btn small" type="button" id="planPlaceSearch">장소 검색</button>
-        </div>
-        <p class="place-note" id="planPlaceNote" hidden></p>
-        <div class="place-results" id="planPlaceResults" hidden></div>
-        <div class="place-chip-row" id="planPlaceChipRow" hidden>
-          <div class="place-chip" id="planPlaceChip"></div>
-        </div>
         <div class="row">
           <input type="text" id="planMemo" placeholder="메모 / 주소 (선택)" maxlength="200" aria-label="메모">
         </div>
-        <div class="row">
-          <input type="url" id="planLink" placeholder="지도 링크 (선택) https://..." maxlength="500" aria-label="지도 링크" inputmode="url">
-        </div>
-        <div class="row photo-row">
-          <input type="file" id="planPhoto" class="photo-input" accept="image/*,.heic,.heif" hidden>
-          <button type="button" class="btn small ghost photo-btn" id="planPhotoBtn" aria-pressed="false">📷 사진</button>
-          <div class="photo-preview" id="planPhotoPreview" hidden></div>
+        <button type="button" class="opt-toggle" id="planOptToggle" aria-expanded="false" aria-controls="planOptions">
+          <span class="opt-mark">＋ 세부</span> <span class="opt-hint">지도 링크 · 사진</span>
+        </button>
+        <div class="form-options" id="planOptions" hidden>
+          <div class="row">
+            <input type="url" id="planLink" placeholder="지도 링크 (선택) https://..." maxlength="500" aria-label="지도 링크" inputmode="url">
+          </div>
+          <div class="row photo-row">
+            <input type="file" id="planPhoto" class="photo-input" accept="image/*,.heic,.heif" hidden>
+            <button type="button" class="btn small ghost photo-btn" id="planPhotoBtn" aria-pressed="false">📷 사진</button>
+            <div class="photo-preview" id="planPhotoPreview" hidden></div>
+          </div>
         </div>
         <div class="row">
           <button class="btn primary wide" type="submit">추가하기</button>
@@ -121,6 +152,12 @@
           <div class="map-canvas" id="planMap" hidden role="region" aria-label="주말·데이트 장소 지도"></div>
           <div class="map-card" id="planMapCard" hidden></div>
         </div>
+      </div>
+
+      <div class="filter-chips" id="planFilter" role="group" aria-label="계획 필터">
+        <button type="button" data-pfilter="all" aria-pressed="true">전체</button>
+        <button type="button" data-pfilter="todo" aria-pressed="false">갈 곳</button>
+        <button type="button" data-pfilter="done" aria-pressed="false">다녀온 곳</button>
       </div>
 
       <div id="planList" class="list"></div>
@@ -160,16 +197,14 @@
         <span class="count" id="noteCount"></span>
       </div>
 
-      <form class="form" id="noteForm" autocomplete="off">
-        <div class="row">
+      <form class="form slim" id="noteForm" autocomplete="off">
+        <div class="row note-row">
+          <input type="file" id="notePhoto" class="photo-input" accept="image/*,.heic,.heif" hidden>
+          <button type="button" class="icon-btn photo-icon" id="notePhotoBtn" aria-pressed="false" aria-label="사진 붙이기">📷</button>
           <input type="text" id="noteText" placeholder="도리 님에게 한마디 (예: 오늘 고마웠어 💕)" maxlength="300" aria-label="쪽지 내용" required>
           <button class="btn primary add" type="submit">보내기</button>
         </div>
-        <div class="row photo-row">
-          <input type="file" id="notePhoto" class="photo-input" accept="image/*,.heic,.heif" hidden>
-          <button type="button" class="btn small ghost photo-btn" id="notePhotoBtn" aria-pressed="false">📷 사진</button>
-          <div class="photo-preview" id="notePhotoPreview" hidden></div>
-        </div>
+        <div class="photo-preview note-photo-preview" id="notePhotoPreview" hidden></div>
       </form>
 
       <div id="noteList" class="list"></div>
@@ -177,12 +212,25 @@
   </main>
 
   <nav class="tabbar" aria-label="메뉴">
-    <button type="button" data-tab="shopping" class="active" aria-current="page"><span class="ico">🛒</span>장보기</button>
-    <button type="button" data-tab="plans"><span class="ico">🗓️</span>주말·데이트</button>
-    <button type="button" data-tab="ann"><span class="ico">🎉</span>기념일</button>
-    <button type="button" data-tab="notes"><span class="ico">💌</span>쪽지</button>
-    <button type="button" data-tab="settings"><span class="ico">⚙️</span>설정</button>
+    <button type="button" data-tab="shopping" class="active" aria-current="page"><span class="ico">🛒</span><span class="lbl">장보기</span><span class="badge" id="tabBadgeShopping" hidden></span></button>
+    <button type="button" data-tab="plans"><span class="ico">🗓️</span><span class="lbl">주말·데이트</span><span class="badge" id="tabBadgePlans" hidden></span></button>
+    <button type="button" data-tab="ann"><span class="ico">🎉</span><span class="lbl">기념일</span><span class="badge" id="tabBadgeAnn" hidden></span></button>
+    <button type="button" data-tab="notes"><span class="ico">💌</span><span class="lbl">쪽지</span><span class="badge" id="tabBadgeNotes" hidden></span></button>
+    <button type="button" data-tab="settings"><span class="ico">⚙️</span><span class="lbl">설정</span></button>
   </nav>
+</div>
+
+<!-- ============ 항목 수정 시트 ============ -->
+<div class="sheet-backdrop" id="editBackdrop"></div>
+<div class="sheet" id="editSheet" role="dialog" aria-modal="true" aria-labelledby="h-edit" aria-hidden="true">
+  <div class="handle">
+    <div class="bar" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <h2 id="h-edit">✏️ 수정</h2>
+      <button type="button" class="icon-btn" id="editClose" aria-label="닫기">✕</button>
+    </div>
+  </div>
+  <div class="body" id="editBody"></div>
 </div>
 
 <!-- ============ 설정 시트 ============ -->
@@ -284,7 +332,7 @@
           <b>아이폰(사파리)</b>: 아래 공유 버튼 → <b>홈 화면에 추가</b><br>
           <b>안드로이드(크롬)</b>: 오른쪽 위 ⋮ → <b>앱 설치</b> 또는 <b>홈 화면에 추가</b>
         </p>
-        <p class="note-text">도리 보드 v1.6 · 오프라인에서도 열립니다.</p>
+        <p class="note-text">도리 보드 v1.7 · 오프라인에서도 열립니다.</p>
       </div>
     </div>
   </div>

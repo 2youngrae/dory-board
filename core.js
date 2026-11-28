@@ -485,6 +485,156 @@
     return (list || []).filter(function (x) { return !x.deleted && x.done; }).length;
   }
 
+  /* ---------- 항목 수정 (v1.7) ----------
+     원본 보드를 그대로 두고, 고친 항목만 바꾼 새 보드를 돌려준다.
+     - id·createdAt은 그대로 두고 updatedAt만 지금 시각으로 올린다(동기화 병합 호환).
+     - 값은 normItem을 그대로 통과시켜 XSS·정규화 규칙(길이 제한, 링크/사진/장소 정책)을 지킨다.
+     - 이름/제목/날짜/내용 같은 필수 값이 비면 아무것도 바꾸지 않는다. */
+  var MUST_KEY = { shopping: 'name', plans: 'title', anniversaries: 'date', notes: 'text' };
+
+  function updateItem(rawBoard, sec, id, patch, now) {
+    var out = normalizeBoard(rawBoard);
+    var list = out[sec];
+    if (!list || !patch || typeof patch !== 'object') return out;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i].id !== id) continue;
+      var cur = list[i];
+      var raw = {};
+      Object.keys(cur).forEach(function (k) { raw[k] = cur[k]; });
+      Object.keys(patch).forEach(function (k) { raw[k] = patch[k]; });
+      var next = normItem(sec, raw);
+      next.id = cur.id;
+      next.createdAt = num(cur.createdAt) || next.createdAt;
+      next.updatedAt = num(now) || Date.now();
+      if (cur.deleted) next.deleted = true;
+      if (!next[MUST_KEY[sec]]) return out;
+      list[i] = next;
+      return out;
+    }
+    return out;
+  }
+
+  /* ---------- 목록 필터·완료 접기·요약 (v1.7) ---------- */
+  function itemName(it) {
+    return String((it && (it.name || it.title || it.text)) || '').trim();
+  }
+
+  /* 장보기 필터: all | mine(지금 사용자 담당) | anyone(아무나) */
+  function filterShopping(list, filter, user) {
+    var f = (filter === 'mine' || filter === 'anyone') ? filter : 'all';
+    var me = normUser(user);
+    return (list || []).filter(function (x) {
+      if (!x || x.deleted) return false;
+      if (f === 'all') return true;
+      if (f === 'anyone') return x.owner === '아무나';
+      return x.owner === me;
+    });
+  }
+
+  /* 주말·데이트 필터: all | todo(갈 곳) | done(다녀온 곳) */
+  function filterPlans(list, filter) {
+    var f = (filter === 'todo' || filter === 'done') ? filter : 'all';
+    return (list || []).filter(function (x) {
+      if (!x || x.deleted) return false;
+      if (f === 'all') return true;
+      if (f === 'done') return !!x.done;
+      return !x.done;
+    });
+  }
+
+  /* 완료 안 된 계획을 보기 좋은 순서로: 다가오는 날짜 → 지난 날짜 → 날짜 미정 */
+  function upcomingPlans(list, todayStr) {
+    var t = todayStr || todayKey();
+    var open = (list || []).filter(function (x) { return x && !x.deleted && !x.done; });
+    function byWhen(a, b) {
+      if (a.when !== b.when) return a.when < b.when ? -1 : 1;
+      return (b.createdAt || 0) - (a.createdAt || 0);
+    }
+    var future = [], past = [], undated = [];
+    open.forEach(function (x) {
+      if (!parseDateKey(x.when)) undated.push(x);
+      else if (x.when >= t) future.push(x);
+      else past.push(x);
+    });
+    future.sort(byWhen);
+    past.sort(byWhen);
+    undated.sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
+    return future.concat(past, undated);
+  }
+
+  /* 가장 가까운(오늘 이후) 계획 하나 */
+  function nearestPlan(list, todayStr) {
+    var t = todayStr || todayKey();
+    var dated = upcomingPlans(list, t).filter(function (x) { return parseDateKey(x.when) && x.when >= t; });
+    if (!dated.length) return null;
+    var it = dated[0];
+    var d = computeDday(it.when, false, t);
+    return { item: it, title: itemName(it), days: d ? d.days : 0, label: d ? d.label : '', when: it.when };
+  }
+
+  /* 가장 가까운(오늘 이후) 기념일 하나 */
+  function nearestAnniversary(list, todayStr) {
+    var t = todayStr || todayKey();
+    var best = null;
+    (list || []).forEach(function (x) {
+      if (!x || x.deleted) return;
+      var d = computeDday(x.date, !!x.yearly, t);
+      if (!d || d.days < 0) return;
+      if (!best || d.days < best.days) {
+        best = { item: x, title: itemName(x), days: d.days, label: d.label, date: x.date };
+      }
+    });
+    return best;
+  }
+
+  function anniversariesWithin(list, todayStr, days) {
+    var t = todayStr || todayKey();
+    var max = num(days) || 30;
+    return (list || []).filter(function (x) {
+      if (!x || x.deleted) return false;
+      var d = computeDday(x.date, !!x.yearly, t);
+      return !!d && d.days >= 0 && d.days <= max;
+    });
+  }
+
+  /* 상대가 남긴, 마지막으로 쪽지 탭을 연 뒤에 온 쪽지 */
+  function unreadNotes(list, seenAt, user) {
+    var since = num(seenAt);
+    var me = normUser(user);
+    return (list || []).filter(function (x) {
+      if (!x || x.deleted) return false;
+      if (x.author === me) return false;
+      return num(x.createdAt) > since;
+    });
+  }
+
+  /* 하단 탭 배지 숫자 (0이면 표시하지 않음) */
+  function tabCounts(rawBoard, todayStr, opt) {
+    var b = rawBoard || {};
+    var o = opt || {};
+    var t = todayStr || todayKey();
+    return {
+      shopping: remainingCount(b.shopping),
+      plans: (b.plans || []).filter(function (x) { return x && !x.deleted && !x.done; }).length,
+      ann: anniversariesWithin(b.anniversaries, t, o.annDays || 30).length,
+      notes: unreadNotes(b.notes, o.notesSeenAt || 0, o.user).length
+    };
+  }
+
+  /* 상단 1줄 요약 배너에 쓰는 값 */
+  function summary(rawBoard, opt) {
+    var b = rawBoard || {};
+    var o = opt || {};
+    var t = o.today || todayKey();
+    var np = nearestPlan(b.plans, t);
+    var na = nearestAnniversary(b.anniversaries, t);
+    return {
+      shopping: remainingCount(b.shopping),
+      plan: np ? { title: np.title, days: np.days, label: np.label, when: np.when } : null,
+      ann: na ? { title: na.title, days: na.days, label: na.label, date: na.date } : null
+    };
+  }
+
   function formatDateKo(key) {
     var p = parseDateKey(key);
     if (!p) return '';
@@ -517,6 +667,16 @@
     exportObject: exportObject,
     importObject: importObject,
     sampleBoard: sampleBoard,
+    updateItem: updateItem,
+    filterShopping: filterShopping,
+    filterPlans: filterPlans,
+    upcomingPlans: upcomingPlans,
+    nearestPlan: nearestPlan,
+    nearestAnniversary: nearestAnniversary,
+    anniversariesWithin: anniversariesWithin,
+    unreadNotes: unreadNotes,
+    tabCounts: tabCounts,
+    summary: summary,
     remainingCount: remainingCount,
     doneCount: doneCount,
     formatDateKo: formatDateKo,
