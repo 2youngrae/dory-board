@@ -2099,8 +2099,8 @@
         var u = btn.getAttribute('data-user');
         cfg.user = C.normUser(u);
         saveCfg();
-        renderHeader();
-        renderNotes();
+        // ‘내 담당’ 필터·배지도 지금 사용자를 따라가므로 목록까지 다시 그린다.
+        renderAll();
         toast('지금 사용자: ' + cfg.user);
       });
     });
