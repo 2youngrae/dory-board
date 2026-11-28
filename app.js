@@ -1824,11 +1824,19 @@
      (서비스 워커가 늦게 켜지거나 구독/저장 요청이 응답하지 않아도 화면이 잠기지 않게) */
   var SW_READY_TIMEOUT = 10000;
   var PUSH_STEP_TIMEOUT = 12000;
+  /* v1.8.4: 권한 확인은 4~5초만 기다립니다. 삼성 인터넷(특히 홈 화면 웹앱)은
+     Notification.requestPermission()이 창을 띄우지 않고 Promise가 영원히 pending으로
+     남기 때문에, 응답이 없으면 실패로 끝내지 않고 구독(pushManager.subscribe)을 직접 시도한다. */
+  var PUSH_ASK_TIMEOUT = 4500;
   var SW_TIMEOUT_MSG = '서비스 워커 준비 시간이 초과됐어요. 앱을 한 번 닫았다 다시 열어 주세요';
   var SW_REGISTER_FAIL_MSG = '앱 백그라운드 준비에 실패했어요. 잠시 뒤 다시 시도해 주세요';
   var PUSH_ASK_TIMEOUT_MSG = '알림 권한 확인이 응답하지 않아요. 잠시 뒤 다시 시도해 주세요';
   var PUSH_KEY_TIMEOUT_MSG = '기기 푸시 키 발급이 응답하지 않아요. 잠시 뒤 다시 시도해 주세요';
   var PUSH_SAVE_TIMEOUT_MSG = '서버에 알림을 등록하지 못했어요(응답 시간 초과). 잠시 뒤 다시 시도해 주세요';
+  /* 차단 안내: 삼성 인터넷은 앱(웹앱) 알림과 사이트 알림이 따로 놀아서, 앱 권한만 켜고
+     사이트 알림은 꺼져 있으면 구독이 막힌다. 두 곳을 다 확인하게 하고, 마지막 수단으로 크롬을 안내한다. */
+  var PUSH_BLOCKED_HINT = '브라우저 설정에서 이 사이트 알림을 허용해 주세요';
+  var PUSH_SAMSUNG_HINT = '삼성 인터넷 설정 → 사이트 및 다운로드 → 알림(또는 앱 정보 → 알림)에서 허용을 확인해 보세요. 그래도 막히면 크롬(Chrome)으로 열어 켜 보세요';
 
   /* promise가 ms 안에 끝나지 않으면 message 오류로 실패시킨다(끝난 뒤의 늦은 결과는 버린다). */
   function withTimeout(promise, ms, message) {
@@ -1855,6 +1863,50 @@
   function isIos() {
     var ua = String((root.navigator && navigator.userAgent) || '');
     return /iP(hone|ad|od)/.test(ua) || (root.navigator && navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  }
+  function isSamsung() {
+    var ua = String((root.navigator && navigator.userAgent) || '');
+    return /SamsungBrowser|Samsung Internet/i.test(ua);
+  }
+  function readPermission() {
+    try { return (root.Notification && root.Notification.permission) || 'default'; }
+    catch (e) { return 'default'; }
+  }
+
+  /* requestPermission()을 콜백형·Promise형 어느 쪽이든 하나의 Promise로 받는다.
+     ⚠️ iOS 사파리는 이 호출이 클릭 핸들러 안에서 '동기'로 일어나야 권한 창을 띄운다.
+     그래서 new Promise 실행부에서 곧바로 부르고, enablePush()에서는 Promise 체인에 넣지 않고
+     가장 먼저 호출한다. 응답이 없으면 호출한 쪽의 시간 제한(withTimeout)이 끊는다. */
+  function askPermission() {
+    return new Promise(function (resolve) {
+      var settled = false;
+      function done(value) {
+        if (settled) return;
+        settled = true;
+        resolve(value === 'granted' || value === 'denied' ? value : 'default');
+      }
+      var ret = null;
+      try {
+        ret = root.Notification.requestPermission(function (result) { done(result); });
+      } catch (e) {
+        done('default');
+        return;
+      }
+      if (ret && typeof ret.then === 'function') {
+        ret.then(function (r) { done(r); }, function () { done(readPermission()); });
+      }
+    });
+  }
+
+  /* 차단됨 안내: 삼성 인터넷이면 그 브라우저의 알림 설정 위치와 크롬 대안까지 같이 보여준다. */
+  function markPushBlocked() {
+    var samsung = isSamsung();
+    setPushUI('blocked', samsung
+      ? '알림이 차단돼 있어요 · ' + PUSH_SAMSUNG_HINT
+      : '알림이 차단돼 있어요 · ' + PUSH_BLOCKED_HINT);
+    toast(samsung
+      ? '삼성 인터넷 알림 설정을 확인해 주세요 · 그래도 막히면 크롬(Chrome)으로 열어 켜 보세요'
+      : '브라우저가 알림을 막았어요. 주소창 옆 설정에서 이 사이트 알림을 허용해 주세요');
   }
   function isStandalone() {
     try {
@@ -1981,23 +2033,35 @@
       toast('아이폰은 홈 화면에 추가한 앱에서 켜 주세요');
       return;
     }
-    push.busy = true;
-    setPushUI('busy', '알림 권한 확인 중…');
 
-    var ask;
-    try {
-      ask = root.Notification.permission === 'granted'
-        ? Promise.resolve('granted')
-        : root.Notification.requestPermission();
-    } catch (e) {
-      ask = Promise.reject(e);
+    var perm = readPermission();
+    if (perm === 'denied') {
+      // 브라우저 설정에서 이미 막힌 상태: 권한 창을 다시 띄울 수 없으므로 바로 안내로 끝낸다.
+      push.busy = false;
+      markPushBlocked();
+      return;
     }
 
-    withTimeout(ask, PUSH_STEP_TIMEOUT, PUSH_ASK_TIMEOUT_MSG).then(function (perm) {
-      if (perm !== 'granted') {
-        throw new Error(perm === 'denied' ? 'alarm-denied' : 'alarm-dismissed');
-      }
-      setPushUI('busy', '앱 백그라운드 준비 중…');
+    push.busy = true;
+    setPushUI('busy', perm === 'granted' ? '앱 백그라운드 준비 중…' : '알림 권한 확인 중…');
+
+    /* 권한 확인은 클릭 핸들러 안에서 바로 시작한다(iOS 사파리 요구).
+       'granted'면 묻지 않고, 'default'면 4.5초만 기다린 뒤 응답이 없어도 구독을 직접 시도한다.
+       사용자가 명시적으로 'denied'를 고른 경우에만 여기서 멈춘다. */
+    var askOutcome = perm;
+    var ask;
+    if (perm === 'granted') {
+      ask = Promise.resolve('granted');
+    } else {
+      ask = withTimeout(askPermission(), PUSH_ASK_TIMEOUT, PUSH_ASK_TIMEOUT_MSG)
+        .then(function (result) { askOutcome = result; return result; },
+              function () { askOutcome = 'timeout'; return 'timeout'; });
+    }
+
+    ask.then(function (result) {
+      if (result === 'denied') throw new Error('alarm-denied');
+      if (result === 'granted') setPushUI('busy', '앱 백그라운드 준비 중…');
+      else setPushUI('busy', '권한 응답이 없어 바로 시도 중…');
       return ensureSW();
     }).then(function (reg) {
       setPushUI('busy', '기기 푸시 키 발급 중…');
@@ -2020,12 +2084,17 @@
     }).then(null, function (err) {
       push.busy = false;
       var m = (err && err.message) || '알림을 켜지 못했어요';
-      if (m === 'alarm-denied') {
-        setPushUI('blocked');
-        toast('브라우저가 알림을 막았어요. 주소창 옆 설정에서 이 사이트 알림을 허용해 주세요');
-      } else if (m === 'alarm-dismissed') {
-        setPushUI('off');
-        toast('알림 허용을 누르면 켜져요');
+      var name = String((err && err.name) || '');
+      var userDenied = m === 'alarm-denied';
+      /* 브라우저가 구독 자체를 막은 경우(NotAllowedError): 사용자가 방금 권한 창을 그냥 닫았으면
+         다시 눌러 허용할 수 있게 부드럽게 안내하고, 그 밖에는 '차단됨'으로 이유를 보여준다. */
+      if (userDenied || name === 'NotAllowedError') {
+        if (!userDenied && askOutcome === 'default') {
+          setPushUI('off');
+          toast('알림 허용을 누르면 켜져요');
+        } else {
+          markPushBlocked();
+        }
       } else {
         setPushUI('off', m);
         toast(m);
