@@ -18,6 +18,14 @@
   var PHOTO_MAX_SIDE = 800;
   var PHOTO_QUALITY = 0.68;
   var PHOTO_TARGET = 250000; // 이보다 크면 품질/크기를 낮춰 한 번 더 줄인다
+  /* HEIC/HEIF(아이폰·갤럭시 기본 사진 형식)는 크롬·안드로이드 <img>가 대개 읽지 못한다.
+     브라우저가 직접 못 읽을 때만 변환 라이브러리를 그때 불러온다(초기 로딩 부담 없음). */
+  var HEIC_TYPE_RE = /^image\/(?:heic|heif)(?:-sequence)?$/i;
+  var HEIC_EXT_RE = /\.(?:heic|heif)$/i;
+  var HEIC_LIB_URL = 'vendor/heic2any.min.js';
+  var HEIC_LIB_TIMEOUT = 25000;   // 1.4MB 라이브러리를 느린 회선에서 받을 시간
+  var HEIC_NATIVE_TIMEOUT = 7000; // 브라우저가 직접 읽어 보는 시간
+  var heicLibPromise = null;
   var PHOTO_IDS = {
     shopping: { input: 'shopPhoto', btn: 'shopPhotoBtn', box: 'shopPhotoPreview' },
     plans: { input: 'planPhoto', btn: 'planPhotoBtn', box: 'planPhotoPreview' },
@@ -173,8 +181,9 @@
     return out.indexOf('data:image/') === 0 ? out : '';
   }
 
-  /* 그림을 읽어 800px·품질 0.68로 줄이고, 250KB를 넘으면 한 단계씩 더 줄인다. */
-  function shrinkPhoto(dataUrl) {
+  /* 그림을 읽어 800px·품질 0.68로 줄이고, 250KB를 넘으면 한 단계씩 더 줄인다.
+     waitMs를 주면 그 시간까지만 기다린다(HEIC를 브라우저가 못 읽을 때 빨리 넘어가려고). */
+  function shrinkPhoto(dataUrl, waitMs) {
     return new Promise(function (resolve) {
       if (!root.Image || !document.createElement) { resolve(''); return; }
       var img = new root.Image();
@@ -185,7 +194,7 @@
         clearTimeout(timer);
         resolve(value);
       }
-      var timer = setTimeout(function () { finish(''); }, 9000);
+      var timer = setTimeout(function () { finish(''); }, Number(waitMs) > 0 ? Number(waitMs) : 9000);
       img.onload = function () {
         var best = '';
         var tries = [
@@ -209,20 +218,85 @@
     });
   }
 
-  function preparePhoto(file) {
+  /* HEIC/HEIF 파일인지: 형식(MIME)이 비어 있거나 엉뚱해도 확장자로 한 번 더 본다. */
+  function isHeicFile(file) {
+    if (!file) return false;
+    if (HEIC_TYPE_RE.test(String(file.type || '').trim())) return true;
+    var name = String(file.name || '').trim();
+    return !!name && HEIC_EXT_RE.test(name);
+  }
+
+  /* vendor/heic2any.min.js 를 필요할 때 한 번만 불러온다. */
+  function loadHeicLib() {
+    if (root.heic2any) return Promise.resolve(root.heic2any);
+    if (heicLibPromise) return heicLibPromise;
+    heicLibPromise = new Promise(function (resolve, reject) {
+      if (!document || !document.createElement) { reject(new Error('no document')); return; }
+      var done = false;
+      function finish(fn, value) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        fn(value);
+      }
+      var timer = setTimeout(function () { finish(reject, new Error('timeout')); }, HEIC_LIB_TIMEOUT);
+      var script = document.createElement('script');
+      script.onload = function () {
+        if (root.heic2any) finish(resolve, root.heic2any);
+        else finish(reject, new Error('empty'));
+      };
+      script.onerror = function () { finish(reject, new Error('load')); };
+      script.src = HEIC_LIB_URL;
+      try {
+        var parent = document.head || document.body;
+        if (!parent) { finish(reject, new Error('no parent')); return; }
+        parent.appendChild(script);
+      } catch (e) { finish(reject, e); }
+    });
+    // 실패한 약속을 캐시에 남기지 않는다(다음 사진에서 다시 시도).
+    heicLibPromise.then(null, function () { heicLibPromise = null; });
+    return heicLibPromise;
+  }
+
+  /* HEIC/HEIF → JPEG data URL (여러 장이면 첫 장). */
+  function convertHeic(file) {
+    return loadHeicLib().then(function (lib) {
+      // 번들 형식에 따라 default로 들어오는 경우가 있다
+      if (typeof lib !== 'function' && lib && typeof lib.default === 'function') lib = lib.default;
+      if (typeof lib !== 'function') throw new Error('lib');
+      return lib({ blob: file, toType: 'image/jpeg', quality: 0.92 });
+    }).then(function (res) {
+      var blob = (res && res.length) ? res[0] : res;
+      if (!blob) throw new Error('empty');
+      return readAsDataURL(blob);
+    });
+  }
+
+  /* 사진 한 장을 800px 이하 WebP/JPEG data URL로 만든다.
+     1) 브라우저가 직접 읽으면(아이폰 사파리 등) 그대로 줄인다.
+     2) HEIC/HEIF를 못 읽으면 변환 라이브러리를 그때 불러 JPEG로 바꾼 뒤 줄인다.
+     저장 형식은 항상 WebP/JPEG라 core의 safePhoto 정책(래스터만 허용)은 그대로다. */
+  function preparePhoto(file, opts) {
     if (!file) return Promise.resolve('');
     var type = String(file.type || '');
-    if (type && type.indexOf('image/') !== 0) return Promise.resolve('');
+    var heic = isHeicFile(file);
+    if (type && type.indexOf('image/') !== 0 && !heic) return Promise.resolve('');
+    var onConvert = (opts && opts.onConvert) || function () {};
     var original = '';
     return readAsDataURL(file).then(function (dataUrl) {
       original = dataUrl;
-      return shrinkPhoto(dataUrl);
+      return shrinkPhoto(dataUrl, heic ? HEIC_NATIVE_TIMEOUT : 0);
     }).then(function (shrunk) {
       // 줄이지 못해도 이미 가벼운 사진이면 그대로 쓴다. 검사는 core가 마지막에 한다.
-      return C.safePhoto(shrunk) || C.safePhoto(original);
-    }, function () {
-      return C.safePhoto(original);
-    });
+      var kept = C.safePhoto(shrunk) || C.safePhoto(original);
+      if (kept || !heic) return kept;
+      onConvert();
+      return convertHeic(file).then(function (jpegUrl) {
+        return shrinkPhoto(jpegUrl).then(function (small) {
+          return C.safePhoto(small) || C.safePhoto(jpegUrl);
+        });
+      });
+    }).then(null, function () { return ''; });
   }
 
   function renderPhotoPreview(sec) {
@@ -252,11 +326,12 @@
     var ids = PHOTO_IDS[sec];
     if (!ids || !file) return;
     var btn = $id(ids.btn);
-    if (btn) { btn.disabled = true; btn.textContent = '⏳ 사진 준비 중'; }
-    preparePhoto(file).then(function (url) {
+    var heic = isHeicFile(file);
+    if (btn) { btn.disabled = true; btn.textContent = heic ? '📷 변환 중…' : '⏳ 사진 준비 중'; }
+    preparePhoto(file, { onConvert: function () { if (btn) btn.textContent = '📷 변환 중…'; } }).then(function (url) {
       if (!url) {
         renderPhotoPreview(sec);
-        toast('사진을 넣지 못했어요. 다른 사진으로 해 보세요');
+        toast(heic ? 'HEIC 사진을 바꾸지 못했어요. 다른 사진으로 해 보세요' : '사진을 넣지 못했어요. 다른 사진으로 해 보세요');
         return;
       }
       ui.photos[sec] = url;
@@ -1440,6 +1515,9 @@
       pendingPhoto: function (sec) { return ui.photos[sec] || ''; },
       preparePhoto: preparePhoto,
       shrinkPhoto: shrinkPhoto,
+      isHeicFile: isHeicFile,
+      loadHeicLib: loadHeicLib,
+      convertHeic: convertHeic,
       openLightbox: openLightbox,
       closeLightbox: closeLightbox,
       lightboxOpen: function () { var b = $id('lightbox'); return !!(b && b.classList.contains('open')); }

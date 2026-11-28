@@ -4,7 +4,7 @@
    푸시(push) 알림 표시와 알림 클릭 시 앱 열기를 담당합니다. */
 'use strict';
 
-var VERSION = 'v1.3.0';
+var VERSION = 'v1.4.0';
 var STATIC_CACHE = 'couple-board-static-' + VERSION;
 var RUNTIME_CACHE = 'couple-board-runtime-' + VERSION;
 
@@ -21,6 +21,11 @@ var PRECACHE = [
   './icon-maskable-512.png',
   './icon-180.png'
 ];
+
+/* vendor/heic2any.min.js(약 1.4MB)는 HEIC 사진을 고를 때만 받는다.
+   설치할 때 미리 받으면 쓰지 않는 사람에게도 1.4MB가 나가므로 PRECACHE에는 넣지 않는다.
+   대신 같은 도메인 자원이라 아래 fetch 처리(캐시 먼저 + 뒤에서 갱신)로 한 번 받은 뒤엔
+   오프라인에서도 다시 쓸 수 있다. */
 
 self.addEventListener('install', function (event) {
   event.waitUntil(

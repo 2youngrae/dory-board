@@ -1,0 +1,10 @@
+heic2any 0.0.4 (MIT) — https://github.com/alexcorvi/heic2any
+HEIC/HEIF → JPEG/PNG 변환기(libheif + libde265 WebAssembly 번들).
+
+- 파일: heic2any.min.js (npm heic2any@0.0.4 dist, 약 1.4MB)
+- 받은 곳: https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js
+- 라이선스: MIT (같은 폴더 heic2any.LICENSE.txt)
+
+이 앱에서는 HEIC/HEIF 사진을 고른 순간, 브라우저가 그 형식을 직접 못 읽을 때만
+app.js의 loadHeicLib()가 이 파일을 동적으로 불러와 Blob → JPEG로 바꿉니다.
+초기 로딩에는 포함되지 않습니다.
