@@ -2163,6 +2163,10 @@
       toast(msg);
     }, function (err) {
       var m = (err && err.message) || '알 수 없는 오류';
+      // 크롬 계열의 원문(No notification permission has been granted…)은 한국어 안내로 바꿔 준다.
+      if (String(m).indexOf('No notification permission') >= 0) {
+        m = '브라우저 알림 권한이 꺼져 있어 알림을 띄우지 못했어요 · 브라우저 설정에서 이 사이트 알림을 허용해 주세요';
+      }
       setPushUI(push.state, '권한: ' + readPermission() + ' · 테스트 알림 실패: ' + m);
       toast('테스트 알림을 띄우지 못했어요 · ' + m);
     });
