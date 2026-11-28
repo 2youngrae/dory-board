@@ -765,6 +765,31 @@ main {
 .edit-field:first-child { margin-top: 2px; }
 .edit-label { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin: 0 0 5px 2px; }
 .edit-field .seg { margin-top: 2px; }
+/* 수정 시트의 입력칸(시트는 .form 밖이라 같은 모양을 따로 준다) */
+.sheet .edit-field input,
+.sheet .edit-field textarea {
+  width: 100%;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  border-radius: 11px;
+  padding: 10px 12px;
+  font-size: 16px;
+  min-height: 44px;
+  outline: none;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.sheet .edit-field textarea { resize: vertical; min-height: 84px; line-height: 1.45; }
+.sheet .edit-field input:focus,
+.sheet .edit-field textarea:focus {
+  border-color: var(--accent-2);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 14%, transparent);
+}
+.sheet .edit-field input::placeholder,
+.sheet .edit-field textarea::placeholder { color: color-mix(in srgb, var(--muted) 75%, transparent); }
+.sheet .row { display: flex; gap: 8px; }
+.sheet .row.place-search > input[type="text"] { flex: 1 1 auto; min-width: 0; width: auto; }
+.sheet .row.place-search > .btn { flex: 0 0 auto; white-space: nowrap; }
 .edit-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
 .edit-actions .btn { flex: 1 1 0; min-width: 120px; }
 .edit-delete { margin-top: 10px; color: var(--danger); border-color: color-mix(in srgb, var(--danger) 32%, var(--line)); background: transparent; }
