@@ -617,6 +617,116 @@ main {
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
+/* ---------- 장소 검색(카카오맵) ---------- */
+.place-note { margin: 8px 2px 0; font-size: 12px; color: var(--muted); line-height: 1.5; }
+.place-results {
+  margin-top: 8px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--surface);
+}
+.place-result {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border: 0;
+  border-top: 1px solid var(--line);
+  background: transparent;
+  padding: 9px 11px;
+  min-height: 44px;
+}
+.place-result:first-child { border-top: 0; }
+.place-result:active { background: var(--surface-2); }
+.place-result-name { display: block; font-weight: 700; font-size: 14px; }
+.place-result-meta { display: block; font-size: 11.5px; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
+.place-chip-row { margin-top: 8px; }
+.place-chip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-2);
+  border-radius: 12px;
+  padding: 8px 10px;
+  font-size: 13px;
+}
+.place-chip-text { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 4px; align-items: baseline; }
+.place-chip-name { font-weight: 700; color: var(--accent); }
+.place-chip-addr { color: var(--muted); font-size: 11.5px; overflow-wrap: anywhere; }
+.place-chip-clear {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  border: 0;
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+}
+.place-chip-clear:active { color: var(--danger); background: var(--surface-2); }
+
+/* ---------- 주말·데이트 지도 ---------- */
+.map-panel { margin: 0 0 10px; }
+.map-wrap { margin-top: 8px; }
+.map-status {
+  margin: 0 0 8px;
+  padding: 12px;
+  border: 1px dashed var(--line);
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+.map-canvas {
+  width: 100%;
+  height: 260px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  overflow: hidden;
+  background: var(--surface-2);
+}
+.map-card { margin-top: 8px; }
+.map-card-body {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 10px 12px;
+  box-shadow: var(--shadow);
+  font-size: 12.5px;
+}
+.map-card-name { font-weight: 700; }
+.map-card-addr { color: var(--muted); overflow-wrap: anywhere; }
+.map-card-body .btn { margin-left: auto; }
+.item .map-link { margin-top: 8px; align-self: flex-start; }
+.chip.place { background: var(--surface-2); }
+
+/* 카카오맵 인포윈도우 안의 카드(지도 위에 얹히므로 밝은 색 고정) */
+.map-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 11px;
+  min-width: 170px;
+  max-width: 240px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #2c2226;
+  background: #ffffff;
+}
+.map-info-name { font-size: 13px; font-weight: 800; }
+.map-info-addr { color: #8d7f84; font-size: 11.5px; overflow-wrap: anywhere; }
+.map-info-state { font-size: 11px; font-weight: 700; color: #2f9e6f; }
+.map-info-link { font-size: 11.5px; font-weight: 700; color: #e8556d; text-decoration: none; }
+
 /* ---------- 설치 배너 ---------- */
 .install-banner {
   display: flex;

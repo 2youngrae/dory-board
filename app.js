@@ -387,6 +387,437 @@
     if (!sheet || !sheet.classList.contains('open')) document.body.style.overflow = '';
   }
 
+  /* ================= 카카오맵: 장소 검색 · 지도 보기 ================= */
+  /* 카카오 디벨로퍼스 앱 'FALCON'(ID 1456694)에 등록한 JavaScript 키.
+     도메인(https://2youngrae.github.io)으로 제한돼 있어 공개해도 되는 키다.
+     SDK는 autoload=false로 두고, 지도가 필요할 때만 동적으로 불러온다.
+     (오프라인·차단 환경에서도 보드 자체는 그대로 동작해야 하기 때문) */
+  var KAKAO_APPKEY = 'e978abd065fc87ff6ed160557b418b54';
+  var KAKAO_SDK_URL = 'https://dapi.kakao.com/v2/maps/sdk.js?appkey=' + KAKAO_APPKEY +
+    '&libraries=services&autoload=false';
+  var KAKAO_SDK_TIMEOUT = 12000;
+  var MAP_SEARCH_SIZE = 6; // 검색 결과 최대 개수(5~8)
+  var MAP_OFFLINE_MSG = '오프라인 상태에서는 지도 검색을 사용할 수 없어요';
+  var kakaoPromise = null;
+  var mapState = {
+    status: 'idle', // idle | loading | ready | error
+    sdk: null,
+    map: null,
+    info: null,
+    infoHtml: '',
+    markers: [],
+    place: null, // 폼에서 고른 장소
+    results: [],
+    seq: 0,
+    selected: ''
+  };
+
+  function isOffline() {
+    return !!(root.navigator && root.navigator.onLine === false);
+  }
+
+  function esc(s) {
+    return String(s === null || s === undefined ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  /* 카카오 지도 SDK(services 포함)를 필요할 때 한 번만 불러온다. */
+  function loadKakaoSDK() {
+    if (root.kakao && root.kakao.maps && root.kakao.maps.services) return Promise.resolve(root.kakao);
+    if (kakaoPromise) return kakaoPromise;
+    mapState.status = 'loading';
+    kakaoPromise = new Promise(function (resolve, reject) {
+      if (!document || !document.createElement) { reject(new Error('sdk')); return; }
+      if (isOffline()) { reject(new Error('offline')); return; }
+      var done = false;
+      var timer = setTimeout(function () { finish(reject, new Error('timeout')); }, KAKAO_SDK_TIMEOUT);
+      function finish(fn, value) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        fn(value);
+      }
+      var script = document.createElement('script');
+      script.async = true;
+      script.src = KAKAO_SDK_URL;
+      script.onload = function () {
+        var maps = root.kakao && root.kakao.maps;
+        if (!maps || typeof maps.load !== 'function') { finish(reject, new Error('sdk')); return; }
+        try {
+          maps.load(function () {
+            var ready = root.kakao && root.kakao.maps;
+            if (ready && ready.services) finish(resolve, root.kakao);
+            else finish(reject, new Error('sdk'));
+          });
+        } catch (e) { finish(reject, e); }
+      };
+      script.onerror = function () { finish(reject, new Error('load')); };
+      try {
+        var parent = document.head || document.body;
+        if (!parent) { finish(reject, new Error('sdk')); return; }
+        parent.appendChild(script);
+      } catch (e) { finish(reject, e); }
+    });
+    kakaoPromise.then(function (kakao) {
+      mapState.status = 'ready';
+      mapState.sdk = kakao;
+    }, function () {
+      mapState.status = 'error';
+      kakaoPromise = null; // 다음에 다시 시도할 수 있게
+    });
+    return kakaoPromise;
+  }
+
+  function placeFromSearch(d) {
+    if (!d || typeof d !== 'object') return null;
+    var place = C.normPlace({
+      name: d.place_name,
+      address: d.road_address_name || d.address_name || '',
+      lat: d.y,
+      lng: d.x,
+      url: d.place_url
+    });
+    if (!place) return null;
+    return {
+      name: place.name,
+      address: place.address,
+      lat: place.lat,
+      lng: place.lng,
+      url: place.url,
+      category: String(d.category_name || '').trim()
+    };
+  }
+
+  function setPlaceNote(text) {
+    var el = $id('planPlaceNote');
+    if (!el) return;
+    var msg = text || '';
+    el.textContent = msg;
+    el.hidden = !msg;
+  }
+
+  function renderPlaceResults() {
+    var box = $id('planPlaceResults');
+    if (!box) return;
+    clear(box);
+    var list = mapState.results || [];
+    if (!list.length) { box.hidden = true; return; }
+    box.hidden = false;
+    list.forEach(function (r) {
+      box.appendChild(h('button', {
+        className: 'place-result',
+        attrs: { type: 'button', 'aria-label': r.name + ' 선택' },
+        on: { click: function () { selectPlace(r); } }
+      }, [
+        h('span', { className: 'place-result-name', text: r.name }),
+        h('span', {
+          className: 'place-result-meta',
+          text: [r.category, r.address].filter(function (x) { return !!x; }).join(' · ')
+        })
+      ]));
+    });
+  }
+
+  function renderPlaceChip() {
+    var row = $id('planPlaceChipRow');
+    var box = $id('planPlaceChip');
+    if (!row || !box) return;
+    clear(box);
+    var p = mapState.place;
+    if (!p) { row.hidden = true; return; }
+    row.hidden = false;
+    box.appendChild(h('span', { className: 'place-chip-text' }, [
+      h('strong', { className: 'place-chip-name', text: '📍 ' + p.name }),
+      p.address ? h('span', { className: 'place-chip-addr', text: '· ' + p.address }) : null
+    ]));
+    box.appendChild(h('button', {
+      className: 'place-chip-clear',
+      text: '✕',
+      attrs: { type: 'button', 'aria-label': p.name + ' 장소 선택 해제' },
+      on: { click: function () { clearSelectedPlace(); } }
+    }));
+  }
+
+  function clearPlaceResults() {
+    mapState.results = [];
+    renderPlaceResults();
+    setPlaceNote('');
+  }
+
+  function clearSelectedPlace() {
+    mapState.place = null;
+    renderPlaceChip();
+    clearPlaceResults();
+  }
+
+  /* 검색 결과 하나를 골랐을 때: 장소를 묶고, 제목이 비어 있으면 장소명을 채운다. */
+  function selectPlace(raw) {
+    var place = C.normPlace(raw);
+    if (!place) { toast('이 장소는 위치 정보가 없어 담을 수 없어요'); return; }
+    mapState.place = place;
+    mapState.results = [];
+    renderPlaceResults();
+    setPlaceNote('');
+    renderPlaceChip();
+    var title = $id('planTitle');
+    if (title && !String(title.value || '').trim()) title.value = place.name;
+    toast('📍 ' + place.name + ' 장소를 담았어요');
+  }
+
+  function searchPlaces() {
+    var input = $id('planPlaceQuery');
+    var q = ((input && input.value) || '').trim();
+    mapState.results = [];
+    renderPlaceResults();
+    if (!q) {
+      setPlaceNote('장소 이름을 먼저 적어 주세요 (예: 성수 카페)');
+      if (input) input.focus();
+      return;
+    }
+    if (isOffline()) {
+      setPlaceNote(MAP_OFFLINE_MSG);
+      toast(MAP_OFFLINE_MSG);
+      return;
+    }
+    setPlaceNote('장소를 찾는 중…');
+    mapState.seq++;
+    var seq = mapState.seq;
+    loadKakaoSDK().then(function (kakao) {
+      if (seq !== mapState.seq) return null;
+      var places = new kakao.maps.services.Places();
+      return new Promise(function (resolve, reject) {
+        places.keywordSearch(q, function (data, status) {
+          if (status === kakao.maps.services.Status.OK) resolve(data || []);
+          else if (status === kakao.maps.services.Status.ZERO_RESULT) resolve([]);
+          else reject(new Error('search'));
+        }, { size: MAP_SEARCH_SIZE, page: 1 });
+      });
+    }).then(function (rows) {
+      if (seq !== mapState.seq || !rows) return;
+      mapState.results = rows.slice(0, MAP_SEARCH_SIZE).map(placeFromSearch).filter(function (x) { return !!x; });
+      if (!mapState.results.length) {
+        setPlaceNote('검색 결과가 없어요. 다른 이름으로 찾아보세요');
+        return;
+      }
+      setPlaceNote('');
+      renderPlaceResults();
+    }, function (err) {
+      if (seq !== mapState.seq) return;
+      var msg = (err && err.message === 'offline') ? MAP_OFFLINE_MSG
+        : (err && err.message === 'timeout') ? '지도 서버 응답이 없어요. 잠시 뒤 다시 해 보세요'
+        : '지도 검색을 불러오지 못했어요. 잠시 뒤 다시 해 보세요';
+      setPlaceNote(msg);
+    });
+  }
+
+  /* 장소가 연결된 주말·데이트 항목만 */
+  function planPlaceItems() {
+    return visible(board.plans).filter(function (it) { return !!(it.place && it.place.name); });
+  }
+
+  function setMapStatus(text) {
+    var el = $id('planMapStatus');
+    var canvas = $id('planMap');
+    var msg = text || '';
+    if (el) { el.textContent = msg; el.hidden = !msg; }
+    if (!canvas) return;
+    if (msg) { canvas.hidden = true; return; }
+    if (!mapState.map) { canvas.hidden = true; return; }
+    canvas.hidden = false;
+    if (mapState.map.relayout) { try { mapState.map.relayout(); } catch (e) { /* 무시 */ } }
+  }
+
+  function clearMapStatus() {
+    var el = $id('planMapStatus');
+    if (el) { el.hidden = true; el.textContent = ''; }
+    var canvas = $id('planMap');
+    if (canvas && mapState.map) canvas.hidden = false;
+  }
+
+  function renderMapCard(entry) {
+    var box = $id('planMapCard');
+    if (!box) return;
+    clear(box);
+    if (!entry) { box.hidden = true; return; }
+    box.hidden = false;
+    var link = C.placeLink(entry.place);
+    box.appendChild(h('div', { className: 'map-card-body' }, [
+      h('strong', { className: 'map-card-name', text: '📍 ' + entry.place.name }),
+      entry.place.address ? h('span', { className: 'map-card-addr', text: entry.place.address }) : null,
+      h('span', { className: 'chip' + (entry.done ? '' : ' ok'), text: entry.done ? '다녀온 곳' : '갈 곳' }),
+      link ? h('a', {
+        className: 'btn small ghost',
+        text: '카카오맵 ↗',
+        attrs: { href: link, target: '_blank', rel: 'noopener noreferrer' }
+      }) : null
+    ]));
+  }
+
+  /* 마커를 누르면 장소명·주소·상태·카카오맵 링크가 담긴 미리보기를 연다. */
+  function openMapInfo(entry) {
+    mapState.selected = entry.id;
+    renderMapCard(entry);
+    var link = C.placeLink(entry.place);
+    var html = '<div class="map-info">' +
+      '<strong class="map-info-name">' + esc(entry.place.name) + '</strong>' +
+      (entry.place.address ? '<span class="map-info-addr">' + esc(entry.place.address) + '</span>' : '') +
+      '<span class="map-info-state">' + (entry.done ? '다녀온 곳' : '갈 곳') + '</span>' +
+      (link ? '<a class="map-info-link" href="' + esc(link) + '" target="_blank" rel="noopener noreferrer">카카오맵에서 보기 ↗</a>' : '') +
+      '</div>';
+    mapState.infoHtml = html;
+    try {
+      if (mapState.info && mapState.info.setContent) mapState.info.setContent(html);
+      if (mapState.info && mapState.info.open && mapState.map && entry.marker) {
+        mapState.info.open(mapState.map, entry.marker);
+      }
+    } catch (e) { /* 인포윈도우를 못 열어도 카드로 보여 준다 */ }
+  }
+
+  function selectMapMarker(id) {
+    var entry = null;
+    mapState.markers.forEach(function (m) { if (m.id === id) entry = m; });
+    if (!entry) return;
+    if (mapState.map && mapState.map.panTo && entry.pos) {
+      try { mapState.map.panTo(entry.pos); } catch (e) { /* 무시 */ }
+    }
+    openMapInfo(entry);
+  }
+
+  function drawPlanMarkers(kakao, items, focusId) {
+    var map = mapState.map;
+    if (!map) return false;
+    (mapState.markers || []).forEach(function (m) {
+      if (m.marker && m.marker.setMap) { try { m.marker.setMap(null); } catch (e) { /* 무시 */ } }
+    });
+    mapState.markers = [];
+    var bounds = (kakao.maps.LatLngBounds) ? new kakao.maps.LatLngBounds() : null;
+    items.forEach(function (it) {
+      var pos = new kakao.maps.LatLng(it.place.lat, it.place.lng);
+      if (bounds && bounds.extend) bounds.extend(pos);
+      var marker = new kakao.maps.Marker({ position: pos, map: map, title: it.title });
+      var entry = { id: it.id, title: it.title, place: it.place, done: !!it.done, marker: marker, pos: pos };
+      mapState.markers.push(entry);
+      if (kakao.maps.event && kakao.maps.event.addListener) {
+        kakao.maps.event.addListener(marker, 'click', function () { selectMapMarker(entry.id); });
+      }
+    });
+    var focus = null;
+    mapState.markers.forEach(function (m) { if (focusId && m.id === focusId) focus = m; });
+    if (focus) {
+      if (map.panTo && focus.pos) { try { map.panTo(focus.pos); } catch (e) { /* 무시 */ } }
+      if (map.setLevel) { try { map.setLevel(3); } catch (e) { /* 무시 */ } }
+    } else if (mapState.markers.length === 1) {
+      if (map.setCenter) { try { map.setCenter(mapState.markers[0].pos); } catch (e) { /* 무시 */ } }
+    } else if (bounds && map.setBounds) {
+      try { map.setBounds(bounds); } catch (e) { /* 무시 */ }
+    } else if (map.setCenter && mapState.markers.length) {
+      try { map.setCenter(mapState.markers[0].pos); } catch (e) { /* 무시 */ }
+    }
+    if (focus) openMapInfo(focus);
+    else renderMapCard(null);
+    return true;
+  }
+
+  /* 지도 영역을 열었을 때(처음이면 SDK부터) 마커를 그린다. */
+  function ensurePlanMap(focusId) {
+    var wrap = $id('planMapWrap');
+    if (!wrap || wrap.hidden) return Promise.resolve(false);
+    var items = planPlaceItems();
+    if (!items.length) {
+      setMapStatus('장소가 담긴 주말·데이트가 아직 없어요. 계획을 추가할 때 장소를 골라 두면 지도에 표시돼요.');
+      return Promise.resolve(false);
+    }
+    if (isOffline()) {
+      setMapStatus(MAP_OFFLINE_MSG);
+      return Promise.resolve(false);
+    }
+    if (!mapState.map) setMapStatus('지도를 불러오는 중…');
+    return loadKakaoSDK().then(function (kakao) {
+      var el = $id('planMap');
+      if (!el) return false;
+      el.hidden = false;
+      clearMapStatus();
+      if (!mapState.map) {
+        mapState.map = new kakao.maps.Map(el, {
+          center: new kakao.maps.LatLng(items[0].place.lat, items[0].place.lng),
+          level: 5
+        });
+      }
+      if (!mapState.info && kakao.maps.InfoWindow) mapState.info = new kakao.maps.InfoWindow({ zIndex: 3 });
+      if (mapState.map.relayout) { try { mapState.map.relayout(); } catch (e) { /* 무시 */ } }
+      return drawPlanMarkers(kakao, planPlaceItems(), focusId || '');
+    }).then(null, function (err) {
+      var msg = (err && err.message === 'offline') ? MAP_OFFLINE_MSG
+        : '지도를 불러오지 못했어요. 인터넷 연결을 확인하고 다시 열어 주세요';
+      setMapStatus(msg);
+      return false;
+    });
+  }
+
+  /* 보드가 바뀌었을 때(지도가 열려 있으면) 마커만 다시 그린다. */
+  function refreshPlanMap() {
+    var wrap = $id('planMapWrap');
+    if (!wrap || wrap.hidden) return;
+    if (isOffline()) { setMapStatus(MAP_OFFLINE_MSG); return; }
+    if (mapState.status !== 'ready' || !mapState.map) return;
+    if (!planPlaceItems().length) {
+      (mapState.markers || []).forEach(function (m) {
+        if (m.marker && m.marker.setMap) { try { m.marker.setMap(null); } catch (e) { /* 무시 */ } }
+      });
+      mapState.markers = [];
+      renderMapCard(null);
+      setMapStatus('장소가 담긴 주말·데이트가 아직 없어요. 계획을 추가할 때 장소를 골라 두면 지도에 표시돼요.');
+      return;
+    }
+    if (mapState.map.relayout) { try { mapState.map.relayout(); } catch (e) { /* 무시 */ } }
+    clearMapStatus();
+    drawPlanMarkers(mapState.sdk, planPlaceItems(), '');
+  }
+
+  /* 목록의 '지도에서 보기' · 지도 토글 */
+  function openPlanMap(itemId) {
+    if (ui.tab !== 'plans') switchTab('plans');
+    var wrap = $id('planMapWrap');
+    var toggle = $id('planMapToggle');
+    if (!wrap) return;
+    if (wrap.hidden) {
+      wrap.hidden = false;
+      if (toggle) {
+        toggle.setAttribute('aria-expanded', 'true');
+        toggle.textContent = '🗺️ 지도 접기';
+      }
+    }
+    if (!planPlaceItems().length) {
+      setMapStatus('장소가 담긴 주말·데이트가 아직 없어요. 계획을 추가할 때 장소를 골라 두면 지도에 표시돼요.');
+    } else if (isOffline()) {
+      setMapStatus(MAP_OFFLINE_MSG);
+      toast(MAP_OFFLINE_MSG);
+    } else if (mapState.status === 'ready' && mapState.map) {
+      clearMapStatus();
+      if (mapState.map.relayout) { try { mapState.map.relayout(); } catch (e) { /* 무시 */ } }
+      drawPlanMarkers(mapState.sdk, planPlaceItems(), itemId || '');
+    } else {
+      ensurePlanMap(itemId || '');
+    }
+    if (wrap.scrollIntoView) {
+      try { wrap.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+      catch (e) { try { wrap.scrollIntoView(); } catch (e2) { /* 무시 */ } }
+    }
+  }
+
+  function togglePlanMap() {
+    var wrap = $id('planMapWrap');
+    var toggle = $id('planMapToggle');
+    if (!wrap) return;
+    if (wrap.hidden) { openPlanMap(''); return; }
+    wrap.hidden = true;
+    if (toggle) {
+      toggle.setAttribute('aria-expanded', 'false');
+      toggle.textContent = '🗺️ 지도 보기';
+    }
+  }
+
   /* ================= 렌더링 ================= */
   function renderAll() {
     renderHeader();
@@ -497,6 +928,7 @@
 
     if (!items.length) {
       box.appendChild(emptyBox('아직 계획이 없어요', '주말에 가고 싶은 곳이나 맛집을 적어 두세요.'));
+      refreshPlanMap();
       return;
     }
 
@@ -505,6 +937,7 @@
       var isPast = it.when && it.when < today;
       var meta = h('div', { className: 'meta' }, [
         it.when ? h('span', { className: 'chip' + (isPast && !it.done ? '' : ' ok'), text: (isPast && !it.done ? '지난 ' : '') + C.formatDateKo(it.when) }) : h('span', { className: 'chip', text: '날짜 미정' }),
+        it.place ? h('span', { className: 'chip place', text: '📍 ' + (it.place.address || it.place.name) }) : null,
         it.link ? h('a', {
           className: 'btn small ghost',
           text: '지도 ↗',
@@ -515,7 +948,18 @@
       var body = h('div', { className: 'grow' }, [
         h('div', { className: 'title', text: it.title }),
         it.memo ? h('div', { className: 'meta', text: it.memo }) : null,
-        meta
+        meta,
+        it.place ? h('button', {
+          className: 'btn small ghost map-link',
+          text: '🗺️ 지도에서 보기',
+          attrs: { type: 'button', 'aria-label': it.title + ' 지도에서 보기' },
+          on: {
+            click: function (e) {
+              if (e && e.stopPropagation) e.stopPropagation();
+              openPlanMap(it.id);
+            }
+          }
+        }) : null
       ]);
       var check = h('button', {
         className: 'check', text: '✓',
@@ -529,6 +973,8 @@
       });
       box.appendChild(h('div', { className: 'item' + (it.done ? ' done' : '') }, [check, photoThumb(it.photo, it.title), body, del]));
     });
+
+    refreshPlanMap();
   }
 
   function togglePlan(id) {
@@ -1275,6 +1721,21 @@
       this.textContent = open ? '－ 접기' : '＋ 새 계획 / 맛집 추가';
       if (open) $id('planTitle').focus();
     });
+
+    // 장소 검색(카카오맵) · 고른 장소 칩 · 지도 토글
+    renderPlaceChip();
+    if ($id('planPlaceSearch')) $id('planPlaceSearch').addEventListener('click', function () { searchPlaces(); });
+    if ($id('planPlaceQuery')) {
+      $id('planPlaceQuery').addEventListener('keydown', function (e) {
+        // 폼 안의 입력칸이라 Enter를 그냥 두면 계획이 추가된다. 검색으로 돌린다.
+        if (e && e.key === 'Enter') {
+          if (e.preventDefault) e.preventDefault();
+          searchPlaces();
+        }
+      });
+    }
+    if ($id('planMapToggle')) $id('planMapToggle').addEventListener('click', function () { togglePlanMap(); });
+
     $id('planForm').addEventListener('submit', function (e) {
       e.preventDefault();
       var t = $id('planTitle'), when = $id('planWhen'), memo = $id('planMemo'), link = $id('planLink');
@@ -1282,8 +1743,11 @@
       if (!title) { t.focus(); return; }
       var safe = C.safeLink(link.value);
       if ((link.value || '').trim() && !safe) toast('지도 링크는 https:// 로 시작해야 저장돼요');
-      addItem('plans', { title: title, when: when.value || '', memo: (memo.value || '').trim(), link: safe, done: false, photo: takePendingPhoto('plans') });
+      addItem('plans', { title: title, when: when.value || '', memo: (memo.value || '').trim(), link: safe, place: mapState.place, done: false, photo: takePendingPhoto('plans') });
       t.value = ''; when.value = ''; memo.value = ''; link.value = '';
+      var placeQuery = $id('planPlaceQuery');
+      if (placeQuery) placeQuery.value = '';
+      clearSelectedPlace();
       $id('planForm').hidden = true;
       $id('planToggle').setAttribute('aria-expanded', 'false');
       $id('planToggle').textContent = '＋ 새 계획 / 맛집 추가';
@@ -1570,7 +2034,32 @@
       convertHeic: convertHeic,
       openLightbox: openLightbox,
       closeLightbox: closeLightbox,
-      lightboxOpen: function () { var b = $id('lightbox'); return !!(b && b.classList.contains('open')); }
+      lightboxOpen: function () { var b = $id('lightbox'); return !!(b && b.classList.contains('open')); },
+      /* 카카오맵: 테스트·점검용 */
+      place: {
+        status: function () { return mapState.status; },
+        selected: function () { return mapState.place; },
+        results: function () { return mapState.results; },
+        search: searchPlaces,
+        select: selectPlace,
+        clear: clearSelectedPlace,
+        setQuery: function (q) {
+          var el = $id('planPlaceQuery');
+          if (el) el.value = String(q === null || q === undefined ? '' : q);
+          return el ? el.value : '';
+        },
+        openMap: openPlanMap,
+        toggleMap: togglePlanMap,
+        mapOpen: function () { var w = $id('planMapWrap'); return !!(w && !w.hidden); },
+        infoHtml: function () { return mapState.infoHtml; },
+        selectedMarker: function () { return mapState.selected; },
+        markers: function () {
+          return mapState.markers.map(function (m) {
+            return { id: m.id, title: m.title, name: m.place.name, address: m.place.address, done: m.done };
+          });
+        },
+        sdkUrl: function () { return KAKAO_SDK_URL; }
+      }
     }
   };
 

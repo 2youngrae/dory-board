@@ -154,6 +154,43 @@
     return p || '';
   }
 
+  /* 카카오맵 장소(선택): 주말·데이트 항목에만 붙는다.
+     저장되는 모양은 { name, address, lat, lng, url } 하나로 고정한다.
+     - lat/lng는 유한한 숫자이고 위도 ±90·경도 ±180 안이어야 한다(아니면 장소 전체를 버린다).
+     - url은 http/https만(지도 링크 정책과 같다).
+     - 이름이 비면 주소로 대신하고, 둘 다 비면 버린다. */
+  function coord(v, lo, hi) {
+    var n = Number(v);
+    if (!isFinite(n) || n < lo || n > hi) return null;
+    return Math.round(n * 1000000) / 1000000;
+  }
+
+  function normPlace(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    var name = str(raw.name, 80).trim();
+    var address = str(raw.address, 160).trim();
+    var lat = coord(raw.lat, -90, 90);
+    var lng = coord(raw.lng, -180, 180);
+    if (lat === null || lng === null) return null;
+    if (!name && !address) return null;
+    return {
+      name: name || address,
+      address: address,
+      lat: lat,
+      lng: lng,
+      url: safeLink(raw.url)
+    };
+  }
+
+  /* 장소에서 바로 열 수 있는 지도 주소: 카카오가 준 place_url이 있으면 그것,
+     없으면 카카오맵 링크 형식(이름,위도,경도)으로 만든다. */
+  function placeLink(raw) {
+    var p = normPlace(raw);
+    if (!p) return '';
+    if (p.url) return p.url;
+    return 'https://map.kakao.com/link/map/' + encodeURIComponent(p.name) + ',' + p.lat + ',' + p.lng;
+  }
+
   function normItem(sec, raw) {
     var now = Date.now();
     var it = {};
@@ -168,6 +205,8 @@
       it.when = parseDateKey(raw.when) ? raw.when : '';
       it.memo = str(raw.memo, 200).trim();
       it.link = safeLink(raw.link);
+      var pl = normPlace(raw.place);
+      if (pl) it.place = pl;
       it.done = !!raw.done;
     } else if (sec === 'anniversaries') {
       it.title = str(raw.title, 80).trim();
@@ -490,6 +529,8 @@
     resolveInitialTab: resolveInitialTab,
     normUser: normUser,
     safeLink: safeLink,
+    normPlace: normPlace,
+    placeLink: placeLink,
     safePhoto: safePhoto,
     PHOTO_MAX_LEN: PHOTO_MAX_LEN
   };
