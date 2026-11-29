@@ -2405,7 +2405,7 @@
     showConfirm({
       icon: '🔗',
       title: '공유 보드' + josa('보드') + ' 합칠까요?',
-      message: '공유 링크의 보드(' + n + '개 항목)' + josa('항목') + ' 이 폰에 합쳐요. 지금 항목' + josa('항목') + ' 그대로 남아요.',
+      message: '공유 링크의 보드(' + n + '개 항목)' + josa('항목') + ' 이 폰에 합쳐요. 지금 항목은 그대로 남아요.',
       confirmText: '합치기'
     }).then(function (ok) {
       if (!ok) return;
@@ -2803,7 +2803,7 @@
       showConfirm({
         icon: '☁️',
         title: '실시간 동기화' + josa('동기화') + ' 끌까요?',
-        message: '이 폰의 데이터' + josa('데이터') + ' 그대로 남아요. 나중에 다시 연결할 수 있어요.',
+        message: '이 폰의 데이터는 그대로 남아요. 나중에 다시 연결할 수 있어요.',
         confirmText: '끄기'
       }).then(function (ok) {
         if (!ok) return;
