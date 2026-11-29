@@ -149,6 +149,116 @@
     toastTimer = setTimeout(function () { el.classList.remove('show'); }, 2600);
   }
 
+  /* ================= 확인 모달 (v1.8.8) =================
+     브라우저 기본 확인창 대신 앱 테마(다크/라이트)에 맞는 확인 창을 띄운다.
+     showConfirm({icon, title, message, confirmText, cancelText, danger}) → Promise<boolean>
+     배경 클릭·Escape·취소는 false, 확인은 true로 끝난다. */
+  var confirmUI = { open: false, resolve: null, prevFocus: null, queue: [] };
+  /* 한글 받침 판별: '할 일'→을, '데이트'→를. 끝의 닫는 괄호·문장부호는 건너뛴다. */
+  var DIGIT_KO = ['영', '일', '이', '삼', '사', '오', '육', '칠', '팔', '구'];
+  var LATIN_HAS_FINAL = { L: true, M: true, N: true, R: true }; // 엘·엠·엔·알
+  function hasFinalConsonant(word) {
+    var s = String(word === null || word === undefined ? '' : word);
+    var i = s.length - 1;
+    while (i >= 0 && /[\s」』》〉】\]\)\}’”'"?!.,…~·:;]/.test(s.charAt(i))) i--;
+    if (i < 0) return false;
+    var ch = s.charAt(i);
+    var code = ch.charCodeAt(0);
+    if (code >= 0xAC00 && code <= 0xD7A3) return (code - 0xAC00) % 28 !== 0;
+    if (ch >= '0' && ch <= '9') {
+      var ko = DIGIT_KO[Number(ch)];
+      return (ko.charCodeAt(ko.length - 1) - 0xAC00) % 28 !== 0;
+    }
+    return LATIN_HAS_FINAL[ch.toUpperCase()] === true;
+  }
+  /* 목적격 조사: josa('할 일') → '을', josa('데이트') → '를' */
+  function josa(word) { return hasFinalConsonant(word) ? '을' : '를'; }
+
+  function confirmParts() {
+    return {
+      layer: $id('confirmDialog'), icon: $id('confirmIcon'), title: $id('confirmTitle'),
+      message: $id('confirmMessage'), ok: $id('confirmOk'), cancel: $id('confirmCancel')
+    };
+  }
+
+  function fillConfirm(o) {
+    var p = confirmParts();
+    if (!p.layer) return;
+    if (p.icon) {
+      p.icon.textContent = o.icon || (o.danger ? '🗑️' : '❓');
+      p.icon.setAttribute('data-tone', o.danger ? 'danger' : 'normal');
+    }
+    if (p.title) p.title.textContent = o.title || '계속할까요?';
+    if (p.message) {
+      var msg = String(o.message || '');
+      p.message.textContent = msg;
+      p.message.hidden = !msg;
+    }
+    if (p.ok) {
+      p.ok.textContent = o.confirmText || '확인';
+      p.ok.className = 'btn confirm-ok ' + (o.danger ? 'danger' : 'primary');
+    }
+    if (p.cancel) p.cancel.textContent = o.cancelText || '취소';
+  }
+
+  function openConfirm(o) {
+    var p = confirmParts();
+    if (!p.layer || !p.ok) return false;
+    confirmUI.open = true;
+    fillConfirm(o);
+    confirmUI.prevFocus = document.activeElement || null;
+    p.layer.hidden = false;
+    p.layer.setAttribute('aria-hidden', 'false');
+    try { document.body.style.overflow = 'hidden'; } catch (e) { /* 무시 */ }
+    // 위험한 동작은 실수로 누르지 않도록 ‘취소’에 먼저 포커스를 둔다.
+    var target = o.danger ? p.cancel : p.ok;
+    if (target && target.focus) { try { target.focus(); } catch (e2) { /* 무시 */ } }
+    return true;
+  }
+
+  function closeConfirm(ok) {
+    var p = confirmParts();
+    if (!p.layer || !confirmUI.open) return;
+    confirmUI.open = false;
+    p.layer.hidden = true;
+    p.layer.setAttribute('aria-hidden', 'true');
+    // 시트를 띄운 채 확인한 경우(삭제) 시트가 아직 열려 있으면 배경 스크롤을 계속 막는다.
+    try {
+      var stillOpen = ($id('editSheet') && $id('editSheet').classList.contains('open'))
+        || ($id('settingsSheet') && $id('settingsSheet').classList.contains('open'))
+        || ($id('lightbox') && $id('lightbox').classList.contains('open'));
+      document.body.style.overflow = stillOpen ? 'hidden' : '';
+    } catch (e) { /* 무시 */ }
+    // 열기 전에 포커스가 있던 곳으로 돌려준다(사라졌으면 조용히 넘어간다).
+    var prev = confirmUI.prevFocus;
+    confirmUI.prevFocus = null;
+    if (prev && prev !== p.layer && prev.focus) { try { prev.focus(); } catch (e2) { /* 무시 */ } }
+    var resolve = confirmUI.resolve;
+    confirmUI.resolve = null;
+    if (typeof resolve === 'function') resolve(!!ok);
+    if (confirmUI.queue.length) nextConfirm();
+  }
+
+  function nextConfirm() {
+    var next = confirmUI.queue.shift();
+    if (!next) return;
+    confirmUI.resolve = next.resolve;
+    if (!openConfirm(next.opts || {})) {
+      confirmUI.resolve = null;
+      next.resolve(false);
+      if (confirmUI.queue.length) nextConfirm();
+    }
+  }
+
+  function showConfirm(opts) {
+    var o = opts || {};
+    return new Promise(function (resolve) {
+      confirmUI.queue.push({ opts: o, resolve: resolve });
+      // 이미 떠 있으면 줄을 서고, 끝나면 차례로 이어서 띄운다.
+      if (!confirmUI.open) nextConfirm();
+    });
+  }
+
   /* ================= 예약 알림 표시 (v1.8) =================
      저장은 절대 시각(UTC ISO)이다. 화면에는 지금 기기의 지역 시각으로 보여 준다. */
   function remindMs(iso) {
@@ -1097,11 +1207,19 @@
   function clearCompletedShopping() {
     var done = visible(board.shopping).filter(function (x) { return x.done; });
     if (!done.length) return;
-    if (!root.confirm(done.length + '개 완료한 항목을 지울까요?')) return;
-    var now = Date.now();
-    done.forEach(function (x) { x.deleted = true; x.updatedAt = now; });
-    commit();
-    toast(done.length + '개 비웠어요');
+    showConfirm({
+      icon: '🧹',
+      danger: true,
+      title: '완료한 ' + done.length + '개' + josa('개') + ' 지울까요?',
+      message: '완료 표시된 항목' + josa('항목') + ' 목록에서 지워요. 되돌릴 수 없어요.',
+      confirmText: '지우기'
+    }).then(function (ok) {
+      if (!ok) return;
+      var now = Date.now();
+      done.forEach(function (x) { x.deleted = true; x.updatedAt = now; });
+      commit();
+      toast(done.length + '개 비웠어요');
+    });
   }
 
   /* --- 데이트 --- */
@@ -1282,11 +1400,22 @@
     var it = findItem(sec, id);
     if (!it) return;
     var name = it.name || it.title || it.text || '';
-    if (!root.confirm(label + ' 「' + (name.length > 20 ? name.slice(0, 20) + '…' : name) + '」을(를) 지울까요?')) return;
-    it.deleted = true;
-    it.updatedAt = Date.now();
-    commit();
-    toast(label + '을(를) 지웠어요');
+    var shown = name.length > 20 ? name.slice(0, 20) + '…' : name;
+    showConfirm({
+      icon: '🗑️',
+      danger: true,
+      title: label + ' 「' + shown + '」' + josa(shown) + ' 지울까요?',
+      message: '지우면 목록에서 사라져요. 되돌릴 수 없어요.',
+      confirmText: '지우기'
+    }).then(function (ok) {
+      if (!ok) return;
+      it.deleted = true;
+      it.updatedAt = Date.now();
+      // 수정 시트에서 지웠으면 시트도 함께 닫는다(모달은 시트 위에 뜬다).
+      if (editState && editState.sec === sec && editState.id === id) closeEditSheet();
+      commit();
+      toast(label + josa(label) + ' 지웠어요');
+    });
   }
 
   /* ================= 항목 수정 시트 (v1.7) =================
@@ -1558,7 +1687,7 @@
   function deleteFromEdit() {
     if (!editState) return;
     var sec = editState.sec, id = editState.id;
-    closeEditSheet();
+    // 시트를 닫지 않고 바로 확인 모달을 띄운다(모달이 시트보다 위에 뜬다).
     deleteItem(sec, id, sec === 'shopping' ? '할 일' : sec === 'plans' ? '계획' : sec === 'anniversaries' ? '기념일' : '쪽지');
   }
 
@@ -2273,10 +2402,17 @@
     try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { location.hash = ''; }
     if (!incoming) return;
     var n = visible(incoming.shopping).length + visible(incoming.plans).length + visible(incoming.anniversaries).length + visible(incoming.notes).length;
-    if (!root.confirm('공유 링크의 보드(' + n + '개 항목)를 이 폰에 합칠까요?')) return;
-    board = C.mergeBoards(board, incoming);
-    commit();
-    toast('공유 보드를 합쳤어요');
+    showConfirm({
+      icon: '🔗',
+      title: '공유 보드' + josa('보드') + ' 합칠까요?',
+      message: '공유 링크의 보드(' + n + '개 항목)' + josa('항목') + ' 이 폰에 합쳐요. 지금 항목' + josa('항목') + ' 그대로 남아요.',
+      confirmText: '합치기'
+    }).then(function (ok) {
+      if (!ok) return;
+      board = C.mergeBoards(board, incoming);
+      commit();
+      toast('공유 보드' + josa('보드') + ' 합쳤어요');
+    });
   }
 
   /* ================= 탭 전환 ================= */
@@ -2358,6 +2494,31 @@
 
   /* ================= 이벤트 연결 ================= */
   function bind() {
+    // 확인 모달 (v1.8.8): 확인/취소 · 배경 클릭 · Escape
+    if ($id('confirmOk')) $id('confirmOk').addEventListener('click', function () { closeConfirm(true); });
+    if ($id('confirmCancel')) $id('confirmCancel').addEventListener('click', function () { closeConfirm(false); });
+    if ($id('confirmDialog')) {
+      $id('confirmDialog').addEventListener('click', function (e) {
+        if (e && e.target && e.target.id === 'confirmDialog') closeConfirm(false);
+      });
+    }
+    document.addEventListener('keydown', function (e) {
+      if (!confirmUI.open || !e) return;
+      if (e.key === 'Escape') {
+        if (e.preventDefault) e.preventDefault();
+        closeConfirm(false);
+        return;
+      }
+      // 확인 창 안에서만 Tab이 돌도록 두 버튼 사이를 오간다.
+      if (e.key === 'Tab') {
+        var p = confirmParts();
+        if (!p.ok || !p.cancel) return;
+        if (e.preventDefault) e.preventDefault();
+        var next = document.activeElement === p.ok ? p.cancel : p.ok;
+        if (next && next.focus) { try { next.focus(); } catch (e2) { /* 무시 */ } }
+      }
+    });
+
     // 사용자 전환 (헤더 + 설정)
     Array.prototype.forEach.call(document.querySelectorAll('[data-user]'), function (btn) {
       btn.addEventListener('click', function () {
@@ -2639,13 +2800,20 @@
     });
     $id('sbOff').addEventListener('click', function () {
       if (!syncConfigured()) { toast('지금은 로컬 모드예요'); return; }
-      if (!root.confirm('실시간 동기화를 끌까요? 이 폰의 데이터는 그대로 남아요.')) return;
-      if (push.sub) deletePushSubscription(push.sub.endpoint);
-      cfg.supa.url = ''; cfg.supa.key = '';
-      saveCfg();
-      stopPolling();
-      setSyncState('local');
-      toast('로컬 모드로 바꿨어요');
+      showConfirm({
+        icon: '☁️',
+        title: '실시간 동기화' + josa('동기화') + ' 끌까요?',
+        message: '이 폰의 데이터' + josa('데이터') + ' 그대로 남아요. 나중에 다시 연결할 수 있어요.',
+        confirmText: '끄기'
+      }).then(function (ok) {
+        if (!ok) return;
+        if (push.sub) deletePushSubscription(push.sub.endpoint);
+        cfg.supa.url = ''; cfg.supa.key = '';
+        saveCfg();
+        stopPolling();
+        setSyncState('local');
+        toast('로컬 모드로 바꿨어요');
+      });
     });
 
     // 푸시 알림
@@ -2682,14 +2850,30 @@
     $id('dataClear').addEventListener('click', function () {
       var n = visible(board.shopping).length + visible(board.plans).length + visible(board.anniversaries).length + visible(board.notes).length;
       if (!n) { toast('비울 항목이 없어요'); return; }
-      if (!root.confirm('모든 항목(' + n + '개)을 비울까요? 되돌릴 수 없어요.')) return;
-      if (!root.confirm('정말 비웁니다. 마지막 확인이에요.')) return;
-      var now = Date.now();
-      ['shopping', 'plans', 'anniversaries', 'notes'].forEach(function (sec) {
-        board[sec].forEach(function (it) { it.deleted = true; it.updatedAt = now; });
+      showConfirm({
+        icon: '🧺',
+        danger: true,
+        title: '모든 항목(' + n + '개)' + josa('개') + ' 비울까요?',
+        message: '할 일·데이트·기념일·쪽지' + josa('쪽지') + ' 모두 지워요. 되돌릴 수 없어요.',
+        confirmText: '비우기'
+      }).then(function (ok) {
+        if (!ok) return;
+        showConfirm({
+          icon: '⚠️',
+          danger: true,
+          title: '정말 비울까요?',
+          message: '마지막 확인이에요. 지금 비우면 되돌릴 수 없어요.',
+          confirmText: '모두 지우기'
+        }).then(function (ok2) {
+          if (!ok2) return;
+          var now = Date.now();
+          ['shopping', 'plans', 'anniversaries', 'notes'].forEach(function (sec) {
+            board[sec].forEach(function (it) { it.deleted = true; it.updatedAt = now; });
+          });
+          commit();
+          toast('모두 비웠어요');
+        });
       });
-      commit();
-      toast('모두 비웠어요');
     });
 
     // 설치
@@ -2788,6 +2972,12 @@
       openLightbox: openLightbox,
       closeLightbox: closeLightbox,
       lightboxOpen: function () { var b = $id('lightbox'); return !!(b && b.classList.contains('open')); },
+      /* v1.8.8: 확인 모달 */
+      confirmOpen: function () { return confirmUI.open; },
+      confirmQueued: function () { return confirmUI.queue.length; },
+      confirmAnswer: function (ok) { closeConfirm(!!ok); },
+      showConfirm: showConfirm,
+      josa: josa,
       /* v1.7: 필터 · 완료 접기 · 배지 · 요약 · 수정 */
       shopFilter: function () { return ui.shopFilter; },
       setShopFilter: function (f) { ui.shopFilter = f; renderShop(); return ui.shopFilter; },

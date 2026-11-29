@@ -15,7 +15,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="도리 보드">
-<link rel="stylesheet" href="styles.css?v=23">
+<link rel="stylesheet" href="styles.css?v=24">
 </head>
 <body>
 <div class="app">
@@ -330,8 +330,21 @@
           <b>안드로이드(크롬)</b>: 오른쪽 위 ⋮ → <b>앱 설치</b> 또는 <b>홈 화면에 추가</b><br>
           <b>삼성 인터넷</b>: ≡ 메뉴 → <b>현재 페이지 추가</b> → <b>홈 화면</b>
         </p>
-        <p class="note-text">도리 보드 v1.8.7 · 오프라인에서도 열립니다.</p>
+        <p class="note-text">도리 보드 v1.8.8 · 오프라인에서도 열립니다.</p>
       </div>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 확인 모달 (v1.8.8) ============ -->
+<div class="confirm-layer" id="confirmDialog" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmMessage" aria-hidden="true" hidden>
+  <div class="confirm-card" id="confirmCard">
+    <div class="confirm-icon" id="confirmIcon" aria-hidden="true">🗑️</div>
+    <h2 class="confirm-title" id="confirmTitle">계속할까요?</h2>
+    <p class="confirm-message" id="confirmMessage"></p>
+    <div class="confirm-actions">
+      <button type="button" class="btn confirm-cancel" id="confirmCancel">취소</button>
+      <button type="button" class="btn primary confirm-ok" id="confirmOk">확인</button>
     </div>
   </div>
 </div>
@@ -346,7 +359,7 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="core.js?v=23"></script>
-<script src="app.js?v=23"></script>
+<script src="core.js?v=24"></script>
+<script src="app.js?v=24"></script>
 </body>
 </html>
