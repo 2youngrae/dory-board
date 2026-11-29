@@ -4,16 +4,16 @@
    푸시(push) 알림 표시와 알림 클릭 시 앱 열기를 담당합니다. */
 'use strict';
 
-var VERSION = 'v1.8.9';
+var VERSION = 'v1.8.10';
 var STATIC_CACHE = 'couple-board-static-' + VERSION;
 var RUNTIME_CACHE = 'couple-board-runtime-' + VERSION;
 
 var PRECACHE = [
   './',
   './index.html',
-  './styles.css?v=25',
-  './core.js?v=25',
-  './app.js?v=25',
+  './styles.css?v=26',
+  './core.js?v=26',
+  './app.js?v=26',
   './manifest.json',
   './badge-96.png?v=23',
   './logo-72.png?v=18',
@@ -147,7 +147,14 @@ self.addEventListener('push', function (event) {
   var image = safeImageUrl(data.image);
   if (image) options.image = image;
 
-  event.waitUntil(self.registration.showNotification(title, options));
+  /* v1.8.10: options(actions·vibrate·image)를 받지 못하는 브라우저나 권한이 꺼진 기기에서
+     showNotification이 거절되면 핸들러가 처리되지 않은 거절로 남는다. 알림만 못 뜨고
+     서비스 워커는 계속 살아 있도록 조용히 끝낸다. */
+  event.waitUntil(
+    self.registration.showNotification(title, options).then(null, function () {
+      return null;
+    })
+  );
 });
 
 self.addEventListener('notificationclick', function (event) {
@@ -155,10 +162,19 @@ self.addEventListener('notificationclick', function (event) {
   // 버튼(actions)을 눌렀는지, 알림 본문을 눌렀는지와 관계없이 같은 탭으로 연다.
   var target = (event.notification.data && event.notification.data.url) || './';
 
+  /* v1.8.10: 알림에 실린 주소는 우리 앱(같은 주소) 안만 연다.
+     payload가 이상해도 javascript:·다른 사이트로 넘어가지 않고 앱 첫 화면을 연다. */
+  function resolveTarget(raw) {
+    var scope = self.registration.scope;
+    try {
+      var u = new URL(String(raw || './'), scope);
+      if (u.origin === self.location.origin) return u.href;
+    } catch (e) { /* 아래 기본값 */ }
+    return scope;
+  }
+
   function openOrFocus() {
-    var absolute;
-    try { absolute = new URL(target, self.registration.scope).href; }
-    catch (e) { absolute = self.registration.scope; }
+    var absolute = resolveTarget(target);
 
     return self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
       for (var i = 0; i < list.length; i++) {

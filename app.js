@@ -20,6 +20,11 @@
   var PHOTO_MAX_SIDE = 800;
   var PHOTO_QUALITY = 0.68;
   var PHOTO_TARGET = 250000; // 이보다 크면 품질/크기를 낮춰 한 번 더 줄인다
+  /* 폰 메모리 보호: 너무 큰 원본(25MB 초과)은 읽지 않는다.
+     FileReader는 원본의 약 1.33배(base64) 문자열을 메모리에 만들고, 그 문자열을 다시
+     <img>로 디코딩하므로 40~50MP 원본은 아이폰 사파리에서 탭이 강제 종료될 수 있다.
+     (그런 사진은 어차피 400KB 제한에 걸려 저장되지 않는다) */
+  var PHOTO_FILE_MAX = 25 * 1024 * 1024;
   /* HEIC/HEIF(아이폰·갤럭시 기본 사진 형식)는 크롬·안드로이드 <img>가 대개 읽지 못한다.
      브라우저가 직접 못 읽을 때만 변환 라이브러리를 그때 불러온다(초기 로딩 부담 없음). */
   var HEIC_TYPE_RE = /^image\/(?:heic|heif)(?:-sequence)?$/i;
@@ -44,7 +49,7 @@
     shopFilter: 'all', planFilter: 'all', doneOpen: false // v1.7: 필터 · 완료 접기 상태
   };
   var editState = null; // v1.7: 수정 중인 항목 { sec, id, owner, yearly, place, results, seq }
-  var sync = { timer: null, pushTimer: null, inFlight: false, state: 'local', detail: '', lastError: '', lastPushedFp: '' };
+  var sync = { timer: null, pushTimer: null, inFlight: false, state: 'local', detail: '', lastError: '' };
 
   /* ================= 저장 ================= */
   function readLS(key) {
@@ -101,7 +106,6 @@
     if (opts) {
       if (opts.className) node.className = opts.className;
       if (opts.text !== undefined) node.textContent = opts.text;
-      if (opts.html) node.innerHTML = opts.html; // 내부에서 만든 고정 마크업에만 사용
       if (opts.attrs) {
         Object.keys(opts.attrs).forEach(function (k) {
           var v = opts.attrs[k];
@@ -282,13 +286,11 @@
     return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate())
       + 'T' + pad(d.getHours()) + ':' + pad(d.getMinutes());
   }
-  /* 날짜·시간 입력값을 저장할 ISO로. 비었거나 잘못된 값은 '' */
+  /* 날짜·시간 입력값을 저장할 ISO로. 비었거나 잘못된 값은 ''
+     해석은 core.normRemindAt 한 곳에서 한다(초가 없는 datetime-local 값도
+     사파리에서 안전하게, 기기 지역 시각 그대로). */
   function remindFromInput(value) {
-    var s = String(value || '').trim();
-    if (!s) return '';
-    var t = Date.parse(s);
-    if (!isFinite(t)) return '';
-    return new Date(t).toISOString();
+    return C.normRemindAt(value);
   }
 
   /* ================= 사진 1장 첨부 ================= */
@@ -429,6 +431,7 @@
      저장 형식은 항상 WebP/JPEG라 core의 safePhoto 정책(래스터만 허용)은 그대로다. */
   function preparePhoto(file, opts) {
     if (!file) return Promise.resolve('');
+    if (Number(file.size) > PHOTO_FILE_MAX) return Promise.resolve(''); // 너무 큰 원본은 읽지 않는다
     var type = String(file.type || '');
     var heic = isHeicFile(file);
     if (type && type.indexOf('image/') !== 0 && !heic) return Promise.resolve('');
@@ -480,8 +483,17 @@
     if (!ids || !file) return;
     var btn = $id(ids.btn);
     var heic = isHeicFile(file);
-    if (btn) { btn.disabled = true; btn.textContent = heic ? '📷 변환 중…' : '⏳ 사진 준비 중'; }
-    preparePhoto(file, { onConvert: function () { if (btn) btn.textContent = '📷 변환 중…'; } }).then(function (url) {
+    var busyText = heic ? '📷 변환 중…' : '⏳ 사진 준비 중';
+    /* 쪽지의 사진 버튼은 글자 없는 아이콘(📷)이라, 글자를 넣으면 40px 버튼이 깨진다.
+       아이콘 버튼은 이름(aria-label)만 바꿔 진행 상태를 알린다. */
+    function markBusy(text) {
+      if (!btn) return;
+      if (ids.iconOnly) btn.setAttribute('aria-label', text);
+      else btn.textContent = text;
+    }
+    if (btn) btn.disabled = true;
+    markBusy(busyText);
+    preparePhoto(file, { onConvert: function () { markBusy('📷 변환 중…'); } }).then(function (url) {
       if (!url) {
         renderPhotoPreview(sec);
         toast(heic ? 'HEIC 사진을 바꾸지 못했어요. 다른 사진으로 해 보세요' : '사진을 넣지 못했어요. 다른 사진으로 해 보세요');
@@ -1215,10 +1227,14 @@
       confirmText: '지우기'
     }).then(function (ok) {
       if (!ok) return;
+      // 확인을 기다리는 동안 동기화·다른 기기 때문에 보드가 새 객체로 바뀔 수 있다.
+      // 고른 배열(done) 대신 지금 보드에서 완료된 항목을 다시 모아 지운다.
       var now = Date.now();
-      done.forEach(function (x) { x.deleted = true; x.updatedAt = now; });
+      var target = visible(board.shopping).filter(function (x) { return x.done; });
+      if (!target.length) return;
+      target.forEach(function (x) { x.deleted = true; x.updatedAt = now; });
       commit();
-      toast(done.length + '개 비웠어요');
+      toast(target.length + '개 비웠어요');
     });
   }
 
@@ -1409,8 +1425,12 @@
       confirmText: '지우기'
     }).then(function (ok) {
       if (!ok) return;
-      it.deleted = true;
-      it.updatedAt = Date.now();
+      // 확인을 기다리는 동안 동기화 머지로 보드가 새 객체로 바뀔 수 있다.
+      // 잡아 둔 객체 대신 id로 지금 항목을 다시 찾아 지운다(지움이 조용히 사라지지 않게).
+      var target = findItem(sec, id);
+      if (!target) return;
+      target.deleted = true;
+      target.updatedAt = Date.now();
       // 수정 시트에서 지웠으면 시트도 함께 닫는다(모달은 시트 위에 뜬다).
       if (editState && editState.sec === sec && editState.id === id) closeEditSheet();
       commit();
@@ -1867,7 +1887,6 @@
       if (!rows.length) {
         return pushRemote().then(function (pr) {
           if (!pr.ok) throw new SyncError(friendlyError(pr.status, pr.data));
-          sync.lastPushedFp = C.boardFingerprint(board);
           cfg.lastSyncAt = Date.now();
           saveCfg();
           setSyncState('live');
@@ -1886,7 +1905,6 @@
       if (mergedFp !== remoteFp) {
         return pushRemote().then(function (pr) {
           if (!pr.ok) throw new SyncError(friendlyError(pr.status, pr.data));
-          sync.lastPushedFp = mergedFp;
           cfg.lastSyncAt = Date.now();
           saveCfg();
           setSyncState('live');
@@ -2105,6 +2123,9 @@
     if (isIos() && !isStandalone()) setPushUI('ios');
     if (root.Notification.permission === 'denied') { setPushUI('blocked'); return Promise.resolve(null); }
     return ensureSW().then(function (reg) {
+      // PushManager가 없는 브라우저(오래된 사파리·일부 웹뷰)에서는 reg.pushManager가 없다.
+      // 그대로 부르면 TypeError로 떨어지니 뜻이 통하는 오류로 바꿔 이 상태로 보낸다.
+      if (!reg || !reg.pushManager) throw new Error('no-push-manager');
       return reg.pushManager.getSubscription();
     }).then(function (sub) {
       push.sub = sub || null;
@@ -2205,6 +2226,7 @@
       return ensureSW();
     }).then(function (reg) {
       setPushUI('busy', '기기 푸시 키 발급 중…');
+      if (!reg || !reg.pushManager) throw new Error('이 브라우저에서는 푸시 알림을 쓸 수 없어요');
       return withTimeout(reg.pushManager.getSubscription().then(function (existing) {
         if (existing) return existing;
         return reg.pushManager.subscribe({
@@ -2247,8 +2269,13 @@
     push.busy = true;
     setPushUI('busy');
     var endpoint = (push.sub && push.sub.endpoint) || '';
-    var unsub = push.sub ? push.sub.unsubscribe() : Promise.resolve(false);
-    unsub.then(function () {
+    var sub = push.sub;
+    // 삼성 인터넷·구형 크롬에서 unsubscribe()가 약속이 아니라 동기 오류를 던질 수 있다.
+    // 그대로 두면 버튼이 '켜는 중'에서 잠겨 다시 누를 수 없게 된다.
+    var unsub;
+    try { unsub = sub && sub.unsubscribe ? sub.unsubscribe() : Promise.resolve(false); }
+    catch (e) { unsub = Promise.resolve(false); }
+    Promise.resolve(unsub).then(function () {
       return deletePushSubscription(endpoint);
     }).then(function () {
       push.busy = false;
@@ -2279,6 +2306,9 @@
 
     setPushUI(push.state, '권한: ' + perm + ' · 테스트 알림 보내는 중…');
     ensureSW().then(function (reg) {
+      if (!reg || typeof reg.showNotification !== 'function') {
+        throw new Error('이 브라우저에서는 알림을 띄울 수 없어요');
+      }
       return reg.showNotification('🔔 도리 보드 알림 테스트', {
         body: '이 기기에서 알림이 정상으로 떠요!',
         icon: './icon-192.png?v=18',
@@ -2406,11 +2436,13 @@
     var a = document.createElement('a');
     a.href = url;
     a.download = filename;
+    a.rel = 'noopener';
     document.body.appendChild(a);
-    a.click();
+    // click()이 예외를 던져도 만든 blob 주소는 반드시 풀어 준다(사파리는 대용량에서 드물게 던진다).
+    try { a.click(); } catch (e) { /* 아래 정리로 넘어간다 */ }
     setTimeout(function () {
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      try { if (a.parentNode) document.body.removeChild(a); } catch (e2) { /* 무시 */ }
+      try { URL.revokeObjectURL(url); } catch (e3) { /* 무시 */ }
     }, 300);
   }
 
@@ -2447,17 +2479,21 @@
       return navigator.clipboard.writeText(text);
     }
     return new Promise(function (resolve, reject) {
+      var ta = null;
       try {
-        var ta = document.createElement('textarea');
+        ta = document.createElement('textarea');
         ta.value = text;
         ta.style.position = 'fixed';
         ta.style.opacity = '0';
         document.body.appendChild(ta);
         ta.select();
         document.execCommand('copy');
-        document.body.removeChild(ta);
         resolve();
       } catch (e) { reject(e); }
+      // execCommand가 던지더라도 화면에 남은 임시 입력칸은 반드시 치운다.
+      finally {
+        try { if (ta && ta.parentNode) document.body.removeChild(ta); } catch (e2) { /* 무시 */ }
+      }
     });
   }
 
@@ -2572,6 +2608,9 @@
       if (!confirmUI.open || !e) return;
       if (e.key === 'Escape') {
         if (e.preventDefault) e.preventDefault();
+        // 이 Escape는 확인 모달이 가져갔다고 표시한다. 같은 이벤트를 받는
+        // 아래 일반 Escape 핸들러가 뒤의 시트까지 닫지 않게(고친 내용을 잃지 않게).
+        e.doryConfirmClosed = true;
         closeConfirm(false);
         return;
       }
@@ -2790,6 +2829,9 @@
 
     document.addEventListener('keydown', function (e) {
       if (e.key !== 'Escape') return;
+      // 확인 모달이 떠 있는 Escape는 그 모달만 닫는다(위 핸들러).
+      // 그대로 두면 삭제 확인을 취소했는데 뒤의 수정 시트까지 닫혀 고친 내용을 잃는다.
+      if (confirmUI.open || e.doryConfirmClosed) return;
       closeLightbox();
       closeEditSheet();
       closeSettings();
@@ -3026,9 +3068,9 @@
       notifyOthers: notifyOthers,
       pushMessageFor: pushMessageFor,
       pushTabUrl: PUSH_TAB_URL,
-      pushMessageFor: pushMessageFor,
       loadPushState: loadPushState,
       importText: importFromText,
+      copyText: copyText,
       shareCode: function () { return C.encodeShare(board); },
       setPendingPhoto: function (sec, url) { ui.photos[sec] = C.safePhoto(url); renderPhotoPreview(sec); return ui.photos[sec] || ''; },
       pendingPhoto: function (sec) { return ui.photos[sec] || ''; },

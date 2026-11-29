@@ -53,6 +53,40 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
+/* ---------- 요청 크기 · 시간 제한 (v1.8.10) ----------
+   본문은 앱이 보내는 최대치(사진 400KB + 여유)보다 넉넉한 1MB까지만 받는다.
+   메모리 제한이 있는 엣지 런타임에서 거대한 본문을 JSON으로 파싱하다 죽지 않게 한다. */
+const MAX_BODY_BYTES = 1024 * 1024;
+const FETCH_TIMEOUT_MS = 10000;
+
+/* 푸시 서비스도 응답하지 않을 수 있다. 한 기기가 멈춰도 전체가 끝날 수 있도록 시간을 건다. */
+function fetchT(url: string, init: RequestInit = {}, ms = FETCH_TIMEOUT_MS): Promise<Response> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => { try { ctrl.abort(); } catch (_) { /* 무시 */ } }, ms);
+  return fetch(url, { ...init, signal: ctrl.signal }).finally(() => { clearTimeout(timer); });
+}
+
+/* ---------- 푸시 구독 주소 검사 (SSRF 차단, v1.8.10) ----------
+   endpoint는 push_subscriptions 표에서 읽는다. 그 표는 anon 키로도 한 줄 넣을 수 있어,
+   누군가 endpoint를 사내망·메타데이터 주소(예: 169.254.169.254)로 바꿔 두면 이 함수가
+   그 주소로 요청을 보내는 통로가 된다. 실제 푸시 서비스가 쓰는 모양만 통과시킨다.
+     · https + 기본 포트(443)만, 사용자 정보(user@) 없음
+     · IP 리터럴·localhost·내부 도메인 이름은 제외 */
+function isPushEndpoint(v: unknown): boolean {
+  const s = String(v || '').trim();
+  if (!s || s.length > 1200) return false;
+  let u: URL;
+  try { u = new URL(s); } catch (_) { return false; }
+  if (u.protocol !== 'https:') return false;
+  if (u.username || u.password) return false;
+  if (u.port && u.port !== '443') return false;
+  const host = u.hostname.toLowerCase();
+  if (!host) return false;
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) return false;
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.indexOf('[') >= 0 || host.indexOf(':') >= 0) return false;
+  return true;
+}
+
 /* ---------- base64url ---------- */
 function b64uToBytes(input: string): Uint8Array {
   const s = String(input || '').replace(/-/g, '+').replace(/_/g, '/');
@@ -178,7 +212,7 @@ async function storePhoto(room: string, dataUrl: unknown, supaUrl: string, servi
     data_base64: m[2],
     expires_at: new Date(now + PHOTO_TTL_MS).toISOString(),
   }];
-  const res = await fetch(`${supaUrl}/rest/v1/push_photos`, {
+  const res = await fetchT(`${supaUrl}/rest/v1/push_photos`, {
     method: 'POST',
     headers: {
       apikey: serviceKey,
@@ -194,7 +228,7 @@ async function storePhoto(room: string, dataUrl: unknown, supaUrl: string, servi
   }
   // 지난 사진은 이 기회에 정리한다(실패해도 알림 발송은 계속).
   try {
-    await fetch(`${supaUrl}/rest/v1/push_photos?expires_at=lt.${encodeURIComponent(new Date(now).toISOString())}`, {
+    await fetchT(`${supaUrl}/rest/v1/push_photos?expires_at=lt.${encodeURIComponent(new Date(now).toISOString())}`, {
       method: 'DELETE',
       headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, Prefer: 'return=minimal' },
     });
@@ -206,9 +240,10 @@ async function storePhoto(room: string, dataUrl: unknown, supaUrl: string, servi
 type Sub = { id: string; endpoint: string; p256dh: string; auth: string; user_name?: string | null };
 
 async function sendOne(sub: Sub, payload: string): Promise<{ id: string; status: number; ok: boolean; error?: string }> {
+  if (!isPushEndpoint(sub.endpoint)) return { id: sub.id, status: 0, ok: false, error: 'invalid_endpoint' };
   const body = await encryptPayload(enc.encode(payload), b64uToBytes(sub.p256dh), b64uToBytes(sub.auth));
   const authorization = await vapidAuthorization(sub.endpoint);
-  const res = await fetch(sub.endpoint, {
+  const res = await fetchT(sub.endpoint, {
     method: 'POST',
     headers: {
       Authorization: authorization,
@@ -242,6 +277,11 @@ Deno.serve(async (req: Request) => {
   }
   if (req.method !== 'POST') return json({ ok: false, error: 'method_not_allowed' }, 405);
 
+  const contentLength = Number(req.headers.get('content-length') || 0);
+  if (isFinite(contentLength) && contentLength > MAX_BODY_BYTES) {
+    return json({ ok: false, error: 'payload_too_large' }, 413);
+  }
+
   let input: any;
   try {
     input = await req.json();
@@ -266,7 +306,7 @@ Deno.serve(async (req: Request) => {
   const listUrl =
     `${supaUrl}/rest/v1/push_subscriptions?select=id,endpoint,p256dh,auth,user_name` +
     `&room=eq.${encodeURIComponent(room)}`;
-  const listRes = await fetch(listUrl, {
+  const listRes = await fetchT(listUrl, {
     headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, Accept: 'application/json' },
   });
   if (!listRes.ok) {
@@ -276,7 +316,8 @@ Deno.serve(async (req: Request) => {
   }
 
   const subs = (await listRes.json()) as Sub[];
-  const targets = (Array.isArray(subs) ? subs : []).filter((s) => s && s.endpoint && s.endpoint !== exclude);
+  const targets = (Array.isArray(subs) ? subs : [])
+    .filter((s) => s && s.endpoint && s.endpoint !== exclude && isPushEndpoint(s.endpoint));
 
   // 사진이 있으면 보낼 기기가 있을 때만 짧은 주소로 만들어 둔다.
   let image = '';
@@ -302,7 +343,7 @@ Deno.serve(async (req: Request) => {
   let removed = 0;
   if (staleIds.length) {
     const delUrl = `${supaUrl}/rest/v1/push_subscriptions?id=in.(${staleIds.join(',')})`;
-    const delRes = await fetch(delUrl, {
+    const delRes = await fetchT(delUrl, {
       method: 'DELETE',
       headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, Prefer: 'return=minimal' },
     });

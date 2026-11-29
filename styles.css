@@ -682,6 +682,9 @@ main {
   z-index: 41;
   max-width: 560px;
   margin: 0 auto;
+  /* dvh를 모르는 브라우저(iOS 15.4 미만·구형 크롬/삼성 인터넷)에서는 아래 vh가 쓰인다.
+     vh가 없으면 max-height가 무시되어 긴 설정 시트의 아래쪽을 만질 수 없게 된다. */
+  max-height: 92vh;
   max-height: 92dvh;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;

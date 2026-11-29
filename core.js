@@ -46,6 +46,8 @@
     return { y: y, m: mo, d: d };
   }
 
+  function keyOf(p) { return p.y + '-' + pad2(p.m) + '-' + pad2(p.d); }
+
   function addDaysKey(key, days) {
     var p = parseDateKey(key);
     if (!p) return '';
@@ -133,14 +135,40 @@
   var REMIND_TO = ['모두', '모고도리', '도리'];
   function normRemindTo(v) { return REMIND_TO.indexOf(v) >= 0 ? v : '모두'; }
 
+  /* 'YYYY-MM-DDTHH:mm[:ss]' · 'YYYY-MM-DD HH:mm[:ss]' 를 기기 지역 시각으로 직접 읽는다.
+     - 이 형식(특히 초가 없는 datetime-local 값)은 ECMAScript 표준 날짜 형식이 아니라서
+       Date.parse가 엔진마다 다르게(또는 실패로) 끝날 수 있다. 사파리에서 실패하면 알림이
+       조용히 사라지므로 연·월·일·시·분을 직접 읽어 만든다.
+     - 끝에 Z나 오프셋이 붙은 ISO 형식은 표준이므로 Date.parse에 맡긴다.
+     - 읽지 못하거나 13월·32일처럼 Date가 넘겨 버리는 값이면 NaN. */
+  var LOCAL_DT_RE = /^(\d{4})-(\d{2})-(\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?$/;
+  function parseLocalDateTime(s) {
+    var m = LOCAL_DT_RE.exec(String(s === null || s === undefined ? '' : s).trim());
+    if (!m) return NaN;
+    var d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]),
+      Number(m[4]), Number(m[5]), Number(m[6] || 0), 0);
+    var t = d.getTime();
+    if (!isFinite(t)) return NaN;
+    if (d.getFullYear() !== Number(m[1]) || d.getMonth() !== Number(m[2]) - 1 || d.getDate() !== Number(m[3])) return NaN;
+    return t;
+  }
+
   /* 예약 알림 시각: 기기에서 고른 local 시각(date-time)을 절대 시각(UTC ISO)으로 담는다.
      - 해석할 수 없거나, 2000~2100년 밖이면 버린다(깨진 값이 서버까지 가지 않게).
      - 저장 형태는 항상 toISOString() 하나로 고정한다(두 폰·서버가 같은 순간을 본다). */
   function normRemindAt(v) {
     var s = (v === null || v === undefined) ? '' : String(v).trim();
     if (!s) return '';
-    var t = Date.parse(s);
-    if (!isFinite(t)) return '';
+    var t;
+    if (LOCAL_DT_RE.test(s)) {
+      // 모양은 맞는데 13월·32일처럼 값이 틀리면 엔진이 다음 해로 넘겨 버릴 수 있어
+      // 직접 읽어 확인하고, 틀리면 그대로 버린다(Date.parse로 넘기지 않는다).
+      t = parseLocalDateTime(s);
+      if (!isFinite(t)) return '';
+    } else {
+      t = Date.parse(s);
+      if (!isFinite(t)) return '';
+    }
     if (t < Date.UTC(2000, 0, 1) || t > Date.UTC(2100, 0, 1)) return '';
     return new Date(t).toISOString();
   }
@@ -224,7 +252,10 @@
       }
     } else if (sec === 'plans') {
       it.title = str(raw.title, 80).trim();
-      it.when = parseDateKey(raw.when) ? raw.when : '';
+      // 날짜는 항상 'YYYY-MM-DD'로 다시 적는다(앞뒤 공백·다른 표기가 들어오면
+      // 문자열 비교로 하는 정렬·지난 날짜 판정이 어긋나기 때문)
+      var when = parseDateKey(raw.when);
+      it.when = when ? keyOf(when) : '';
       it.memo = str(raw.memo, 200).trim();
       it.link = safeLink(raw.link);
       var pl = normPlace(raw.place);
@@ -232,7 +263,8 @@
       it.done = !!raw.done;
     } else if (sec === 'anniversaries') {
       it.title = str(raw.title, 80).trim();
-      it.date = parseDateKey(raw.date) ? raw.date : '';
+      var date = parseDateKey(raw.date);
+      it.date = date ? keyOf(date) : '';
       it.yearly = !!raw.yearly;
     } else {
       it.author = normUser(raw.author);
@@ -715,6 +747,7 @@
     REMIND_TO: REMIND_TO,
     normRemindAt: normRemindAt,
     normRemindTo: normRemindTo,
+    parseLocalDateTime: parseLocalDateTime,
     TABS: TABS,
     DEFAULT_TAB: DEFAULT_TAB,
     normTab: normTab,

@@ -38,6 +38,35 @@ function json(body: unknown, status = 200): Response {
   });
 }
 
+/* ---------- 시간 제한 (v1.8.10) ----------
+   푸시 서비스나 DB가 응답하지 않으면 함수가 통째로 끝날 때까지 매달려
+   그 회차의 알림을 놓친다. 모든 외부 요청에 시간을 건다. */
+const FETCH_TIMEOUT_MS = 10000;
+
+function fetchT(url: string, init: RequestInit = {}, ms = FETCH_TIMEOUT_MS): Promise<Response> {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => { try { ctrl.abort(); } catch (_) { /* 무시 */ } }, ms);
+  return fetch(url, { ...init, signal: ctrl.signal }).finally(() => { clearTimeout(timer); });
+}
+
+/* ---------- 푸시 구독 주소 검사 (SSRF 차단, v1.8.10) ----------
+   endpoint는 anon 키로도 고칠 수 있는 표에서 읽으므로, 내부 주소로 바꿔 두면
+   이 함수가 그 주소로 요청을 보내는 통로가 된다. 실제 푸시 서비스 모양만 통과시킨다. */
+function isPushEndpoint(v: unknown): boolean {
+  const s = String(v || '').trim();
+  if (!s || s.length > 1200) return false;
+  let u: URL;
+  try { u = new URL(s); } catch (_) { return false; }
+  if (u.protocol !== 'https:') return false;
+  if (u.username || u.password) return false;
+  if (u.port && u.port !== '443') return false;
+  const host = u.hostname.toLowerCase();
+  if (!host) return false;
+  if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local') || host.endsWith('.internal')) return false;
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host) || host.indexOf('[') >= 0 || host.indexOf(':') >= 0) return false;
+  return true;
+}
+
 /* ---------- base64url ---------- */
 function b64uToBytes(input: string): Uint8Array {
   const s = String(input || '').replace(/-/g, '+').replace(/_/g, '/');
@@ -146,9 +175,10 @@ async function encryptPayload(payload: Uint8Array, p256dh: Uint8Array, authSecre
 type Sub = { id: string; endpoint: string; p256dh: string; auth: string; user_name?: string | null };
 
 async function sendOne(sub: Sub, payload: string): Promise<{ id: string; status: number; ok: boolean; error?: string }> {
+  if (!isPushEndpoint(sub.endpoint)) return { id: sub.id, status: 0, ok: false, error: 'invalid_endpoint' };
   const body = await encryptPayload(enc.encode(payload), b64uToBytes(sub.p256dh), b64uToBytes(sub.auth));
   const authorization = await vapidAuthorization(sub.endpoint);
-  const res = await fetch(sub.endpoint, {
+  const res = await fetchT(sub.endpoint, {
     method: 'POST',
     headers: {
       Authorization: authorization,
@@ -219,7 +249,7 @@ function cronAllowed(req: Request): boolean {
 }
 
 async function collectDue(): Promise<{ due: Due[]; rooms: number; items: number; skipped: number }> {
-  const res = await fetch(supaRest('couple_board?select=room,data'), { headers: serviceHeaders() });
+  const res = await fetchT(supaRest('couple_board?select=room,data'), { headers: serviceHeaders() });
   if (!res.ok) throw new Error('board_read_failed:' + res.status);
   const rows = (await res.json()) as Array<{ room: string; data: any }>;
 
@@ -248,7 +278,8 @@ async function collectDue(): Promise<{ due: Due[]; rooms: number; items: number;
         memo: String(raw.memo || '').slice(0, 120),
         remind_at: new Date(ms).toISOString(),
         remind_ms: ms,
-        target_user: String(raw.remindTo || '모두'),
+        // 알림 제목에 그대로 들어가므로 길이를 막아 둔다( payload가 커지지 않게).
+        target_user: String(raw.remindTo || '모두').slice(0, 20),
       });
     }
   }
@@ -263,7 +294,7 @@ async function sentLog(room: string, ids: string[]): Promise<Set<string>> {
     'todo_reminder_log?select=todo_id,remind_at&room=eq.' + encodeURIComponent(room) +
     '&todo_id=in.(' + filter + ')',
   );
-  const res = await fetch(url, { headers: serviceHeaders() });
+  const res = await fetchT(url, { headers: serviceHeaders() });
   if (!res.ok) return out; // 표가 아직 없어도 발송은 계속(중복 방지는 다음 기회에)
   const rows = (await res.json()) as Array<{ todo_id: string; remind_at: string }>;
   for (const r of Array.isArray(rows) ? rows : []) {
@@ -273,7 +304,7 @@ async function sentLog(room: string, ids: string[]): Promise<Set<string>> {
 }
 
 async function logSent(entry: Due, devices: number): Promise<boolean> {
-  const res = await fetch(supaRest('todo_reminder_log?on_conflict=room,todo_id,remind_at'), {
+  const res = await fetchT(supaRest('todo_reminder_log?on_conflict=room,todo_id,remind_at'), {
     method: 'POST',
     headers: serviceHeaders({ Prefer: 'resolution=ignore-duplicates,return=minimal' }),
     body: JSON.stringify([{
@@ -289,7 +320,7 @@ async function logSent(entry: Due, devices: number): Promise<boolean> {
 }
 
 async function subsForRoom(room: string): Promise<Sub[]> {
-  const res = await fetch(
+  const res = await fetchT(
     supaRest('push_subscriptions?select=id,endpoint,p256dh,auth,user_name&room=eq.' + encodeURIComponent(room)),
     { headers: serviceHeaders() },
   );
@@ -300,7 +331,7 @@ async function subsForRoom(room: string): Promise<Sub[]> {
 
 async function dropStale(ids: string[]): Promise<number> {
   if (!ids.length) return 0;
-  const res = await fetch(supaRest('push_subscriptions?id=in.(' + ids.join(',') + ')'), {
+  const res = await fetchT(supaRest('push_subscriptions?id=in.(' + ids.join(',') + ')'), {
     method: 'DELETE',
     headers: serviceHeaders({ Prefer: 'return=minimal' }),
   });
@@ -377,7 +408,7 @@ Deno.serve(async (req: Request) => {
     if (!subsCache.has(entry.room)) subsCache.set(entry.room, await subsForRoom(entry.room));
     const all = subsCache.get(entry.room) || [];
     const target = entry.target_user && entry.target_user !== '모두' ? entry.target_user : '';
-    const targets = all.filter((s) => s && s.endpoint && (!target || s.user_name === target));
+    const targets = all.filter((s) => s && s.endpoint && isPushEndpoint(s.endpoint) && (!target || s.user_name === target));
 
     const bodyText = reminderBody(entry.title, entry.memo);
     const payload = JSON.stringify({
@@ -416,7 +447,17 @@ Deno.serve(async (req: Request) => {
   // 오래된 기록 정리(60일). 표가 없거나 권한이 없으면 조용히 넘어간다.
   try {
     const cutoff = new Date(Date.now() - 60 * 24 * 3600 * 1000).toISOString();
-    await fetch(supaRest('todo_reminder_log?remind_at=lt.' + encodeURIComponent(cutoff)), {
+    await fetchT(supaRest('todo_reminder_log?remind_at=lt.' + encodeURIComponent(cutoff)), {
+      method: 'DELETE',
+      headers: serviceHeaders({ Prefer: 'return=minimal' }),
+    });
+  } catch (_) { /* 무시 */ }
+  // 푸시 사진(push_photos)의 만료분도 이 회차에 함께 정리한다(v1.8.10).
+  // 사진을 보낸 기기가 사라져 notify-room의 정리가 멈춰도 표가 무한정 커지지 않게,
+  // 1분마다 도는 이 함수가 맡는다. 실패해도 알림 발송에는 영향이 없다.
+  try {
+    const nowIso = new Date().toISOString();
+    await fetchT(supaRest('push_photos?expires_at=lt.' + encodeURIComponent(nowIso)), {
       method: 'DELETE',
       headers: serviceHeaders({ Prefer: 'return=minimal' }),
     });
