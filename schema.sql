@@ -186,6 +186,33 @@ create index if not exists todo_reminder_log_room_idx on public.todo_reminder_lo
 alter table public.todo_reminder_log enable row level security;
 grant select, insert, delete on public.todo_reminder_log to service_role;
 
+-- 7-b-2) 푸시 알림 사진 미리보기 표 (v1.8.9) ------------------
+--  Web Push payload는 4KB 제한이라 사진 data URL을 알림에 직접 넣을 수 없습니다.
+--  그래서 notify-room 이 사진을 1시간짜리 난수 토큰과 함께 여기에만 넣고,
+--  push-photo 가 ?t=<토큰> 으로만 그 바이트를 돌려줍니다.
+--  · 행은 notify-room 이 만료분을 지우고, push-photo 는 만료된 토큰에 아무것도 주지 않습니다.
+--  · anon/authenticated 에게는 열지 않습니다(RLS + 정책 없음 = service_role 전용).
+create table if not exists public.push_photos (
+  token       text        primary key,
+  room        text        not null,
+  mime        text        not null default 'image/jpeg',
+  data_base64 text        not null,
+  created_at  timestamptz not null default now(),
+  expires_at  timestamptz not null default now() + interval '1 hour'
+);
+
+comment on table  public.push_photos             is '우리 보드: 푸시 알림 사진 미리보기(1시간 임시 보관)';
+comment on column public.push_photos.token       is '추측 불가 난수 토큰(32바이트 base64url) — 이 토큰으로만 열림';
+comment on column public.push_photos.data_base64 is 'data:image/...;base64, 뒤의 본문';
+comment on column public.push_photos.expires_at  is '이 시각이 지나면 push-photo가 404';
+
+create index if not exists push_photos_expires_idx on public.push_photos (expires_at);
+
+alter table public.push_photos enable row level security;
+-- 정책을 만들지 않는다 → anon·authenticated 는 읽고 쓸 수 없다.
+revoke all on public.push_photos from anon, authenticated;
+grant select, insert, delete on public.push_photos to service_role;
+
 -- 7-c) 예약 알림을 정시에 보내기 (pg_cron + pg_net) ---------
 --  Supabase 무료 플랜에서도 pg_cron·pg_net 을 쓸 수 있습니다(아래 8) 참고).
 --  아래 두 줄은 프로젝트마다 값이 달라서 주석으로 두었습니다. SQL Editor 에서
@@ -229,6 +256,8 @@ order by updated_at desc;
 --    (두 분 폰의 ⚙️ 설정에 같은 값을 넣으면 됩니다.)
 --  · 카드번호·비밀번호·주민번호 같은 민감 정보는 이 보드에 적지 마세요.
 --  · push_subscriptions 에는 기기 구독 주소·공개 키만 들어갑니다(알림 내용·비밀번호 없음).
+--  · push_photos 에는 알림에 붙일 사진 한 장이 1시간만 머물고, 32바이트 난수 토큰을
+--    아는 쪽(푸시 서비스가 가져간 주소)만 볼 수 있습니다. anon 키로는 읽을 수 없습니다.
 --  · 더 엄격하게 하려면 Supabase Auth 로 로그인을 붙이고 정책을
 --    auth.uid() 기준으로 바꾸면 됩니다. (앱은 anon 키 방식만 지원)
 -- ============================================================

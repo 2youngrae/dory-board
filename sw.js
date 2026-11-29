@@ -4,16 +4,16 @@
    푸시(push) 알림 표시와 알림 클릭 시 앱 열기를 담당합니다. */
 'use strict';
 
-var VERSION = 'v1.8.8';
+var VERSION = 'v1.8.9';
 var STATIC_CACHE = 'couple-board-static-' + VERSION;
 var RUNTIME_CACHE = 'couple-board-runtime-' + VERSION;
 
 var PRECACHE = [
   './',
   './index.html',
-  './styles.css?v=24',
-  './core.js?v=24',
-  './app.js?v=24',
+  './styles.css?v=25',
+  './core.js?v=25',
+  './app.js?v=25',
   './manifest.json',
   './badge-96.png?v=23',
   './logo-72.png?v=18',
@@ -103,7 +103,9 @@ self.addEventListener('message', function (event) {
 
 /* ================= 푸시 알림 ================= */
 
-// 알림 내용은 앱이 보낸 JSON: { title, body, tag, url, icon }
+// 알림 내용은 앱이 보낸 JSON: { title, body, tag, url, icon, image }
+//   image(v1.8.9): 첨부사진 미리보기 — 서버(push-photo)가 만든 HTTPS 주소만 받는다.
+//   url: 알림을 누를 때 열 탭(./#tab=todo 등).
 function readPushPayload(event) {
   if (!event.data) return {};
   try {
@@ -114,6 +116,12 @@ function readPushPayload(event) {
   }
 }
 
+/* 미리보기 사진 주소는 https만 허용한다(javascript:·data: 등 차단). */
+function safeImageUrl(v) {
+  var s = (v === null || v === undefined) ? '' : String(v).trim();
+  return /^https:\/\/[^\s]+$/i.test(s) ? s : '';
+}
+
 self.addEventListener('push', function (event) {
   var data = readPushPayload(event);
   var title = data.title || '도리 보드';
@@ -121,22 +129,30 @@ self.addEventListener('push', function (event) {
   var tag = data.tag || 'dory-board';
   var url = data.url || './';
 
-  event.waitUntil(
-    self.registration.showNotification(title, {
-      body: body,
-      icon: data.icon || './icon-192.png?v=18',
-      badge: './badge-96.png?v=23',
-      tag: tag,
-      renotify: true,
-      data: { url: url },
-      vibrate: [80, 40, 80],
-      lang: 'ko'
-    })
-  );
+  var options = {
+    body: body,
+    icon: data.icon || './icon-192.png?v=18',
+    badge: './badge-96.png?v=23',
+    tag: tag,
+    renotify: true,
+    data: { url: url },
+    vibrate: [80, 40, 80],
+    lang: 'ko',
+    /* v1.8.9: 안드로이드 알림의 '열기' 버튼. actions를 모르는 브라우저(iOS 사파리 포함)는
+       이 항목을 조용히 무시하므로 알림 자체는 그대로 뜬다. */
+    actions: [{ action: 'open', title: '열기' }]
+  };
+
+  // 사진이 있는 항목만 미리보기를 붙인다(없으면 image 키 자체를 넣지 않음).
+  var image = safeImageUrl(data.image);
+  if (image) options.image = image;
+
+  event.waitUntil(self.registration.showNotification(title, options));
 });
 
 self.addEventListener('notificationclick', function (event) {
   event.notification.close();
+  // 버튼(actions)을 눌렀는지, 알림 본문을 눌렀는지와 관계없이 같은 탭으로 연다.
   var target = (event.notification.data && event.notification.data.url) || './';
 
   function openOrFocus() {

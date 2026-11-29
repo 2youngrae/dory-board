@@ -189,6 +189,22 @@ function serviceHeaders(extra?: Record<string, string>): Record<string, string> 
   };
 }
 
+/* ---------- 알림 문구 (v1.8.9) ----------
+   제목: ⏰ {대상자}님, 할 일 시간이에요 / 모두면 ⏰ 같이 할 일 시간이에요
+   본문: {제목} (+ 메모를 ' · '로 이어 붙임) */
+function reminderTitle(target: string): string {
+  const who = String(target || '').trim();
+  if (!who || who === '모두') return '⏰ 같이 할 일 시간이에요';
+  return `⏰ ${who}님, 할 일 시간이에요`;
+}
+
+function reminderBody(title: string, memo: string): string {
+  return [String(title || '').trim(), String(memo || '').trim()]
+    .filter((x) => !!x)
+    .join(' · ')
+    .slice(0, 200) || '할 일 알림';
+}
+
 function supaRest(path: string): string {
   const base = (Deno.env.get('SUPABASE_URL') || '').replace(/\/+$/, '');
   return `${base}/rest/v1/${path}`;
@@ -363,12 +379,12 @@ Deno.serve(async (req: Request) => {
     const target = entry.target_user && entry.target_user !== '모두' ? entry.target_user : '';
     const targets = all.filter((s) => s && s.endpoint && (!target || s.user_name === target));
 
-    const bodyText = [entry.title, entry.memo].filter((x) => !!x).join(' · ').slice(0, 200) || '할 일 알림';
+    const bodyText = reminderBody(entry.title, entry.memo);
     const payload = JSON.stringify({
-      title: '⏰ 할 일 알림',
+      title: reminderTitle(entry.target_user),
       body: bodyText,
       tag: 'dory-remind-' + entry.todo_id,
-      url: './?tab=shopping',
+      url: './#tab=todo',
       icon: './icon-192.png',
     });
 

@@ -467,7 +467,13 @@
   var DEFAULT_TAB = 'shopping';
   /* 첫 탭은 v1.8에서 화면 이름이 '할 일'로 바뀌었지만 내부 id는 'shopping' 그대로다
      (Supabase JSONB 키·localStorage·기존 링크 호환). 새 이름의 주소도 받아 준다. */
-  var TAB_ALIASES = { todos: 'shopping', todo: 'shopping' };
+  /* v1.8.9: 알림에서 바로 넘길 짧은 이름도 받아 준다(date→데이트, note→쪽지). */
+  var TAB_ALIASES = {
+    todos: 'shopping', todo: 'shopping',
+    date: 'plans', dates: 'plans', plan: 'plans',
+    note: 'notes', memo: 'notes',
+    anniv: 'ann', anniversary: 'ann'
+  };
 
   function normTab(v) {
     var s = (v === null || v === undefined) ? '' : String(v).trim().toLowerCase();

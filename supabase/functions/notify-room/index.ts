@@ -10,8 +10,15 @@
 
    요청 (POST /functions/v1/notify-room)
      { "room": "mogo-dori-12", "exclude_endpoint": "<보낸 기기 endpoint>",
-       "title": "🛒 장보기", "body": "모고도리 님이 '우유' 추가",
-       "tag": "dory-shopping", "url": "./" }
+       "title": "✅ 모고도리 · 할 일 추가", "body": "우유",
+       "tag": "dory-shopping", "url": "./#tab=todo",
+       "photo": "data:image/webp;base64,..." }   ← 선택(v1.8.9 사진 미리보기)
+
+   v1.8.9
+     · url은 앱의 탭 주소(./#tab=todo·date·ann·note)만 통과시킵니다.
+     · photo가 있으면 push_photos 표에 1시간짜리 임의 토큰으로 잠깐 보관하고,
+       그 토큰으로만 열리는 짧은 주소(push-photo)를 payload의 image로 보냅니다.
+       (Web Push payload는 4KB 제한이라 사진 data URL을 직접 넣을 수 없습니다)
    ========================================================================== */
 
 const corsHeaders: Record<string, string> = {
@@ -21,6 +28,23 @@ const corsHeaders: Record<string, string> = {
 };
 
 const enc = new TextEncoder();
+
+/* v1.8.9: 알림을 누르면 열 탭. 앱이 보내는 짧은 탭 주소만 허용한다(임의 주소 차단). */
+const ALLOWED_URLS = new Set([
+  './',
+  './#tab=todo', './#tab=date', './#tab=ann', './#tab=note',
+  './#tab=todos', './#tab=plans', './#tab=notes',
+]);
+
+function safeUrl(v: unknown): string {
+  const s = String(v || '').trim();
+  return ALLOWED_URLS.has(s) ? s : './';
+}
+
+/* 사진: 래스터 data URL 1장만(앱 core.safePhoto와 같은 정책). 400KB 상한. */
+const PHOTO_RE = /^data:image\/(jpeg|png|webp);base64,([A-Za-z0-9+/]+={0,2})$/;
+const PHOTO_MAX_LEN = 400000;
+const PHOTO_TTL_MS = 60 * 60 * 1000; // 알림이 뜨는 동안만 쓰면 되므로 1시간이면 충분
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -135,6 +159,49 @@ async function encryptPayload(payload: Uint8Array, p256dh: Uint8Array, authSecre
   return concat(salt, rs, new Uint8Array([asPublic.length]), asPublic, cipher);
 }
 
+/* ---------- 사진 미리보기 보관 (push_photos) ---------- */
+function randomToken(): string {
+  return bytesToB64u(crypto.getRandomValues(new Uint8Array(32))); // 43자, 추측 불가
+}
+
+async function storePhoto(room: string, dataUrl: unknown, supaUrl: string, serviceKey: string): Promise<string> {
+  const src = String(dataUrl || '');
+  if (!src || src.length > PHOTO_MAX_LEN) return '';
+  const m = PHOTO_RE.exec(src);
+  if (!m) return '';
+  const token = randomToken();
+  const now = Date.now();
+  const body = [{
+    token,
+    room,
+    mime: 'image/' + m[1],
+    data_base64: m[2],
+    expires_at: new Date(now + PHOTO_TTL_MS).toISOString(),
+  }];
+  const res = await fetch(`${supaUrl}/rest/v1/push_photos`, {
+    method: 'POST',
+    headers: {
+      apikey: serviceKey,
+      Authorization: `Bearer ${serviceKey}`,
+      'Content-Type': 'application/json',
+      Prefer: 'return=minimal',
+    },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    try { await res.body?.cancel(); } catch (_) { /* 무시 */ }
+    return '';
+  }
+  // 지난 사진은 이 기회에 정리한다(실패해도 알림 발송은 계속).
+  try {
+    await fetch(`${supaUrl}/rest/v1/push_photos?expires_at=lt.${encodeURIComponent(new Date(now).toISOString())}`, {
+      method: 'DELETE',
+      headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, Prefer: 'return=minimal' },
+    });
+  } catch (_) { /* 무시 */ }
+  return token;
+}
+
 /* ---------- 한 기기로 전송 ---------- */
 type Sub = { id: string; endpoint: string; p256dh: string; auth: string; user_name?: string | null };
 
@@ -188,8 +255,9 @@ Deno.serve(async (req: Request) => {
   const title = String(input?.title || '도리 보드').slice(0, 120);
   const bodyText = String(input?.body || '새 소식이 있어요').slice(0, 400);
   const tag = String(input?.tag || 'dory-board').slice(0, 60);
-  const url = String(input?.url || './').slice(0, 200);
+  const url = safeUrl(input?.url);
   const exclude = String(input?.exclude_endpoint || '');
+  const photo = input?.photo;
 
   const supaUrl = Deno.env.get('SUPABASE_URL') || '';
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
@@ -209,7 +277,15 @@ Deno.serve(async (req: Request) => {
 
   const subs = (await listRes.json()) as Sub[];
   const targets = (Array.isArray(subs) ? subs : []).filter((s) => s && s.endpoint && s.endpoint !== exclude);
-  const payload = JSON.stringify({ title, body: bodyText, tag, url, icon: './icon-192.png' });
+
+  // 사진이 있으면 보낼 기기가 있을 때만 짧은 주소로 만들어 둔다.
+  let image = '';
+  const photoToken = photo && targets.length ? await storePhoto(room, photo, supaUrl, serviceKey) : '';
+  if (photoToken) image = `${supaUrl.replace(/\/+$/, '')}/functions/v1/push-photo?t=${photoToken}`;
+
+  const payloadObj: Record<string, unknown> = { title, body: bodyText, tag, url, icon: './icon-192.png' };
+  if (image) payloadObj.image = image; // 사진이 없으면 image 키 자체를 넣지 않는다
+  const payload = JSON.stringify(payloadObj);
 
   const results = await Promise.all(
     targets.map(async (sub) => {
@@ -241,6 +317,7 @@ Deno.serve(async (req: Request) => {
     sent: results.filter((r) => r.ok).length,
     failed: results.filter((r) => !r.ok).length,
     removed,
+    image: !!image,
     results,
   });
 });

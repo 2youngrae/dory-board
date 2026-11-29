@@ -2279,12 +2279,13 @@
 
     setPushUI(push.state, '권한: ' + perm + ' · 테스트 알림 보내는 중…');
     ensureSW().then(function (reg) {
-      return reg.showNotification('🔔 내 폰 알림 테스트', {
-        body: '이 알림이 보이면 폰 설정은 정상이에요!',
+      return reg.showNotification('🔔 도리 보드 알림 테스트', {
+        body: '이 기기에서 알림이 정상으로 떠요!',
         icon: './icon-192.png?v=18',
         badge: './badge-96.png?v=23',
         tag: 'dory-local-test',
-        renotify: true
+        renotify: true,
+        data: { url: './#tab=todo' }
       });
     }).then(function () {
       var msg = '권한: ' + readPermission() + ' · 테스트 알림을 띄웠어요';
@@ -2302,16 +2303,77 @@
   }
 
   // 새로 추가된 항목을 같은 방의 다른 기기에 알립니다. (실패해도 보드 저장은 그대로)
+  /* v1.8.9: 알림 문구는 '누가 · 무엇을' 한 줄 제목 + 내용 한 줄로 통일한다.
+     - 제목: ✅ 작성자 · 할 일 추가 / 🗺️ 작성자 · 데이트 장소 / 💌 작성자 · 새 쪽지
+     - 본문: 제목(내용) + 담당자·마감·메모를 ' · '로 간결하게 이어 붙임
+     - url: 알림을 누르면 그 탭이 바로 열리도록 ./#tab=... 를 넘긴다. */
+  var PUSH_TAB_URL = {
+    shopping: './#tab=todo',
+    plans: './#tab=date',
+    anniversaries: './#tab=ann',
+    notes: './#tab=note'
+  };
+
+  /* 알림 한 줄에 넣을 값: 공백을 하나로 줄이고, 길면 자른다. 빈 값은 ''. */
+  function pushBrief(v, max) {
+    var s = String(v === null || v === undefined ? '' : v).replace(/\s+/g, ' ').trim();
+    if (!s) return '';
+    return s.length > max ? s.slice(0, max).trim() + '…' : s;
+  }
+  function pushJoin(parts) {
+    return (parts || []).filter(function (x) { return !!x; }).join(' · ');
+  }
+  /* '2026-12-09' → '12/9' (본문에 짧게) */
+  function pushDateKey(key) {
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(key || ''));
+    return m ? Number(m[2]) + '/' + Number(m[3]) : '';
+  }
+
   function pushMessageFor(sec, item) {
+    if (!item || !PUSH_TAB_URL[sec]) return null;
     var who = cfg.user || '상대';
-    var name = String(item.name || item.title || item.text || '').trim();
-    if (!name) return null;
-    if (name.length > 60) name = name.slice(0, 60) + '…';
-    if (sec === 'shopping') return { title: '✅ 할 일', body: who + " 님이 할 일에 '" + name + "' 추가" };
-    if (sec === 'plans') return { title: '🗓️ 데이트', body: who + " 님이 '" + name + "' 계획을 추가" };
-    if (sec === 'anniversaries') return { title: '🎉 기념일', body: who + " 님이 '" + name + "' 기념일을 추가" };
-    if (sec === 'notes') return { title: '💌 한줄 쪽지', body: who + ': ' + name };
-    return null;
+    var url = PUSH_TAB_URL[sec];
+    var base = { tag: 'dory-' + sec, url: url, icon: './icon-192.png' };
+
+    if (sec === 'shopping') {
+      var name = pushBrief(item.name, 60);
+      if (!name) return null;
+      var bits = [];
+      if (item.owner && item.owner !== '아무나') bits.push(item.owner + ' 담당');
+      if (item.remindAt) bits.push('⏰ ' + fmtRemind(item.remindAt));
+      if (item.memo) bits.push(pushBrief(item.memo, 40));
+      base.title = '✅ ' + who + ' · 할 일 추가';
+      base.body = pushJoin([name].concat(bits));
+      return base;
+    }
+    if (sec === 'plans') {
+      var title = pushBrief(item.title, 60);
+      var place = item.place && item.place.name ? pushBrief(item.place.name, 40) : '';
+      var head = place || title;
+      if (!head) return null;
+      var parts = [head];
+      var when = pushDateKey(item.when);
+      if (when) parts.push(when);
+      if (place && item.place && item.place.address) parts.push(pushBrief(item.place.address, 30));
+      else if (item.memo) parts.push(pushBrief(item.memo, 40));
+      base.title = '🗺️ ' + who + ' · 데이트 장소';
+      base.body = pushJoin(parts);
+      return base;
+    }
+    if (sec === 'anniversaries') {
+      var ann = pushBrief(item.title, 60);
+      if (!ann) return null;
+      var date = pushDateKey(item.date);
+      base.title = '🎉 ' + who + ' · 기념일';
+      base.body = pushJoin([ann, date]);
+      return base;
+    }
+    // 쪽지: 사진만 보낸 경우도 알린다.
+    var text = pushBrief(item.text, 80);
+    if (!text && !item.photo) return null;
+    base.title = '💌 ' + who + ' · 새 쪽지';
+    base.body = text || '사진을 보냈어요';
+    return base;
   }
 
   function notifyOthers(sec, item) {
@@ -2323,9 +2385,13 @@
       exclude_endpoint: (push.sub && push.sub.endpoint) || '',
       title: msg.title,
       body: msg.body,
-      tag: 'dory-' + sec,
-      url: './'
+      tag: msg.tag,
+      url: msg.url
     };
+    // v1.8.9: 사진이 있으면 서버가 짧은 주소의 미리보기(image)로 바꿔 보낸다.
+    //   (data URL을 push payload에 직접 넣으면 4KB 제한을 넘으므로 서버에 맡긴다)
+    var photo = C.safePhoto(item && item.photo);
+    if (photo) body.photo = photo;
     fetchJSON(sbBase() + '/functions/v1/notify-room', {
       method: 'POST',
       headers: sbHeaders(),
@@ -2958,6 +3024,8 @@
       setPushSub: function (s) { push.sub = s; setPushUI(s ? 'on' : 'off'); },
       enablePush: enablePush,
       notifyOthers: notifyOthers,
+      pushMessageFor: pushMessageFor,
+      pushTabUrl: PUSH_TAB_URL,
       pushMessageFor: pushMessageFor,
       loadPushState: loadPushState,
       importText: importFromText,
