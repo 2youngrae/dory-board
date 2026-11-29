@@ -4,17 +4,18 @@
    푸시(push) 알림 표시와 알림 클릭 시 앱 열기를 담당합니다. */
 'use strict';
 
-var VERSION = 'v1.8.6';
+var VERSION = 'v1.8.7';
 var STATIC_CACHE = 'couple-board-static-' + VERSION;
 var RUNTIME_CACHE = 'couple-board-runtime-' + VERSION;
 
 var PRECACHE = [
   './',
   './index.html',
-  './styles.css?v=22',
-  './core.js?v=22',
-  './app.js?v=22',
+  './styles.css?v=23',
+  './core.js?v=23',
+  './app.js?v=23',
   './manifest.json',
+  './badge-96.png?v=23',
   './logo-72.png?v=18',
   './icon-192.png?v=18',
   './icon-512.png?v=18',
@@ -124,7 +125,7 @@ self.addEventListener('push', function (event) {
     self.registration.showNotification(title, {
       body: body,
       icon: data.icon || './icon-192.png?v=18',
-      badge: './icon-192.png?v=18',
+      badge: './badge-96.png?v=23',
       tag: tag,
       renotify: true,
       data: { url: url },

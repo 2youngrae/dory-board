@@ -2153,7 +2153,7 @@
       return reg.showNotification('🔔 내 폰 알림 테스트', {
         body: '이 알림이 보이면 폰 설정은 정상이에요!',
         icon: './icon-192.png?v=18',
-        badge: './icon-192.png?v=18',
+        badge: './badge-96.png?v=23',
         tag: 'dory-local-test',
         renotify: true
       });
