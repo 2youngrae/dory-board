@@ -674,6 +674,7 @@ main {
   width: min(232px, 64vw);
 }
 .msg-photos[data-count="1"] { grid-template-columns: 1fr; }
+.msg-photos[data-count="3"] { grid-template-columns: repeat(3, 1fr); }
 .msg-photos[data-count="5"],
 .msg-photos[data-count="6"] { grid-template-columns: repeat(3, 1fr); width: min(252px, 70vw); }
 .bubble .msg-photos .thumb {
