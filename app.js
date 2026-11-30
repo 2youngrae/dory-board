@@ -709,31 +709,97 @@
     step(0);
   }
 
-  /* 목록 카드의 작은 썸네일 (누르면 크게 보기) */
-  function photoThumb(url, label) {
+  /* 목록 카드의 작은 썸네일 (누르면 크게 보기)
+     v1.8.14: 한 쪽지의 사진 여러 장을 넘겨 볼 수 있도록 묶음(group)과 순번(index)을 함께 넘긴다. */
+  function photoThumb(url, label, group, index) {
     var src = C.safePhoto(url);
     if (!src) return null;
+    var many = Array.isArray(group) && group.length > 1;
     return h('button', {
       className: 'thumb',
       attrs: { type: 'button', 'aria-label': (label || '사진') + ' 크게 보기' },
       on: {
         click: function (e) {
           if (e && e.stopPropagation) e.stopPropagation();
-          openLightbox(src, label || '사진');
+          if (many) openLightbox(group, typeof index === 'number' ? index : 0);
+          else openLightbox(src, label || '사진');
         }
       }
     }, [h('img', { attrs: { src: src, alt: '', loading: 'lazy', decoding: 'async' } })]);
   }
 
+  /* ================= 사진 크게 보기 (라이트박스) =================
+     v1.8.14: 여러 장이면 ‹ › 화살표·개수 표시·손가락 넘김·← → 키로 넘겨 본다.
+       openLightbox(url, alt)            → 한 장 (예전 호출 그대로)
+       openLightbox([url, url, url], 1)  → 여러 장, 두 번째(0부터)부터
+     배경(어두운 영역)을 누르면 닫히고, 사진·화살표·개수는 눌러도 닫히지 않는다. */
+  var lbPhotos = [];
+  var lbIndex = 0;
+  var lbAlt = '사진';
+  var lbSwipedAt = 0;
+
   function openLightbox(src, alt) {
     var box = $id('lightbox'), img = $id('lightboxImg');
-    var safe = C.safePhoto(src);
-    if (!box || !img || !safe) return;
-    img.setAttribute('src', safe);
-    img.setAttribute('alt', alt || '사진');
+    if (!box || !img) return;
+    var list = [], start = 0, label = '사진';
+    if (Array.isArray(src)) {
+      list = C.safePhotos(src);
+      start = (typeof alt === 'number' && isFinite(alt)) ? Math.floor(alt) : 0;
+    } else {
+      var one = C.safePhoto(src);
+      if (one) list = [one];
+      label = alt || '사진';
+    }
+    if (!list.length) return;
+    if (start < 0) start = 0;
+    if (start > list.length - 1) start = list.length - 1;
+    lbPhotos = list;
+    lbIndex = start;
+    lbAlt = label;
+    lbSwipedAt = 0;
+    showLightboxPhoto();
     box.classList.add('open');
     box.setAttribute('aria-hidden', 'false');
     document.body.style.overflow = 'hidden';
+  }
+
+  function showLightboxPhoto() {
+    var img = $id('lightboxImg');
+    var count = $id('lightboxCount');
+    var prev = $id('lightboxPrev');
+    var next = $id('lightboxNext');
+    if (!img || !lbPhotos.length) return;
+    var total = lbPhotos.length;
+    var many = total > 1;
+    img.setAttribute('src', lbPhotos[lbIndex]);
+    img.setAttribute('alt', lbAlt + (many ? ' (' + (lbIndex + 1) + '/' + total + ')' : ''));
+    if (count) { count.textContent = (lbIndex + 1) + ' / ' + total; count.hidden = !many; }
+    if (prev) prev.hidden = !many;
+    if (next) next.hidden = !many;
+    var box = $id('lightbox');
+    if (box) box.setAttribute('data-multi', many ? '1' : '0');
+  }
+
+  /* 다음(+1)·이전(-1) 사진. 끝에서 넘어가면 반대편으로 이어진다. 한 장이면 아무 것도 하지 않는다. */
+  function lbStep(delta) {
+    if (lbPhotos.length < 2) return false;
+    lbIndex = (lbIndex + delta + lbPhotos.length) % lbPhotos.length;
+    showLightboxPhoto();
+    return true;
+  }
+
+  /* 손가락 넘김: 가로로 40px 넘게, 세로 움직임보다 더 움직였을 때만 넘긴다.
+     (세로 스크롤·위아래 제스처와 헷갈리지 않게) 왼쪽으로 밀면 다음, 오른쪽으로 밀면 이전. */
+  function lightboxSwipe(dx, dy) {
+    if (!lightboxOpen()) return false;
+    if (Math.abs(dx) < 40 || Math.abs(dx) <= Math.abs(dy)) return false;
+    lbSwipedAt = Date.now();
+    return lbStep(dx < 0 ? 1 : -1);
+  }
+
+  function lightboxOpen() {
+    var b = $id('lightbox');
+    return !!(b && b.classList.contains('open'));
   }
 
   function closeLightbox() {
@@ -743,6 +809,12 @@
     box.setAttribute('aria-hidden', 'true');
     var img = $id('lightboxImg');
     if (img) img.removeAttribute('src');
+    lbPhotos = [];
+    lbIndex = 0;
+    var count = $id('lightboxCount');
+    if (count) { count.hidden = true; count.textContent = ''; }
+    if ($id('lightboxPrev')) $id('lightboxPrev').hidden = true;
+    if ($id('lightboxNext')) $id('lightboxNext').hidden = true;
     var sheet = $id('settingsSheet');
     if (!sheet || !sheet.classList.contains('open')) document.body.style.overflow = '';
   }
@@ -1666,9 +1738,10 @@
       var bubbleKids = [];
       if (photos.length > 1) {
         // v1.8.13: 여러 장이면 말풍선 안 격자(2~3열)로, 장마다 누르면 그 사진이 크게 열린다
+        // v1.8.14: 크게 보기에서 ‹ ›·손가락 넘김으로 이웃 사진을 이어서 본다(묶음 전체를 넘긴다)
         bubbleKids.push(h('div', { className: 'msg-photos', attrs: { 'data-count': photos.length } },
           photos.map(function (src, idx) {
-            return photoThumb(src, it.author + ' 님 사진 ' + (idx + 1));
+            return photoThumb(src, it.author + ' 님 사진 ' + (idx + 1), photos, idx);
           })));
       } else if (photos.length === 1) {
         bubbleKids.push(photoThumb(photos[0], it.author + ' 님 사진'));
@@ -2315,6 +2388,19 @@
   function sbEndpoint() {
     return sbBase() + '/rest/v1/couple_board';
   }
+  /* v1.8.14: anon 키는 이제 표(couple_board·push_subscriptions)에 직접 접근하지 못하고,
+     서버의 SECURITY DEFINER 함수(RPC) dory_*만 부를 수 있다. schema.sql 9) 참고.
+     (표를 직접 열어 두면 anon 키 + 방 코드를 아는 누구나 보드를 읽고 덮을 수 있었다) */
+  function rpcURL(name) {
+    return sbBase() + '/rest/v1/rpc/' + name;
+  }
+  function rpcCall(name, args, timeoutMs) {
+    return fetchJSON(rpcURL(name), {
+      method: 'POST',
+      headers: sbHeaders(),
+      body: JSON.stringify(args || {})
+    }, timeoutMs);
+  }
   function sbHeaders(extra) {
     var hh = {
       'apikey': cfg.supa.key,
@@ -2334,8 +2420,16 @@
     var lower = String(msg).toLowerCase();
     if (status === 0) return '네트워크에 연결하지 못했어요';
     if (status === 401 || status === 403 || lower.indexOf('invalid api key') >= 0) return 'Anon 키가 올바르지 않아요 (401)';
+    /* v1.8.14: 함수(RPC) 오류를 사람이 읽을 수 있는 말로 바꿔 준다. */
+    if (lower.indexOf('dory: room') >= 0) return '방 코드가 비어 있어요. 설정에서 방 코드를 채워 주세요';
+    if (lower.indexOf('could not find the function') >= 0 || lower.indexOf('function public.dory') >= 0) {
+      return '서버 준비(SQL)가 아직이에요. schema.sql(v1.8.14)을 실행해 주세요';
+    }
+    if (lower.indexOf('permission denied') >= 0) {
+      return '서버가 이 요청을 막았어요. schema.sql(v1.8.14)의 함수·권한 부분을 확인해 주세요';
+    }
     if (lower.indexOf('relation') >= 0 && lower.indexOf('does not exist') >= 0) return 'couple_board 테이블이 없어요. schema.sql을 실행해 주세요';
-    if (status === 404) return '테이블을 찾지 못했어요. schema.sql을 실행해 주세요';
+    if (status === 404) return '서버 함수를 찾지 못했어요. schema.sql(v1.8.14)을 실행해 주세요';
     if (lower.indexOf('row-level security') >= 0) return 'RLS 정책이 막고 있어요. schema.sql의 정책을 확인해 주세요';
     if (status === 400) return '요청 형식이 맞지 않아요 (400) ' + (msg ? '· ' + msg : '');
     return '동기화 실패 (' + status + ')' + (msg ? ' · ' + msg : '');
@@ -2368,15 +2462,14 @@
   }
 
   function pullRemote() {
-    var url = sbEndpoint() + '?select=room,data,updated_at,updated_by&room=eq.' + encodeURIComponent(roomCode());
-    return fetchJSON(url, { method: 'GET', headers: sbHeaders(), cache: 'no-store' });
+    return rpcCall('dory_get_board', { p_room: roomCode() });
   }
 
   /* v1.8.12: 가벼운 확인용 — 행의 updated_at만 받는다(약 100바이트).
-     바뀐 것이 없으면 큰 data를 내려받지 않는다(5초 폴링 통신량 절약). */
+     바뀐 것이 없으면 큰 data를 내려받지 않는다(5초 폴링 통신량 절약).
+     v1.8.14: 표 직접 읽기 대신 RPC(dory_get_board_stamp)로 받는다. */
   function pullRemoteStamp() {
-    var url = sbEndpoint() + '?select=updated_at&room=eq.' + encodeURIComponent(roomCode());
-    return fetchJSON(url, { method: 'GET', headers: sbHeaders(), cache: 'no-store' });
+    return rpcCall('dory_get_board_stamp', { p_room: roomCode() });
   }
 
   /* updated_at 비교용 키: 서버 표기(+00:00, 밀리초 생략 등)가 달라도 같은 순간이면
@@ -2417,17 +2510,10 @@
   }
 
   function pushRemote() {
-    var body = [{
-      room: roomCode(),
-      data: board,
-      updated_at: new Date().toISOString(),
-      updated_by: cfg.user
-    }];
-    var url = sbEndpoint() + '?on_conflict=room&select=updated_at';
-    return fetchJSON(url, {
-      method: 'POST',
-      headers: sbHeaders({ 'Prefer': 'resolution=merge-duplicates,return=representation' }),
-      body: JSON.stringify(body)
+    return rpcCall('dory_upsert_board', {
+      p_room: roomCode(),
+      p_data: board,
+      p_updated_by: cfg.user
     });
   }
 
@@ -2759,9 +2845,12 @@
     var msg = '';
     try { msg = (data && (data.message || data.hint || data.details)) || ''; } catch (e) { msg = ''; }
     var lower = String(msg).toLowerCase();
+    if (lower.indexOf('could not find the function') >= 0 || lower.indexOf('function public.dory') >= 0) {
+      return '서버 준비(SQL)가 아직이에요. schema.sql(v1.8.14)을 실행해 주세요';
+    }
     if (lower.indexOf('relation') >= 0 && lower.indexOf('does not exist') >= 0) return 'push_subscriptions 표가 없어요. schema.sql을 다시 실행해 주세요';
     if (status === 401 || status === 403) return '인증이 막혔어요 (401/403). 설정의 Anon 키를 확인해 주세요';
-    if (status === 404) return 'push_subscriptions 표를 찾지 못했어요. schema.sql을 다시 실행해 주세요';
+    if (status === 404) return '알림 저장 함수를 찾지 못했어요. schema.sql(v1.8.14)을 다시 실행해 주세요';
     return '알림 저장 실패 (' + status + ')' + (msg ? ' · ' + msg : '');
   }
 
@@ -2770,21 +2859,13 @@
     var json = sub.toJSON ? sub.toJSON() : {};
     var keys = json.keys || {};
     if (!keys.p256dh || !keys.auth) return Promise.reject(new Error('구독 키를 읽지 못했어요'));
-    var row = {
-      room: roomCode(),
-      endpoint: sub.endpoint,
-      p256dh: keys.p256dh,
-      auth: keys.auth,
-      user_name: cfg.user,
-      updated_at: new Date().toISOString()
-    };
-    var url = sbBase() + '/rest/v1/push_subscriptions?on_conflict=endpoint';
-    /* fetchJSON 자체에도 12초 제한이 있지만, 여기서도 같은 값을 못 박아 두고
-       시간 초과는 사용자가 읽을 수 있는 문구로 바꿔 준다. */
-    return fetchJSON(url, {
-      method: 'POST',
-      headers: sbHeaders({ 'Prefer': 'resolution=merge-duplicates,return=minimal' }),
-      body: JSON.stringify([row])
+    /* v1.8.14: 표 직접 쓰기 대신 RPC(dory_upsert_push_sub). 기기 주소(endpoint)가 이미 있으면 갱쳌다. */
+    return rpcCall('dory_upsert_push_sub', {
+      p_room: roomCode(),
+      p_user_name: cfg.user,
+      p_endpoint: sub.endpoint,
+      p_p256dh: keys.p256dh,
+      p_auth: keys.auth
     }, PUSH_STEP_TIMEOUT).then(function (res) {
       if (!res.ok) throw new Error(pushError(res.status, res.data));
       writeLS(LS_PUSH_USER, cfg.user);
@@ -2797,11 +2878,9 @@
 
   function deletePushSubscription(endpoint) {
     if (!syncConfigured() || !endpoint) return Promise.resolve(false);
-    var url = sbBase() + '/rest/v1/push_subscriptions?endpoint=eq.' + encodeURIComponent(endpoint);
-    return fetchJSON(url, {
-      method: 'DELETE',
-      headers: sbHeaders({ 'Prefer': 'return=minimal' })
-    }).then(function (res) { return res.ok; }, function () { return false; });
+    /* v1.8.14: RPC(dory_delete_push_sub) — 이 방의 이 기기 구독만 지운다. */
+    return rpcCall('dory_delete_push_sub', { p_room: roomCode(), p_endpoint: endpoint })
+      .then(function (res) { return res.ok; }, function () { return false; });
   }
 
   function enablePush() {
@@ -3017,11 +3096,12 @@
       base.body = pushJoin([ann, date]);
       return base;
     }
-    // 쪽지: 사진만 보낸 경우도 알린다.
+    // 쪽지: 사진만 보낸 경우도 알린다. 글자가 없으면 사진 장수로 미리보기를 채운다(v1.8.14).
     var text = pushBrief(item.text, 80);
-    if (!text && !item.photo) return null;
+    var photos = C.notePhotos(item);
+    if (!text && !photos.length) return null;
     base.title = '💌 ' + who + ' · 새 쪽지';
-    base.body = text || '사진을 보냈어요';
+    base.body = text || (photos.length > 1 ? '📷 사진 ' + photos.length + '장' : '📷 사진');
     return base;
   }
 
@@ -3447,14 +3527,17 @@
       e.preventDefault();
       var el = $id('noteText');
       var text = (el.value || '').trim();
-      if (!text) { el.focus(); return; }
+      // v1.8.14: 글자 없이 사진만 보내도 된다. 둘 다 비어 있으면 보내지 않고 입력칸으로 안내.
+      var hasPhotos = C.safePhotos(notePicker).length > 0;
+      if (!text && !hasPhotos) { el.focus(); return; }
       // v1.8.13: 사진은 보낼 때 한 번에 꺼낸다(여러 장이면 photos 배열, 첫 장은 photo로도 남김)
       var picked = takeNotePhotos();
+      if (!text && !picked.length) { el.focus(); return; }
       addItem('notes', { author: cfg.user, text: text, photo: picked[0] || '', photos: picked });
       markChatReadIfVisible(); // 내가 보낸 쪽지까지는 읽은 것으로 쳐서 내 쪽지 '1'이 엉키지 않게
       el.value = '';
       el.focus();
-      toast('쪽지를 남겼어요 💌');
+      toast(!text ? '사진을 보냈어요 📷' : '쪽지를 남겼어요 💌');
     });
 
     // 설정 시트
@@ -3466,6 +3549,11 @@
     if ($id('editBackdrop')) $id('editBackdrop').addEventListener('click', closeEditSheet);
 
     document.addEventListener('keydown', function (e) {
+      // 크게 보기가 떠 있으면 ← → 로 사진을 넘긴다(입력칸에서는 동작하지 않는다).
+      if (lightboxOpen()) {
+        if (e.key === 'ArrowRight') { if (lbStep(1) && e.preventDefault) e.preventDefault(); return; }
+        if (e.key === 'ArrowLeft') { if (lbStep(-1) && e.preventDefault) e.preventDefault(); return; }
+      }
       if (e.key !== 'Escape') return;
       // 확인 모달이 떠 있는 Escape는 그 모달만 닫는다(위 핸들러).
       // 그대로 두면 삭제 확인을 취소했는데 뒤의 수정 시트까지 닫혀 고친 내용을 잃는다.
@@ -3498,14 +3586,34 @@
       renderPhotoPreview(sec);
     });
 
-    // 사진 크게 보기 닫기
+    // 사진 크게 보기: 배경 탭·✕·‹ ›·손가락 넘김 (v1.8.14)
     var lightbox = $id('lightbox');
     if (lightbox) {
       lightbox.addEventListener('click', function (e) {
-        if (!e || e.target === lightbox) closeLightbox();
+        if (!e || e.target !== lightbox) return;      // 사진·화살표·개수를 눌러도 닫히지 않는다
+        if (Date.now() - lbSwipedAt < 450) return;    // 넘기는 손가락이 만든 클릭으로 닫히지 않게
+        closeLightbox();
       });
+      var lbStart = null;
+      lightbox.addEventListener('touchstart', function (e) {
+        var t = e && e.touches && e.touches[0];
+        if (!t) { lbStart = null; return; }
+        lbStart = { x: t.clientX, y: t.clientY };
+      }, { passive: true });
+      lightbox.addEventListener('touchend', function (e) {
+        var start = lbStart;
+        lbStart = null;
+        var t = e && e.changedTouches && e.changedTouches[0];
+        if (!start || !t) return;
+        var dx = t.clientX - start.x, dy = t.clientY - start.y;
+        if (Math.abs(dx) < 40 || Math.abs(dx) <= Math.abs(dy)) return;
+        if (e.preventDefault) e.preventDefault();   // 끌어 넘긴 뒤 따라오는 클릭을 막는다
+        lightboxSwipe(dx, dy);
+      }, { passive: false });
     }
     if ($id('lightboxClose')) $id('lightboxClose').addEventListener('click', closeLightbox);
+    if ($id('lightboxPrev')) $id('lightboxPrev').addEventListener('click', function () { lbStep(-1); });
+    if ($id('lightboxNext')) $id('lightboxNext').addEventListener('click', function () { lbStep(1); });
 
     // 동기화 설정
     $id('sbSave').addEventListener('click', function () {
@@ -3835,7 +3943,25 @@
       convertHeic: convertHeic,
       openLightbox: openLightbox,
       closeLightbox: closeLightbox,
-      lightboxOpen: function () { var b = $id('lightbox'); return !!(b && b.classList.contains('open')); },
+      lightboxOpen: lightboxOpen,
+      /* v1.8.14: 여러 장 사진 크게 보기 — 테스트·진단용 */
+      lightbox: {
+        step: lbStep,
+        swipe: lightboxSwipe,
+        state: function () {
+          var count = $id('lightboxCount'), prev = $id('lightboxPrev'), next = $id('lightboxNext'), img = $id('lightboxImg');
+          return {
+            open: lightboxOpen(),
+            total: lbPhotos.length,
+            index: lbIndex,
+            count: count ? count.textContent : '',
+            countHidden: count ? !!count.hidden : true,
+            prevHidden: prev ? !!prev.hidden : true,
+            nextHidden: next ? !!next.hidden : true,
+            src: img && img.hasAttribute('src') ? img.getAttribute('src') : ''
+          };
+        }
+      },
       /* v1.8.8: 확인 모달 */
       confirmOpen: function () { return confirmUI.open; },
       confirmQueued: function () { return confirmUI.queue.length; },

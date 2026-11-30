@@ -548,6 +548,47 @@ main {
   place-items: center;
 }
 
+/* ---------- 사진 여러 장 넘기기 (v1.8.14) ---------- */
+.lightbox img {
+  user-select: none;
+  -webkit-user-drag: none;
+  touch-action: pan-y;
+}
+.lightbox-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, .16);
+  color: #fff;
+  font-size: 26px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  z-index: 2;
+}
+.lightbox-nav:active { background: rgba(255, 255, 255, .28); }
+.lightbox-nav.prev { left: calc(8px + var(--sal)); }
+.lightbox-nav.next { right: calc(8px + var(--sar)); }
+.lightbox-count {
+  position: absolute;
+  left: 50%;
+  bottom: calc(16px + var(--sab));
+  transform: translateX(-50%);
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, .45);
+  color: #fff;
+  font-size: 13px;
+  letter-spacing: .02em;
+  z-index: 2;
+}
+.lightbox-nav[hidden],
+.lightbox-count[hidden] { display: none; }
+
 /* ---------- 기념일 ---------- */
 .ann {
   display: flex;

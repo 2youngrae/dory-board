@@ -388,8 +388,11 @@
         if (!n.id || seen[n.id]) n.id = newId();
         seen[n.id] = true;
         // 필수 값이 비어 있는 항목은 버린다(삭제 표시는 유지)
+        // v1.8.14: 쪽지는 글이 비어 있어도 사진이 있으면 살린다(사진만 보낸 쪽지).
         var must = sections[sec];
-        if (!n[must] && !n.deleted) continue;
+        var keep = !!n[must] || !!n.deleted;
+        if (!keep && sec === 'notes') keep = !!(n.photo || (n.photos && n.photos.length));
+        if (!keep) continue;
         list.push(n);
       }
       out[sec] = list;
@@ -664,7 +667,10 @@
       next.createdAt = num(cur.createdAt) || next.createdAt;
       next.updatedAt = num(now) || Date.now();
       if (cur.deleted) next.deleted = true;
-      if (!next[MUST_KEY[sec]]) return out;
+      // v1.8.14: 쪽지는 글이 비어 있어도 사진이 있으면 고칠 수 있다.
+      var mustOk = !!next[MUST_KEY[sec]];
+      if (!mustOk && sec === 'notes') mustOk = !!(next.photo || (next.photos && next.photos.length));
+      if (!mustOk) return out;
       list[i] = next;
       return out;
     }

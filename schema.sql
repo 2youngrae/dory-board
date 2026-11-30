@@ -1,5 +1,5 @@
 -- ============================================================
---  우리 보드 (couple-board) · Supabase 스키마 v1.8
+--  우리 보드 (couple-board) · Supabase 스키마 v1.8.14
 --
 --  사용법
 --   1) https://supabase.com 에서 무료 프로젝트를 만든다 (2분)
@@ -41,42 +41,25 @@ create trigger trg_couple_board_touch
   for each row execute function public.couple_board_touch();
 
 -- 3) RLS (행 수준 보안) --------------------------------------
---  앱은 로그인 없이 anon 키로 접근합니다. 그래서 "이 표에 한해" 읽기/쓰기를
---  허용하고, 나머지 데이터는 건드릴 수 없게 합니다.
+--  앱은 로그인 없이 anon 키로 접근합니다. v1.8.14부터는 anon이 이 표를
+--  직접 읽거나 쓰지 못하고, 아래 9)의 함수(RPC) dory_*만 부를 수 있습니다.
+--  (표를 직접 열어 두면 anon 키와 방 코드를 아는 누구나 보드를 읽고 덮을 수 있었습니다)
 alter table public.couple_board enable row level security;
 
+-- v1.8.14: anon·authenticated용 직접 접근 정책은 만들지 않습니다(= 모두 막힘).
+-- 예전 버전을 먼저 실행해 정책이 남아 있다면 지웁니다.
 drop policy if exists couple_board_read   on public.couple_board;
 drop policy if exists couple_board_insert on public.couple_board;
 drop policy if exists couple_board_update on public.couple_board;
-
-create policy couple_board_read
-  on public.couple_board for select
-  to anon, authenticated
-  using (true);
-
-create policy couple_board_insert
-  on public.couple_board for insert
-  to anon, authenticated
-  with check (true);
-
-create policy couple_board_update
-  on public.couple_board for update
-  to anon, authenticated
-  using (true)
-  with check (true);
-
--- 삭제는 앱에서 쓰지 않습니다(항목 삭제는 deleted 표시). 필요하면 아래 주석 해제.
--- create policy couple_board_delete
---   on public.couple_board for delete
---   to anon, authenticated
---   using (true);
+drop policy if exists couple_board_delete on public.couple_board;
 
 -- 4) 권한 ----------------------------------------------------
 grant usage on schema public to anon, authenticated;
-grant select, insert, update on public.couple_board to anon, authenticated;
--- Edge Function(예약 알림)이 보드를 읽어야 하므로 service_role 도 읽게 둡니다.
+-- v1.8.14: 표 권한은 회수하고 함수 실행 권한만 남깁니다(9) 참고).
+revoke all on public.couple_board from anon, authenticated;
+-- Edge Function(예약 알림·푸시)이 보드를 읽고 써야 하므로 service_role 은 그대로 둡니다.
 grant usage on schema public to service_role;
-grant select on public.couple_board to service_role;
+grant select, insert, update, delete on public.couple_board to service_role;
 
 -- 5) 실시간(Realtime) 발행 — 선택 사항 -----------------------
 --  앱은 5초 폴링으로도 동작합니다. 나중에 실시간 구독을 붙일 때 사용하세요.
@@ -127,34 +110,16 @@ create index if not exists push_subscriptions_room_idx on public.push_subscripti
 
 alter table public.push_subscriptions enable row level security;
 
+-- v1.8.14: anon의 직접 읽기·쓰기·삭제 정책을 두지 않습니다(9)의 함수만 사용).
 drop policy if exists push_subscriptions_read   on public.push_subscriptions;
 drop policy if exists push_subscriptions_insert on public.push_subscriptions;
 drop policy if exists push_subscriptions_update on public.push_subscriptions;
 drop policy if exists push_subscriptions_delete on public.push_subscriptions;
 
-create policy push_subscriptions_read
-  on public.push_subscriptions for select
-  to anon, authenticated
-  using (true);
-
-create policy push_subscriptions_insert
-  on public.push_subscriptions for insert
-  to anon, authenticated
-  with check (true);
-
-create policy push_subscriptions_update
-  on public.push_subscriptions for update
-  to anon, authenticated
-  using (true)
-  with check (true);
-
--- 알림 끄기는 이 기기 행을 지우는 일이라 삭제를 허용합니다(구독 정보만 들어 있음).
-create policy push_subscriptions_delete
-  on public.push_subscriptions for delete
-  to anon, authenticated
-  using (true);
-
-grant select, insert, update, delete on public.push_subscriptions to anon, authenticated, service_role;
+-- 표 권한도 회수합니다(함수는 SECURITY DEFINER라 영향 없음).
+revoke all on public.push_subscriptions from anon, authenticated;
+-- Edge Function(notify-room·send-due-reminders)은 service_role 키로 읽습니다.
+grant select, insert, update, delete on public.push_subscriptions to service_role;
 
 -- 기존에 만든 표에도 안전하게 열을 더한다(있으면 그대로). 개인 알림(모고도리/도리)이
 -- 이 열로 '누구 기기인지'를 찾는다. 앱은 사용자를 바꾸거나 알림을 켤 때 이 값을 맞춘다.
@@ -236,6 +201,131 @@ grant select, insert, delete on public.push_photos to service_role;
 --
 --  확인: select jobname, schedule, active from cron.job;
 --       select status, return_message, start_time from cron.job_run_details order by start_time desc limit 5;
+-- 9) 앱이 쓰는 함수(RPC) — v1.8.14 보안 잠금 ----------------
+--  anon 키는 이제 표에 직접 접근하지 못합니다. 앱의 모든 읽기·쓰기는 아래
+--  SECURITY DEFINER 함수를 지나갑니다(표 소유자 권한으로 실행되어 RLS를 통과).
+--  · search_path를 public으로 고정해 검색 경로를 통한 함수 바꿔치기를 막습니다.
+--  · PUBLIC(모든 롤)의 실행 권한을 회수하고 anon·authenticated에만 줍니다.
+--  · 빈 방 코드는 22023 예외로 거절합니다.
+--  이미 예전 schema.sql로 만든 프로젝트라면 이 9) 부분만 따로 실행해도 됩니다.
+
+create or replace function public.dory_get_board_stamp(p_room text)
+returns table (updated_at timestamptz)
+language plpgsql
+stable
+security definer
+set search_path = public
+as $fn$
+#variable_conflict use_column
+begin
+  if p_room is null or btrim(p_room) = '' then
+    raise exception 'dory: room is required' using errcode = '22023';
+  end if;
+  return query select cb.updated_at from public.couple_board cb where cb.room = p_room;
+end;
+$fn$;
+
+create or replace function public.dory_get_board(p_room text)
+returns table (room text, data jsonb, updated_at timestamptz, updated_by text)
+language plpgsql
+stable
+security definer
+set search_path = public
+as $fn$
+#variable_conflict use_column
+begin
+  if p_room is null or btrim(p_room) = '' then
+    raise exception 'dory: room is required' using errcode = '22023';
+  end if;
+  return query
+    select cb.room, cb.data, cb.updated_at, cb.updated_by
+    from public.couple_board cb
+    where cb.room = p_room;
+end;
+$fn$;
+
+create or replace function public.dory_upsert_board(p_room text, p_data jsonb, p_updated_by text default null)
+returns table (updated_at timestamptz)
+language plpgsql
+security definer
+set search_path = public
+as $fn$
+#variable_conflict use_column
+begin
+  if p_room is null or btrim(p_room) = '' then
+    raise exception 'dory: room is required' using errcode = '22023';
+  end if;
+  if p_data is null then
+    raise exception 'dory: data is required' using errcode = '22023';
+  end if;
+  return query
+    insert into public.couple_board as cb (room, data, updated_by, updated_at)
+    values (p_room, p_data, p_updated_by, now())
+    on conflict (room) do update
+      set data = excluded.data,
+          updated_by = excluded.updated_by,
+          updated_at = now()
+    returning cb.updated_at;
+end;
+$fn$;
+
+create or replace function public.dory_upsert_push_sub(
+  p_room text, p_user_name text, p_endpoint text, p_p256dh text, p_auth text
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $fn$
+begin
+  if p_room is null or btrim(p_room) = '' then
+    raise exception 'dory: room is required' using errcode = '22023';
+  end if;
+  if p_endpoint is null or btrim(p_endpoint) = '' then
+    raise exception 'dory: endpoint is required' using errcode = '22023';
+  end if;
+  if p_p256dh is null or p_auth is null then
+    raise exception 'dory: subscription keys are required' using errcode = '22023';
+  end if;
+  insert into public.push_subscriptions (room, user_name, endpoint, p256dh, auth, updated_at)
+  values (p_room, p_user_name, p_endpoint, p_p256dh, p_auth, now())
+  on conflict (endpoint) do update
+    set room = excluded.room,
+        user_name = coalesce(excluded.user_name, public.push_subscriptions.user_name),
+        p256dh = excluded.p256dh,
+        auth = excluded.auth,
+        updated_at = now();
+end;
+$fn$;
+
+create or replace function public.dory_delete_push_sub(p_room text, p_endpoint text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $fn$
+begin
+  if p_room is null or btrim(p_room) = '' or p_endpoint is null or btrim(p_endpoint) = '' then
+    raise exception 'dory: room and endpoint are required' using errcode = '22023';
+  end if;
+  delete from public.push_subscriptions ps where ps.room = p_room and ps.endpoint = p_endpoint;
+end;
+$fn$;
+
+revoke all on function public.dory_get_board_stamp(text) from public;
+revoke all on function public.dory_get_board(text) from public;
+revoke all on function public.dory_upsert_board(text, jsonb, text) from public;
+revoke all on function public.dory_upsert_push_sub(text, text, text, text, text) from public;
+revoke all on function public.dory_delete_push_sub(text, text) from public;
+
+grant execute on function public.dory_get_board_stamp(text) to anon, authenticated;
+grant execute on function public.dory_get_board(text) to anon, authenticated;
+grant execute on function public.dory_upsert_board(text, jsonb, text) to anon, authenticated;
+grant execute on function public.dory_upsert_push_sub(text, text, text, text, text) to anon, authenticated;
+grant execute on function public.dory_delete_push_sub(text, text) to anon, authenticated;
+
+--  확인: anon으로 표를 직접 읽으면 거절되고(빈 결과·권한 오류), 함수는 동작한다.
+--    select * from public.dory_get_board('테스트-방');
 
 -- 8) 확인 ----------------------------------------------------
 -- 실행 후 아래 결과가 나오면 성공입니다. (아직 비어 있으면 0행)
@@ -249,15 +339,15 @@ order by updated_at desc;
 
 -- ============================================================
 --  보안 참고 (꼭 읽어 주세요)
---  · anon 키는 공개 키입니다. 위 정책은 "couple_board 표만" 열어 두지만,
---    URL + anon 키 + 방 코드를 아는 사람은 이 보드를 읽고 쓸 수 있습니다.
---  · 그래서 방 코드는 추측하기 어렵게 만드세요.
---    예: mogo-dori → mogo-dori-7f3k9q
+--  · v1.8.14부터 anon 키로는 couple_board·push_subscriptions 표를 직접 읽고 쓸 수 없습니다.
+--    앱은 9)의 함수 dory_*로만 읽고 씁니다(표 정책·표 권한 없음).
+--  · 그래도 URL + anon 키 + 방 코드를 아는 사람은 그 방의 보드를 함수로 읽을 수 있으니,
+--    방 코드는 추측하기 어렵게 유지하세요.  예: mogo-dori → mogo-dori-7f3k9q
 --    (두 분 폰의 ⚙️ 설정에 같은 값을 넣으면 됩니다.)
 --  · 카드번호·비밀번호·주민번호 같은 민감 정보는 이 보드에 적지 마세요.
 --  · push_subscriptions 에는 기기 구독 주소·공개 키만 들어갑니다(알림 내용·비밀번호 없음).
 --  · push_photos 에는 알림에 붙일 사진 한 장이 1시간만 머물고, 32바이트 난수 토큰을
 --    아는 쪽(푸시 서비스가 가져간 주소)만 볼 수 있습니다. anon 키로는 읽을 수 없습니다.
---  · 더 엄격하게 하려면 Supabase Auth 로 로그인을 붙이고 정책을
---    auth.uid() 기준으로 바꾸면 됩니다. (앱은 anon 키 방식만 지원)
+--  · 더 엄격하게 하려면 Supabase Auth 로 로그인을 붙이고 함수 안에서 auth.uid()를
+--    확인하면 됩니다. (앱은 anon 키 방식만 지원)
 -- ============================================================
