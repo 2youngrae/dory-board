@@ -145,10 +145,10 @@ a { color: var(--accent); }
 .sum-chip[data-sum="ann"] { color: var(--warn); background: var(--warn-soft); border-color: transparent; }
 .sum-chip .sum-dday { font-weight: 800; }
 .brand { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1; }
-.brand > div { min-width: 0; }
+.brand > div { min-width: 0; flex: 1 1 auto; }
 .brand img { width: 34px; height: 34px; border-radius: 10px; flex: none; }
 .brand h1 { font-size: 17px; margin: 0; letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.brand .sub { display: flex; align-items: center; gap: 6px; margin: 2px 0 0; min-height: 22px; }
+.brand .sub { display: flex; align-items: center; gap: 6px; margin: 2px 0 0; min-height: 22px; width: 100%; }
 
 /* 상단 날짜·날씨 (v1.8.11) — 배지 대신 글자만, 누르면 날씨 새로고침 */
 .date-weather {
