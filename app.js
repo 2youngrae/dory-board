@@ -4172,7 +4172,7 @@
     var confirmBox = $id('confirmDialog');
     if (confirmBox && confirmBox.hidden === false) return true;
     /* 할 일·데이트·기념일의 한 줄 추가 입력칸에 쓰던 글이 있으면 아직 입력 중이다. */
-    var inputs = ['shopName', 'todoText', 'planTitle', 'annTitle'];
+    var inputs = ['shopName', 'todoText', 'shopMemo', 'planPlaceQuery', 'planTitle', 'planMemo', 'annTitle'];
     for (var i = 0; i < inputs.length; i++) {
       var box = $id(inputs[i]);
       if (box && String(box.value || '').trim()) return true;
