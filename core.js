@@ -198,6 +198,30 @@
     return p || '';
   }
 
+  /* 쪽지 사진은 여러 장(v1.8.13, 최대 6장)까지 붙일 수 있다.
+     - 새 형식: photos 배열(각 장이 safePhoto 검사를 통과한 data URL)
+     - 예전 형식: photo 한 장 → photos:[photo]로 읽는다(백업·공유 링크·예전 앱 호환)
+     - 항목에는 늘 photo(첫 장)도 함께 남겨 예전 앱·푸시 미리보기가 그대로 동작한다. */
+  var NOTE_PHOTOS_MAX = 6;
+
+  function safePhotos(list) {
+    var out = [];
+    if (!Array.isArray(list)) return out;
+    for (var i = 0; i < list.length && out.length < NOTE_PHOTOS_MAX; i++) {
+      var p = safePhoto(list[i]);
+      if (p) out.push(p);
+    }
+    return out;
+  }
+
+  /* 쪽지 한 건의 사진 목록(항상 배열). 예전 photo 한 장짜리 쪽지도 한 원소로 돌려준다. */
+  function notePhotos(item) {
+    if (!item || typeof item !== 'object') return [];
+    if (Array.isArray(item.photos)) return safePhotos(item.photos);
+    var one = safePhoto(item.photo);
+    return one ? [one] : [];
+  }
+
   /* 카카오맵 장소(선택): 데이트 항목에만 붙는다.
      저장되는 모양은 { name, address, lat, lng, url } 하나로 고정한다.
      - lat/lng는 유한한 숫자이고 위도 ±90·경도 ±180 안이어야 한다(아니면 장소 전체를 버린다).
@@ -270,8 +294,15 @@
       it.author = normUser(raw.author);
       it.text = str(raw.text, 300).trim();
     }
-    // 사진(선택, 최대 1장): 할 일·데이트·한줄 쪽지에만 붙는다.
-    if (sec === 'shopping' || sec === 'plans' || sec === 'notes') {
+    // 사진(선택). 쪽지는 v1.8.13부터 여러 장(최대 6장)을 photos 배열로 담고,
+    // 예전처럼 photo 한 장만 있는 쪽지·할 일·데이트도 그대로 읽는다.
+    if (sec === 'notes') {
+      var ps = notePhotos(raw);
+      if (ps.length) {
+        it.photo = ps[0];                 // 첫 장은 예전 앱·푸시 미리보기·공유 링크용
+        if (ps.length > 1) it.photos = ps; // 여러 장이면 목록도 함께
+      }
+    } else if (sec === 'shopping' || sec === 'plans') {
       var ph = normPhoto(raw);
       if (ph) it.photo = ph;
     }
@@ -279,7 +310,7 @@
     it.updatedAt = num(raw.updatedAt) || it.createdAt;
     if (raw.deleted === true) it.deleted = true;
     // 지운 항목의 사진은 30일 삭제 기록에 남겨 두지 않는다(동기화 용량만 차지).
-    if (it.deleted) delete it.photo;
+    if (it.deleted) { delete it.photo; delete it.photos; }
     return it;
   }
 
@@ -927,7 +958,10 @@
     normPlace: normPlace,
     placeLink: placeLink,
     safePhoto: safePhoto,
-    PHOTO_MAX_LEN: PHOTO_MAX_LEN
+    PHOTO_MAX_LEN: PHOTO_MAX_LEN,
+    NOTE_PHOTOS_MAX: NOTE_PHOTOS_MAX,
+    safePhotos: safePhotos,
+    notePhotos: notePhotos
   };
 
   root.CoupleBoardCore = Core;

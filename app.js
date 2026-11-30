@@ -56,7 +56,7 @@
   };
   var editState = null; // v1.7: 수정 중인 항목 { sec, id, owner, yearly, place, results, seq }
   var sync = { timer: null, pushTimer: null, inFlight: false, state: 'local', detail: '', lastError: '',
-    lastRemoteAt: '', lastRemoteRoom: '', knownFp: '' };
+    lastRemoteAt: '', lastRemoteRoom: '', knownFp: '', epoch: 0 };
 
   /* ================= 저장 ================= */
   function readLS(key) {
@@ -520,6 +520,8 @@
   }
 
   function renderPhotoPreview(sec) {
+    if (sec === 'notes') return renderNotePhotoStrip();
+    if (sec === 'edit' && editState && editState.sec === 'notes') return renderEditPhotoStrip();
     var ids = PHOTO_IDS[sec];
     if (!ids) return;
     var box = $id(ids.box), btn = $id(ids.btn);
@@ -545,6 +547,7 @@
   }
 
   function handlePhotoPick(sec, file) {
+    if (sec === 'notes') return pickNotePhotos([file]);
     var ids = PHOTO_IDS[sec];
     if (!ids || !file) return;
     var btn = $id(ids.btn);
@@ -573,10 +576,137 @@
 
   /* 저장할 때 한 번만 꺼내 가고, 폼의 미리보기는 비운다 */
   function takePendingPhoto(sec) {
+    if (sec === 'notes') {
+      var list = takeNotePhotos();
+      return list[0] || '';
+    }
     var url = C.safePhoto(ui.photos[sec]);
     ui.photos[sec] = '';
     renderPhotoPreview(sec);
     return url;
+  }
+
+  /* ================= 쪽지 사진 여러 장 (v1.8.13) =================
+     쪽지 입력줄의 📷로 사진을 여러 장(최대 6장) 고를 수 있다.
+     - 고른 사진은 보내기 전까지 입력줄 위에 가로 미리보기로 붙고, 장마다 ×로 뺼 수 있다.
+     - 장마다 기존과 같은 축소(preparePhoto: 800px WebP/JPEG)를 거친다.
+     - 보내면 note.photos 배열이 되고, photo(첫 장)도 함께 남겨 예전 앱·푸시 알림·공유 링크와 호환된다. */
+  var notePicker = [];
+
+  function renderNotePhotoStrip() {
+    var box = $id('notePhotoPreview'), btn = $id('notePhotoBtn');
+    if (btn) {
+      btn.setAttribute('aria-pressed', notePicker.length ? 'true' : 'false');
+      btn.setAttribute('aria-label', notePicker.length
+        ? '사진 더 붙이기 (' + notePicker.length + '/' + C.NOTE_PHOTOS_MAX + ')'
+        : '사진 붙이기');
+    }
+    if (!box) return;
+    clear(box);
+    box.hidden = !notePicker.length;
+    if (!notePicker.length) return;
+    notePicker.forEach(function (url, idx) {
+      box.appendChild(h('div', { className: 'strip-item' }, [
+        h('img', { attrs: { src: url, alt: '첨부한 사진 ' + (idx + 1) + ' 미리보기' } }),
+        h('button', {
+          className: 'photo-remove',
+          text: '×',
+          attrs: { type: 'button', 'aria-label': '사진 ' + (idx + 1) + ' 빼기' },
+          on: { click: function () { notePicker.splice(idx, 1); renderNotePhotoStrip(); } }
+        })
+      ]));
+    });
+  }
+
+  function pickNotePhotos(files) {
+    var list = [];
+    for (var i = 0; i < (files ? files.length : 0); i++) if (files[i]) list.push(files[i]);
+    if (!list.length) return;
+    var btn = $id('notePhotoBtn');
+    var room = C.NOTE_PHOTOS_MAX - notePicker.length;
+    if (room <= 0) { toast('사진은 한 장에 ' + C.NOTE_PHOTOS_MAX + '장까지 붙일 수 있어요'); return; }
+    if (list.length > room) {
+      toast('사진은 ' + C.NOTE_PHOTOS_MAX + '장까지라 ' + room + '장만 붙였어요');
+      list = list.slice(0, room);
+    }
+    var added = 0;
+    if (btn) btn.disabled = true;
+    function step(i) {
+      if (i >= list.length) {
+        if (btn) btn.disabled = false;
+        renderNotePhotoStrip();
+        if (added) toast(added === 1 ? '사진 1장을 붙였어요' : '사진 ' + added + '장을 붙였어요');
+        else toast('사진을 넣지 못했어요. 다른 사진으로 해 보세요');
+        return;
+      }
+      preparePhoto(list[i], {
+        onConvert: function () { if (btn) btn.setAttribute('aria-label', '사진 변환 중…'); }
+      }).then(function (url) {
+        if (url && notePicker.length < C.NOTE_PHOTOS_MAX) {
+          notePicker.push(url);
+          added++;
+          renderNotePhotoStrip();
+        }
+        step(i + 1);
+      });
+    }
+    step(0);
+  }
+
+  function takeNotePhotos() {
+    var list = C.safePhotos(notePicker);
+    notePicker = [];
+    renderNotePhotoStrip();
+    return list;
+  }
+
+  /* 쪽지 수정 시트의 사진 여러 장(같은 규칙: 최대 6장, 장마다 ×로 뻄) */
+  var editPhotos = [];
+
+  function renderEditPhotoStrip() {
+    var box = $id('editPhotoPreview'), btn = $id('editPhotoBtn');
+    if (btn) {
+      btn.textContent = editPhotos.length ? '📷 사진 더 붙이기' : '📷 사진';
+      btn.setAttribute('aria-pressed', editPhotos.length ? 'true' : 'false');
+    }
+    if (!box) return;
+    clear(box);
+    box.hidden = !editPhotos.length;
+    if (!editPhotos.length) return;
+    editPhotos.forEach(function (url, idx) {
+      box.appendChild(h('div', { className: 'strip-item' }, [
+        h('img', { attrs: { src: url, alt: '사진 ' + (idx + 1) + ' 미리보기' } }),
+        h('button', {
+          className: 'photo-remove',
+          text: '×',
+          attrs: { type: 'button', 'aria-label': '사진 ' + (idx + 1) + ' 빼기' },
+          on: { click: function () { editPhotos.splice(idx, 1); renderEditPhotoStrip(); } }
+        })
+      ]));
+    });
+  }
+
+  function pickEditPhotos(files) {
+    var list = [];
+    for (var i = 0; i < (files ? files.length : 0); i++) if (files[i]) list.push(files[i]);
+    if (!list.length) return;
+    var room = C.NOTE_PHOTOS_MAX - editPhotos.length;
+    if (room <= 0) { toast('사진은 ' + C.NOTE_PHOTOS_MAX + '장까지 붙일 수 있어요'); return; }
+    if (list.length > room) {
+      toast('사진은 ' + C.NOTE_PHOTOS_MAX + '장까지라 ' + room + '장만 붙였어요');
+      list = list.slice(0, room);
+    }
+    function step(i) {
+      if (i >= list.length) { renderEditPhotoStrip(); return; }
+      preparePhoto(list[i]).then(function (url) {
+        if (url && editPhotos.length < C.NOTE_PHOTOS_MAX) {
+          editPhotos.push(url);
+          renderEditPhotoStrip();
+        }
+        step(i + 1);
+      });
+    }
+    step(0);
   }
 
   /* 목록 카드의 작은 썸네일 (누르면 크게 보기) */
@@ -1532,10 +1662,19 @@
         h('span', { className: 'time', text: chatTime(it.createdAt) }),
         more
       ]);
-      var bubble = h('div', { className: 'bubble' + (C.safePhoto(it.photo) ? ' photo' : '') }, [
-        photoThumb(it.photo, it.author + ' 님 사진'),
-        (it.text ? h('div', { className: 'body', text: it.text }) : null)
-      ]);
+      var photos = C.notePhotos(it);
+      var bubbleKids = [];
+      if (photos.length > 1) {
+        // v1.8.13: 여러 장이면 말풍선 안 격자(2~3열)로, 장마다 누르면 그 사진이 크게 열린다
+        bubbleKids.push(h('div', { className: 'msg-photos', attrs: { 'data-count': photos.length } },
+          photos.map(function (src, idx) {
+            return photoThumb(src, it.author + ' 님 사진 ' + (idx + 1));
+          })));
+      } else if (photos.length === 1) {
+        bubbleKids.push(photoThumb(photos[0], it.author + ' 님 사진'));
+      }
+      if (it.text) bubbleKids.push(h('div', { className: 'body', text: it.text }));
+      var bubble = h('div', { className: 'bubble' + (photos.length ? ' photo' : '') }, bubbleKids);
       var row = h('div', { className: 'msg-row' }, mine ? [meta, bubble] : [bubble, meta]);
       var kids = [];
       if (!mine) kids.push(h('div', { className: 'msg-who', text: it.author }));
@@ -1627,9 +1766,15 @@
   }
 
   /* 사진 한 장: 고르기 · 바꾸기 · 빼기 */
-  function editPhotoField() {
-    return editField('사진 (선택)', h('div', { className: 'photo-row' }, [
-      h('input', { attrs: { type: 'file', id: 'editPhotoInput', class: 'photo-input', accept: 'image/*,.heic,.heif', hidden: true } }),
+  function editPhotoField(multi) {
+    return editField(multi ? '사진 (선택 · 최대 ' + C.NOTE_PHOTOS_MAX + '장)' : '사진 (선택)', h('div', { className: 'photo-row' }, [
+      h('input', {
+        attrs: {
+          type: 'file', id: 'editPhotoInput', class: 'photo-input',
+          accept: 'image/*,.heic,.heif', hidden: true,
+          multiple: multi ? 'multiple' : null
+        }
+      }),
       h('button', { className: 'btn small ghost photo-btn', text: '📷 사진', attrs: { type: 'button', id: 'editPhotoBtn', 'aria-pressed': 'false' } }),
       h('div', { className: 'photo-preview', attrs: { id: 'editPhotoPreview', hidden: true } })
     ]));
@@ -1734,7 +1879,7 @@
       body.appendChild(editField('쪽지 내용', h('textarea', {
         attrs: { id: 'editNoteText', 'aria-label': '쪽지 내용', maxlength: 300, rows: 3, value: it.text }
       })));
-      body.appendChild(editPhotoField());
+      body.appendChild(editPhotoField(true));
     }
 
     body.appendChild(h('div', { className: 'edit-actions' }, [
@@ -1770,7 +1915,12 @@
     if (btn) btn.addEventListener('click', function () { if (input) input.click(); });
     if (input) {
       input.addEventListener('change', function () {
-        handlePhotoPick('edit', input.files && input.files[0]);
+        if (editState && editState.sec === 'notes') {
+          // v1.8.13: 쪽지 수정에서도 사진을 여러 장 더하거나 뺄 수 있다
+          pickEditPhotos(input.files);
+        } else {
+          handlePhotoPick('edit', input.files && input.files[0]);
+        }
         input.value = '';
       });
     }
@@ -1791,11 +1941,12 @@
   function closeEditSheet() {
     var sheet = $id('editSheet'), back = $id('editBackdrop');
     if (!sheet) return;
-    if (!sheet.classList.contains('open')) { editState = null; return; }
+    if (!sheet.classList.contains('open')) { editState = null; editPhotos = []; return; }
     sheet.classList.remove('open');
     sheet.setAttribute('aria-hidden', 'true');
     if (back) back.classList.remove('open');
     editState = null;
+    editPhotos = [];
     var settings = $id('settingsSheet');
     var light = $id('lightbox');
     var otherOpen = (settings && settings.classList.contains('open')) || (light && light.classList.contains('open'));
@@ -1809,6 +1960,7 @@
       sec: sec, id: id, owner: it.owner || '아무나', remindTo: it.remindTo || '모두',
       yearly: !!it.yearly, place: it.place || null, results: [], seq: 0
     };
+    editPhotos = (sec === 'notes') ? C.notePhotos(it) : [];
     ui.photos.edit = it.photo || '';
     renderEditBody();
     openEditSheet();
@@ -1847,11 +1999,16 @@
       if (!text) { toast('쪽지 내용을 적어 주세요'); return; }
       patch = { text: text };
     }
-    if (sec === 'shopping' || sec === 'plans' || sec === 'notes') {
+    if (sec === 'notes') {
+      // v1.8.13: 쪽지 사진은 여러 장(photos). 빈 목록도 보내야 예전 photos가 남지 않는다.
+      patch.photos = C.safePhotos(editPhotos);
+      patch.photo = patch.photos[0] || '';
+    } else if (sec === 'shopping' || sec === 'plans') {
       patch.photo = C.safePhoto(ui.photos.edit);
     }
     board = C.updateItem(board, sec, id, patch, Date.now());
     ui.photos.edit = '';
+    editPhotos = [];
     commit();
     closeEditSheet();
     toast('수정했어요');
@@ -2251,6 +2408,14 @@
     sync.knownFp = '';
   }
 
+  /* v1.8.13: 방이 바뀔 때 이미 시작한 동기화(요청을 보내고 응답을 기다리는 중)는 버린다.
+     응답이 늦게 도착해 옛 방 데이터를 새 방 보드에 병합하거나 새 방으로 올리는 일을 막는다. */
+  function newSyncEpoch() {
+    sync.epoch = (sync.epoch || 0) + 1;
+    sync.inFlight = false;
+    return sync.epoch;
+  }
+
   function pushRemote() {
     var body = [{
       room: roomCode(),
@@ -2285,11 +2450,13 @@
     }
     if (sync.inFlight) return Promise.resolve(false);
     sync.inFlight = true;
+    var epoch = sync.epoch;
     setSyncState('syncing');
-    return runSync(opts).then(function (v) {
-      sync.inFlight = false;
+    return runSync(opts, epoch).then(function (v) {
+      if (epoch === sync.epoch) sync.inFlight = false;
       return v;
     }, function (err) {
+      if (epoch !== sync.epoch) return false;
       sync.inFlight = false;
       sync.lastError = err && err.message === 'timeout' ? '서버 응답이 없어요 (시간 초과)' : (err && err.message) || '동기화 실패';
       setSyncState('error');
@@ -2298,9 +2465,11 @@
     });
   }
 
-  function runSync(opts) {
+  function runSync(opts, epoch) {
+    if (epoch === undefined) epoch = sync.epoch;
     if (canPollLight(opts)) {
       return pullRemoteStamp().then(function (res) {
+        if (epoch !== sync.epoch) return false; // 방이 바뀐 뒤 도착한 응답은 버린다
         if (!res.ok) {
           var why = friendlyError(res.status, res.data);
           if (res.status === 404) why += ' (room 열/테이블 확인)';
@@ -2315,14 +2484,16 @@
           return true;
         }
         // 상대가 고쳤거나 행이 생기거나 사라졌다 → 전체 확인
-        return fullSync(opts);
+        return fullSync(opts, epoch);
       });
     }
-    return fullSync(opts);
+    return fullSync(opts, epoch);
   }
 
-  function fullSync(opts) {
+  function fullSync(opts, epoch) {
+    if (epoch === undefined) epoch = sync.epoch;
     return pullRemote().then(function (res) {
+      if (epoch !== sync.epoch) return false; // 방이 바뀐 뒤 도착한 응답은 버린다
       if (!res.ok) {
         if (res.status === 404) throw new SyncError(friendlyError(res.status, res.data) + ' (room 열/테이블 확인)');
         throw new SyncError(friendlyError(res.status, res.data));
@@ -2330,6 +2501,7 @@
       var rows = Array.isArray(res.data) ? res.data : [];
       if (!rows.length) {
         return pushRemote().then(function (pr) {
+          if (epoch !== sync.epoch) return false;
           if (!pr.ok) throw new SyncError(friendlyError(pr.status, pr.data));
           rememberSynced(pushedStamp(pr));
           cfg.lastSyncAt = Date.now();
@@ -2352,6 +2524,7 @@
       var markedRead = markChatReadIfVisible();
       if (mergedFp !== remoteFp || markedRead) {
         return pushRemote().then(function (pr) {
+          if (epoch !== sync.epoch) return false;
           if (!pr.ok) throw new SyncError(friendlyError(pr.status, pr.data));
           rememberSynced(pushedStamp(pr));
           cfg.lastSyncAt = Date.now();
@@ -3275,7 +3448,9 @@
       var el = $id('noteText');
       var text = (el.value || '').trim();
       if (!text) { el.focus(); return; }
-      addItem('notes', { author: cfg.user, text: text, photo: takePendingPhoto('notes') });
+      // v1.8.13: 사진은 보낼 때 한 번에 꺼낸다(여러 장이면 photos 배열, 첫 장은 photo로도 남김)
+      var picked = takeNotePhotos();
+      addItem('notes', { author: cfg.user, text: text, photo: picked[0] || '', photos: picked });
       markChatReadIfVisible(); // 내가 보낸 쪽지까지는 읽은 것으로 쳐서 내 쪽지 '1'이 엉키지 않게
       el.value = '';
       el.focus();
@@ -3311,8 +3486,12 @@
       }
       if (input) {
         input.addEventListener('change', function () {
-          var file = input.files && input.files[0];
-          handlePhotoPick(sec, file);
+          if (sec === 'notes') {
+            // v1.8.13: 쪽지는 한 번에 여러 장을 고를 수 있다(input multiple).
+            pickNotePhotos(input.files);
+          } else {
+            handlePhotoPick(sec, input.files && input.files[0]);
+          }
           input.value = '';
         });
       }
@@ -3335,11 +3514,25 @@
       var room = ($id('sbRoom').value || '').trim() || DEFAULT_ROOM;
       if (!/^https?:\/\/[^\s]+$/i.test(url)) { toast('Project URL을 https://… 형식으로 넣어 주세요'); $id('sbUrl').focus(); return; }
       if (key.length < 20) { toast('Anon Key를 붙여넣어 주세요'); $id('sbKey').focus(); return; }
+      // v1.8.13: 바꾸기 전 상태를 먼저 기억한다(방을 바꾼 것인지, 처음 연결하는 것인지).
+      var wasConfigured = syncConfigured();
+      var prevRoom = roomCode();
+      var prevUrl = String(cfg.supa.url || '').trim();
+      var prevKey = String(cfg.supa.key || '');
       cfg.supa.url = url;
       cfg.supa.key = key;
       cfg.supa.room = room;
       saveCfg();
       forgetRemote(); // 방이 바뀌었을 수 있으니 서버 상태 기억을 지운다(첫 동기화는 항상 전체 확인)
+      /* v1.8.13: 이미 연결된 보드에서 방(또는 Supabase 프로젝트)을 바꾸면 새 방은 처음 보는 보드다.
+         이전 방의 항목을 새 방으로 복사·병합하지 않도록 이 기기 보드를 비운 뒤 서버에서 받는다.
+         (로컬 모드에서 처음 연결할 때는 이 폰에서 만든 항목을 잃지 않도록 그대로 둔다) */
+      if (wasConfigured && (prevRoom !== roomCode() || prevUrl !== url || prevKey !== key)) {
+        board = C.emptyBoard();
+        saveData();
+        renderAll();
+      }
+      newSyncEpoch(); // 방을 바꾸기 전에 시작한 동기화 응답은 버린다
       sync.state = 'syncing';
       startPolling({ silent: false });
       // 방이 바뀌었을 수 있으니 이 기기의 알림 구독을 새 방으로 옮겨 둡니다.
@@ -3384,6 +3577,7 @@
         saveCfg();
         forgetRemote();
         stopPolling();
+        newSyncEpoch();
         setSyncState('local');
         toast('로컬 모드로 바꿨어요');
       });
@@ -3611,8 +3805,29 @@
       importText: importFromText,
       copyText: copyText,
       shareCode: function () { return C.encodeShare(board); },
-      setPendingPhoto: function (sec, url) { ui.photos[sec] = C.safePhoto(url); renderPhotoPreview(sec); return ui.photos[sec] || ''; },
-      pendingPhoto: function (sec) { return ui.photos[sec] || ''; },
+      setPendingPhoto: function (sec, url) {
+        if (sec === 'notes') {
+          var one = C.safePhoto(url);
+          notePicker = one ? [one] : [];
+          renderNotePhotoStrip();
+          return one;
+        }
+        ui.photos[sec] = C.safePhoto(url);
+        renderPhotoPreview(sec);
+        return ui.photos[sec] || '';
+      },
+      pendingPhoto: function (sec) {
+        if (sec === 'notes') return notePicker[0] || '';
+        return ui.photos[sec] || '';
+      },
+      /* v1.8.13: 쪽지 사진 여러 장 점검용 */
+      notePhotos: function () { return C.safePhotos(notePicker); },
+      setNotePhotos: function (list) {
+        notePicker = C.safePhotos(list);
+        renderNotePhotoStrip();
+        return C.safePhotos(notePicker);
+      },
+      pickNotePhotos: pickNotePhotos,
       preparePhoto: preparePhoto,
       shrinkPhoto: shrinkPhoto,
       isHeicFile: isHeicFile,
