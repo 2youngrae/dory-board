@@ -1819,6 +1819,66 @@
     if (typeof box.scrollHeight === 'number') box.scrollTop = box.scrollHeight;
   }
 
+  /* ================= 입력 중 키보드 공간 (v1.8.16) =================
+     쪽지 입력칸에 커서가 있으면 하단 탭바를 감춰(body.chat-typing) 키보드가
+     올라와도 입력줄·마지막 쪽지가 가리지 않게 한다.
+     - blur 뒤 120ms 늦게 감춤을 푼다: 전송·📷 버튼을 누를 때 blur가 먼저 와도
+       누르는 순간 화면이 움찔 밀리지 않게(그 사이 다시 포커스되면 그대로 둔다).
+     - 탭을 옮기면 바로 푼다(다른 화면에서 탭바가 사라지면 안 된다).
+     - 키보드(visualViewport)가 바뀌거나 입력줄이 커질 때, 대화가 끝에 붙어
+       있었으면 맨 아래로 다시 내려 최신 쪽지가 가려지지 않게 한다. */
+  var CHAT_TYPING_DELAY = 120;   // blur → 탭바 복귀까지 기다리는 시간(ms)
+  var CHAT_NEAR_END = 80;        // 이만큼 안쪽이면 '끝에 붙어 있다'로 본다(px)
+  var typingTimer = 0;           // 탭바 복귀를 미루는 타이머
+  var typingNearEnd = true;      // 입력을 시작할 때 대화가 끝에 붙어 있었는지
+
+  function chatTypingOn() {
+    return !!(document.body && document.body.classList && document.body.classList.contains('chat-typing'));
+  }
+
+  function chatAtEnd() {
+    var box = $id('noteList');
+    if (!box) return true;
+    if (typeof box.scrollHeight !== 'number') return true; // 측정이 안 되는 환경(테스트 스텁)
+    var view = (typeof box.clientHeight === 'number') ? box.clientHeight : 0;
+    var top = Number(box.scrollTop) || 0;
+    return (box.scrollHeight - (top + view)) < CHAT_NEAR_END;
+  }
+
+  function setChatTyping(on) {
+    on = !!on;
+    var cls = document.body && document.body.classList;
+    if (!cls) return on;
+    if (on) {
+      typingNearEnd = chatAtEnd();
+      cls.add('chat-typing');
+      if (typingNearEnd) scrollChatToEnd();
+    } else {
+      cls.remove('chat-typing');
+    }
+    return on;
+  }
+
+  /* v1.8.16: 쪽지 입력칸이 textarea가 되며 한 줄에서 시작해 내용이 넘치면 늘어난다.
+     40px(한 줄) ~ 96px(두세 줄) 사이로만 커지고, 그보다 길면 입력칸 안에서 스크롤. */
+  var NOTE_MIN_H = 40;
+  var NOTE_MAX_H = 96;
+
+  function growNoteText() {
+    var el = $id('noteText');
+    if (!el || !el.style) return;
+    el.style.height = 'auto';
+    var h = Number(el.scrollHeight);
+    if (!isFinite(h) || h < NOTE_MIN_H) h = NOTE_MIN_H;
+    el.style.height = (h > NOTE_MAX_H ? NOTE_MAX_H : h) + 'px';
+  }
+
+  function resetNoteText() {
+    var el = $id('noteText');
+    if (!el || !el.style) return;
+    el.style.height = ''; // CSS의 min-height(40px)로 돌아간다
+  }
+
   function renderNotes() {
     var box = $id('noteList');
     if (!box) return;
@@ -3382,6 +3442,8 @@
     if (tab === 'settings') { openSettings(); return; }
     if (C.TABS.indexOf(tab) < 0) return;
     ui.tab = tab;
+    // v1.8.16: 다른 탭으로 가면 쪽지 입력 중(탭바 감춤) 상태를 바로 푼다.
+    if (tab !== 'notes') setChatTyping(false);
     Array.prototype.forEach.call(document.querySelectorAll('.view'), function (v) { v.classList.remove('active'); });
     var target = $id('view-' + tab);
     if (target) target.classList.add('active');
@@ -3653,22 +3715,71 @@
     });
 
     // 쪽지
-    $id('noteForm').addEventListener('submit', function (e) {
-      e.preventDefault();
+    // v1.8.16: Enter(Shift 없이)·전송 버튼 모두 같은 함수로 보낸다.
+    function submitNote() {
       var el = $id('noteText');
       var text = (el.value || '').trim();
       // v1.8.14: 글자 없이 사진만 보내도 된다. 둘 다 비어 있으면 보내지 않고 입력칸으로 안내.
       var hasPhotos = C.safePhotos(notePicker).length > 0;
-      if (!text && !hasPhotos) { el.focus(); return; }
+      if (!text && !hasPhotos) { el.focus(); return false; }
       // v1.8.13: 사진은 보낼 때 한 번에 꺼낸다(여러 장이면 photos 배열, 첫 장은 photo로도 남김)
       var picked = takeNotePhotos();
-      if (!text && !picked.length) { el.focus(); return; }
+      if (!text && !picked.length) { el.focus(); return false; }
       addItem('notes', { author: cfg.user, text: text, photo: picked[0] || '', photos: picked });
       markChatReadIfVisible(); // 내가 보낸 쪽지까지는 읽은 것으로 쳐서 내 쪽지 '1'이 엉키지 않게
       el.value = '';
-      el.focus();
+      resetNoteText(); // 늘어난 높이를 한 줄로 되돌린다
+      el.focus();      // 모바일 대화창처럼 키보드는 그대로 둔다(탭바도 숨긴 채)
       toast(!text ? '사진을 보냈어요 📷' : '쪽지를 남겼어요 💌');
+      return true;
+    }
+
+    $id('noteForm').addEventListener('submit', function (e) {
+      e.preventDefault();
+      submitNote();
     });
+
+    // v1.8.16: textarea라 Enter가 줄바꿈이 된다 → 조합 중이 아닐 때 Enter는 전송.
+    //   Shift+Enter는 줄바꿈으로 남기고, 한글 조합 중(e.isComposing·keyCode 229)은 건드리지 않는다.
+    $id('noteText').addEventListener('keydown', function (e) {
+      if (!e || e.key !== 'Enter') return;
+      if (e.shiftKey || e.isComposing || e.keyCode === 229) return;
+      if (e.preventDefault) e.preventDefault();
+      submitNote();
+    });
+
+    // v1.8.16: 내용이 넘치면 입력칸이 두세 줄까지 늘어난다.
+    $id('noteText').addEventListener('input', function () { growNoteText(); });
+
+    // v1.8.16: 입력 중에는 하단 탭바를 숨긴다(키보드 위 공간을 입력줄에).
+    $id('noteText').addEventListener('focus', function () {
+      if (typingTimer) { clearTimeout(typingTimer); typingTimer = 0; }
+      if (ui.tab === 'notes') setChatTyping(true);
+    });
+    $id('noteText').addEventListener('blur', function () {
+      if (typingTimer) { clearTimeout(typingTimer); typingTimer = 0; }
+      // 120ms 뒤에 다시 본다: 그 사이 전송·📷 버튼을 눌러 포커스가 돌아오면 그대로 둔다.
+      typingTimer = setTimeout(function () {
+        typingTimer = 0;
+        if (document.activeElement === $id('noteText')) return;
+        setChatTyping(false);
+      }, CHAT_TYPING_DELAY);
+    });
+
+    // 키보드가 올라오고 내려갈 때(visualViewport) 대화가 끝에 붙어 있었으면 맨 아래로
+    var vv = root.visualViewport;
+    if (vv && vv.addEventListener) {
+      vv.addEventListener('resize', function () {
+        if (!chatTypingOn()) return;
+        if (typingNearEnd) scrollChatToEnd();
+      });
+    }
+    var chatBox = $id('noteList');
+    if (chatBox && chatBox.addEventListener) {
+      chatBox.addEventListener('scroll', function () {
+        if (chatTypingOn()) typingNearEnd = chatAtEnd();
+      });
+    }
 
     // 설정 시트
     $id('sheetClose').addEventListener('click', closeSettings);
@@ -4133,6 +4244,16 @@
           return !!it && C.unreadBy(board.chatRead, OTHER[cfg.user], it.createdAt);
         },
         onScreen: chatOnScreen
+      },
+      /* v1.8.16: 입력 중 키보드 공간(탭바 감춤·입력칸 늘어남) */
+      chatTyping: {
+        on: chatTypingOn,
+        set: setChatTyping,
+        delay: CHAT_TYPING_DELAY,
+        pending: function () { return !!typingTimer; },
+        nearEnd: function () { return typingNearEnd; },
+        atEnd: chatAtEnd,
+        inputHeight: function () { var el = $id('noteText'); return el && el.style ? el.style.height : ''; }
       },
       pushState: function () { return push.state; },
       pushSub: function () { return push.sub; },

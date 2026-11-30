@@ -15,7 +15,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="도리 보드">
-<link rel="stylesheet" href="styles.css?v=36">
+<link rel="stylesheet" href="styles.css?v=37">
 </head>
 <body>
 <script>
@@ -219,13 +219,15 @@
       <!-- 카톡 대화창 형식(v1.8.11): 날짜 구분선 + 말풍선(내 것 오른쪽·상대 왼쪽) -->
       <div class="chat" id="noteList" role="log" aria-live="polite" aria-label="쪽지 대화"></div>
 
-      <form class="chat-form" id="noteForm" autocomplete="off">
+      <!-- v1.8.16: autocomplete="off" + data-form-type="other"로 크롬·1Password의 자동완성 띠가 붙지 않게 -->
+      <form class="chat-form" id="noteForm" autocomplete="off" data-form-type="other">
         <div class="photo-preview note-photo-preview" id="notePhotoPreview" hidden></div>
         <div class="chat-composer">
           <!-- v1.8.13: 쪽지는 여러 장을 한 번에 고를 수 있다(최대 6장, app.js가 제한) -->
           <input type="file" id="notePhoto" class="photo-input" accept="image/*,.heic,.heif" multiple hidden>
           <button type="button" class="icon-btn photo-icon" id="notePhotoBtn" aria-pressed="false" aria-label="사진 붙이기">📷</button>
-          <input type="text" id="noteText" placeholder="메시지 입력…" maxlength="300" aria-label="메시지" enterkeyhint="send">
+          <!-- v1.8.16: input → textarea(한 줄에서 시작해 두 줄까지 늘어남 · Enter는 전송) -->
+          <textarea id="noteText" rows="1" maxlength="300" autocomplete="off" data-lpignore="true" data-1p-ignore="true" enterkeyhint="send" aria-label="메시지" placeholder="메시지 입력…"></textarea>
           <button class="btn primary send" type="submit">전송</button>
         </div>
       </form>
@@ -370,7 +372,7 @@
           <b>안드로이드(크롬)</b>: 오른쪽 위 ⋮ → <b>앱 설치</b> 또는 <b>홈 화면에 추가</b><br>
           <b>삼성 인터넷</b>: ≡ 메뉴 → <b>현재 페이지 추가</b> → <b>홈 화면</b>
         </p>
-        <p class="note-text">도리 보드 v1.8.15 · 오프라인에서도 열립니다.</p>
+        <p class="note-text">도리 보드 v1.8.16 · 오프라인에서도 열립니다.</p>
       </div>
     </div>
   </div>
@@ -402,7 +404,7 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="core.js?v=36"></script>
-<script src="app.js?v=36"></script>
+<script src="core.js?v=37"></script>
+<script src="app.js?v=37"></script>
 </body>
 </html>

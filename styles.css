@@ -766,15 +766,26 @@ main {
 .chat-composer #noteText {
   flex: 1 1 auto;
   min-width: 0;
-  min-height: 40px;
+  min-height: 40px;   /* v1.8.16: 한 줄일 때는 예전 input처럼 40px */
+  max-height: 96px;   /* 두세 줄까지 늘고, 그 뒤로는 입력칸 안에서 스크롤 */
   padding: 9px 10px;
   border: 0;
   border-radius: 12px;
   background: transparent;
   font-size: 15px;
+  line-height: 22px;  /* padding 9+9 + 한 줄 22px = 40px */
+  resize: none;       /* textarea 크기 조절 손잡이 없애 input처럼 보이게 */
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: block;
 }
 .chat-composer #noteText:focus { outline: none; }
 .chat-composer .btn.send { flex: none; min-height: 40px; padding: 0 16px; border-radius: 12px; }
+
+/* v1.8.16: 쪽지 입력 중에는 하단 탭바를 감춰 키보드 위 공간을 입력줄에 내준다.
+   (탭바가 차지하던 아래 여백도 같이 걷어 입력줄이 화면 맨 아래에 붙는다) */
+body.chat-typing .tabbar { display: none; }
+body.chat-typing main { padding-bottom: calc(var(--sab) + 8px); }
 .note-photo-preview { margin: 0 0 6px; }
 
 /* v1.8.13: 보내기 전 고른 사진 여러 장 — 입력줄 위 가로 미리보기(장마다 ×로 뻄) */
