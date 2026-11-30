@@ -274,6 +274,7 @@ git push -u origin main
 - **카카오맵**: `loadKakaoSDK()`가 SDK를 한 번만 동적으로 불러오고, 실패하면 다음에 다시 시도합니다. 검색은 `kakao.maps.services.Places().keywordSearch(q, cb, {size:6, page:1})`, 지도는 마커 `kakao.maps.Marker` + 인포윈도우 `kakao.maps.InfoWindow`, 화면 맞춤은 `kakao.maps.LatLngBounds` + `map.setBounds()`입니다. 사용자가 넣은 이름·주소는 인포윈도우 HTML에 넣기 전에 이스케이프합니다.
 - **푸시 함수 검증(v1.8.9)**: `scratch/couple-board-tests/functions_test.ts`(Deno)가 `notify-room`·`send-due-reminders`·`push-photo`를 가짜 네트워크에 대고 실제 실행하고, 기기 키로 aes128gcm 본문을 복호화해 제목·본문·url·image를 확인합니다(68 checks, 0 failure). `push-photo`는 푸시 서비스가 인증 없이 가져가므로 **`verify_jwt = false`** 로 배포합니다.
 - 검증: quickjs(Python 바인딩)로 `core.js` 단위 테스트 + DOM 스텁으로 화면 조작 테스트를 돌렸습니다.
+- **상단 날씨 미리보기(v1.8.11)**: 위치 권한 없이 화면을 확인할 때는 주소에 `?wx=37.5665,126.978`처럼 좌표를 넣으면 그 자리 날씨를 보여 줍니다(사진·화면 점검용). 날씨는 `core.headerDateKo/weatherEmoji/weatherText/fmtTemp`가 순수 함수로 맡고, 앱은 `api.open-meteo.com`만 호출합니다(키·가입 없음).
 - v1.7 필터/배지/요약 계산도 `core.js`에 있습니다: `filterShopping(list, filter, user)`, `filterPlans(list, filter)`, `upcomingPlans`, `nearestPlan`, `nearestAnniversary`, `anniversariesWithin`, `unreadNotes`, `tabCounts(board, today, {user, notesSeenAt})`, `summary(board, {today})`.
 - v1.8 예약 알림: 시각은 `core.normRemindAt()`이 UTC ISO 하나로 고정하고, 받을 사람은 `core.normRemindTo()`(모두/모고도리/도리)만 통과합니다. 탭 주소는 `core.normTab()`이 `todos`를 `shopping`으로 받아 줍니다.
 
