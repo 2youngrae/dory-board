@@ -22,8 +22,8 @@
   var DEFAULT_ROOM = 'mogo-dori';
   /* 사진 첨부: 항목당 1장, 브라우저에서 최대 800px·JPEG/WebP로 줄여 담는다. */
   var PHOTO_MAX_SIDE = 800;
-  var PHOTO_QUALITY = 0.68;
-  var PHOTO_TARGET = 250000; // 이보다 크면 품질/크기를 낮춰 한 번 더 줄인다
+  var PHOTO_QUALITY = 0.60; // v1.8.15: 화면 확인에 충분한 선에서 용량을 줄인다
+  var PHOTO_TARGET = 120000; // 이보다 크면 품질/크기를 낮춰 한 번 더 줄인다(v1.8.15: 120KB)
   /* 폰 메모리 보호: 너무 큰 원본(25MB 초과)은 읽지 않는다.
      FileReader는 원본의 약 1.33배(base64) 문자열을 메모리에 만들고, 그 문자열을 다시
      <img>로 디코딩하므로 40~50MP 원본은 아이폰 사파리에서 탭이 강제 종료될 수 있다.
@@ -400,7 +400,7 @@
     return out.indexOf('data:image/') === 0 ? out : '';
   }
 
-  /* 그림을 읽어 800px·품질 0.68로 줄이고, 250KB를 넘으면 한 단계씩 더 줄인다.
+  /* 그림을 읽어 800px·품질 0.60으로 줄이고, 120KB를 넘으면 한 단계씩 더 줄인다.
      waitMs를 주면 그 시간까지만 기다린다(HEIC를 브라우저가 못 읽을 때 빨리 넘어가려고). */
   function shrinkPhoto(dataUrl, waitMs) {
     return new Promise(function (resolve) {
@@ -737,6 +737,20 @@
   var lbIndex = 0;
   var lbAlt = '사진';
   var lbSwipedAt = 0;
+  /* v1.8.15: 사진 확대(핀치·더블 탭)와 끌어 옮기기
+     - 배율은 1~4, 더블 탭은 1x ↔ 2.5x
+     - 배율이 1보다 크면 한 손가락 끌기는 '옮기기'이고 사진 넘기기·닫기가 일어나지 않는다
+     - 배율이 1이면 예전(v1.8.14)처럼 가로로 밀어 사진을 넘긴다 */
+  var LB_MIN_SCALE = 1;
+  var LB_MAX_SCALE = 4;
+  var LB_DOUBLE_SCALE = 2.5;
+  var LB_DOUBLE_MS = 300; // 더블 탭으로 보는 시간
+  var LB_TAP_SLOP = 12;   // 이보다 적게 움직였을 때 '탭'
+  var lbScale = 1;
+  var lbPanX = 0;
+  var lbPanY = 0;
+  var lbTouch = null;   // 지금 손가락 제스처 { mode: 'pinch' | 'pan' | 'swipe', ... }
+  var lbLastTap = null; // 더블 탭 판정용 { t, x, y }
 
   function openLightbox(src, alt) {
     var box = $id('lightbox'), img = $id('lightboxImg');
@@ -778,6 +792,116 @@
     if (next) next.hidden = !many;
     var box = $id('lightbox');
     if (box) box.setAttribute('data-multi', many ? '1' : '0');
+    resetLightboxZoom(); // 사진을 바꾸면 항상 원래 크기·가운데에서 시작한다
+  }
+
+  /* 확대 상태를 사진에 그대로 반영한다. 배율 1이면 변형을 지운다. */
+  function applyLightboxZoom() {
+    var img = $id('lightboxImg');
+    var box = $id('lightbox');
+    if (img && img.style) {
+      if (lbScale <= 1.001) {
+        img.style.transform = '';
+        img.style.transformOrigin = '';
+      } else {
+        img.style.transform = 'translate(' + lbPanX + 'px, ' + lbPanY + 'px) scale(' + lbScale + ')';
+        img.style.transformOrigin = 'center center';
+      }
+    }
+    if (box && box.setAttribute) box.setAttribute('data-zoom', lbScale > 1.001 ? '1' : '0');
+  }
+
+  /* 화면에 그려진 사진 크기(px). 옮길 수 있는 한계를 구할 때 쓴다.
+     아직 그려지기 전(DOM 스텁 등)에는 화면 크기로 대신한다. */
+  function lbPhotoSize() {
+    var img = $id('lightboxImg');
+    var w = 0, h = 0;
+    if (img) {
+      w = Number(img.clientWidth) || 0;
+      h = Number(img.clientHeight) || 0;
+      if ((!w || !h) && img.getBoundingClientRect) {
+        var r = img.getBoundingClientRect();
+        if (r) { w = w || Number(r.width) || 0; h = h || Number(r.height) || 0; }
+      }
+    }
+    if (!w) w = Number(root.innerWidth) || 0;
+    if (!h) h = Number(root.innerHeight) || 0;
+    return { w: w, h: h };
+  }
+
+  /* 그 배율에서 사진이 화면 밖으로 완전히 나가지 않는 최대 이동 거리. */
+  function lbPanLimit(scale) {
+    var size = lbPhotoSize();
+    var s = Number(scale) > 1 ? Number(scale) : 1;
+    return { x: Math.max(0, size.w * (s - 1) / 2), y: Math.max(0, size.h * (s - 1) / 2) };
+  }
+
+  function clampLightboxPan(x, y, scale) {
+    var lim = lbPanLimit(scale);
+    var px = Number(x) || 0, py = Number(y) || 0;
+    if (px < -lim.x) px = -lim.x; else if (px > lim.x) px = lim.x;
+    if (py < -lim.y) py = -lim.y; else if (py > lim.y) py = lim.y;
+    return { x: px, y: py };
+  }
+
+  /* 확대 배율·이동 위치를 정한다. 배율 1~4, 배율 1이면 이동은 0. */
+  function setLightboxZoom(scale, panX, panY) {
+    var s = Number(scale);
+    if (!isFinite(s)) s = LB_MIN_SCALE;
+    if (s < LB_MIN_SCALE) s = LB_MIN_SCALE;
+    if (s > LB_MAX_SCALE) s = LB_MAX_SCALE;
+    if (s <= 1.001) {
+      lbScale = LB_MIN_SCALE;
+      lbPanX = 0;
+      lbPanY = 0;
+    } else {
+      lbScale = s;
+      var p = clampLightboxPan(panX, panY, s);
+      lbPanX = p.x;
+      lbPanY = p.y;
+    }
+    applyLightboxZoom();
+    return lbScale;
+  }
+
+  function resetLightboxZoom() {
+    lbScale = LB_MIN_SCALE;
+    lbPanX = 0;
+    lbPanY = 0;
+    lbTouch = null;
+    lbLastTap = null;
+    applyLightboxZoom();
+  }
+
+  function lightboxZoomed() { return lbScale > 1.001; }
+
+  /* 탭 한 번을 기록한다. 300ms 안에 가까운 곳을 한 번 더 탭하면 더블 탭으로 보고
+     배율을 1x ↔ 2.5x로 바꾼다(바꿨으면 true). */
+  function lightboxTap(x, y) {
+    var now = Date.now();
+    var px = Number(x) || 0, py = Number(y) || 0;
+    var last = lbLastTap;
+    var near = !!last && Math.abs(px - last.x) <= 30 && Math.abs(py - last.y) <= 30;
+    if (last && near && (now - last.t) <= LB_DOUBLE_MS) {
+      lbLastTap = null;
+      lbTouch = null;
+      if (lightboxZoomed()) setLightboxZoom(LB_MIN_SCALE, 0, 0);
+      else setLightboxZoom(LB_DOUBLE_SCALE, 0, 0);
+      return true;
+    }
+    lbLastTap = { t: now, x: px, y: py };
+    return false;
+  }
+
+  function lbTouchPoint(t) { return { x: Number(t && t.clientX) || 0, y: Number(t && t.clientY) || 0 }; }
+  function lbTouchDist(a, b) {
+    var p = lbTouchPoint(a), q = lbTouchPoint(b);
+    var dx = q.x - p.x, dy = q.y - p.y;
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+  function lbTouchMid(a, b) {
+    var p = lbTouchPoint(a), q = lbTouchPoint(b);
+    return { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 };
   }
 
   /* 다음(+1)·이전(-1) 사진. 끝에서 넘어가면 반대편으로 이어진다. 한 장이면 아무 것도 하지 않는다. */
@@ -809,6 +933,7 @@
     box.setAttribute('aria-hidden', 'true');
     var img = $id('lightboxImg');
     if (img) img.removeAttribute('src');
+    resetLightboxZoom(); // 다음에 열 때는 원래 크기로
     lbPhotos = [];
     lbIndex = 0;
     var count = $id('lightboxCount');
@@ -3591,30 +3716,135 @@
       renderPhotoPreview(sec);
     });
 
-    // 사진 크게 보기: 배경 탭·✕·‹ ›·손가락 넘김 (v1.8.14)
+    // 사진 크게 보기: 배경 탭·✕·‹ ›·손가락 넘김(v1.8.14) · 핀치/더블 탭 확대·끌기(v1.8.15)
     var lightbox = $id('lightbox');
     if (lightbox) {
       lightbox.addEventListener('click', function (e) {
         if (!e || e.target !== lightbox) return;      // 사진·화살표·개수를 눌러도 닫히지 않는다
-        if (Date.now() - lbSwipedAt < 450) return;    // 넘기는 손가락이 만든 클릭으로 닫히지 않게
+        if (Date.now() - lbSwipedAt < 450) return;    // 넘기거나 확대한 손가락이 만든 클릭으로 닫히지 않게
+        if (lightboxZoomed()) { resetLightboxZoom(); return; } // 확대 중에는 닫지 않고 원래 크기로
         closeLightbox();
       });
-      var lbStart = null;
+
       lightbox.addEventListener('touchstart', function (e) {
-        var t = e && e.touches && e.touches[0];
-        if (!t) { lbStart = null; return; }
-        lbStart = { x: t.clientX, y: t.clientY };
-      }, { passive: true });
-      lightbox.addEventListener('touchend', function (e) {
-        var start = lbStart;
-        lbStart = null;
-        var t = e && e.changedTouches && e.changedTouches[0];
-        if (!start || !t) return;
-        var dx = t.clientX - start.x, dy = t.clientY - start.y;
-        if (Math.abs(dx) < 40 || Math.abs(dx) <= Math.abs(dy)) return;
-        if (e.preventDefault) e.preventDefault();   // 끌어 넘긴 뒤 따라오는 클릭을 막는다
-        lightboxSwipe(dx, dy);
+        var touches = (e && e.touches) || [];
+        if (touches.length >= 2) {
+          // 두 손가락: 핀치 확대. 시작 거리·가운데 지점·배율·이동을 기억한다.
+          var mid = lbTouchMid(touches[0], touches[1]);
+          lbTouch = {
+            mode: 'pinch',
+            dist: lbTouchDist(touches[0], touches[1]) || 1,
+            scale: lbScale,
+            midX: mid.x, midY: mid.y,
+            panX: lbPanX, panY: lbPanY
+          };
+          lbLastTap = null; // 핀치 뒤에는 더블 탭으로 보지 않는다
+          if (lightbox.classList.add) lightbox.classList.add('lb-dragging');
+          return;
+        }
+        var t = touches[0];
+        if (!t) { lbTouch = null; return; }
+        if (lightboxZoomed()) {
+          lbTouch = { mode: 'pan', x: Number(t.clientX) || 0, y: Number(t.clientY) || 0, panX: lbPanX, panY: lbPanY };
+        } else {
+          lbTouch = { mode: 'swipe', x: Number(t.clientX) || 0, y: Number(t.clientY) || 0 };
+        }
       }, { passive: false });
+
+      lightbox.addEventListener('touchmove', function (e) {
+        var st = lbTouch;
+        var touches = (e && e.touches) || [];
+        if (!st) return;
+        if (st.mode === 'pinch') {
+          if (touches.length < 2) return;
+          var d = lbTouchDist(touches[0], touches[1]) || 1;
+          var mid = lbTouchMid(touches[0], touches[1]);
+          setLightboxZoom(st.scale * (d / st.dist), st.panX + (mid.x - st.midX), st.panY + (mid.y - st.midY));
+          if (e.preventDefault) e.preventDefault();
+          return;
+        }
+        if (st.mode === 'pan' && touches.length === 1) {
+          // 한 손가락 끌기 = 확대한 사진 옮기기(사진 넘기기 아님)
+          var t = touches[0];
+          setLightboxZoom(lbScale, st.panX + ((Number(t.clientX) || 0) - st.x), st.panY + ((Number(t.clientY) || 0) - st.y));
+          if (e.preventDefault) e.preventDefault();
+          return;
+        }
+        if (st.mode === 'swipe' && touches.length === 1 && e.preventDefault) {
+          e.preventDefault(); // touch-action: none과 함께 브라우저 확대·스크롤을 막는다
+        }
+      }, { passive: false });
+
+      lightbox.addEventListener('touchend', function (e) {
+        var st = lbTouch;
+        var changed = (e && e.changedTouches) || [];
+        var t = changed[0];
+        var remaining = (e && e.touches) ? e.touches.length : 0;
+
+        if (st && st.mode === 'pinch') {
+          if (remaining > 0) {
+            // 한 손가락만 떼면 남은 손가락으로 이어서 끌 수 있게 전환한다.
+            var left = e.touches[0];
+            lbTouch = lightboxZoomed()
+              ? { mode: 'pan', x: Number(left.clientX) || 0, y: Number(left.clientY) || 0, panX: lbPanX, panY: lbPanY }
+              : { mode: 'swipe', x: Number(left.clientX) || 0, y: Number(left.clientY) || 0 };
+          } else {
+            lbTouch = null;
+            if (lbScale <= 1.05) setLightboxZoom(LB_MIN_SCALE, 0, 0); // 거의 안 키웠으면 원래 크기로
+            lbSwipedAt = Date.now();
+            if (lightbox.classList.remove) lightbox.classList.remove('lb-dragging');
+          }
+          if (e.preventDefault) e.preventDefault();
+          return;
+        }
+
+        lbTouch = null;
+        if (lightbox.classList.remove) lightbox.classList.remove('lb-dragging');
+        if (!st || !t) return;
+        var dx = (Number(t.clientX) || 0) - st.x;
+        var dy = (Number(t.clientY) || 0) - st.y;
+        var moved = Math.abs(dx) > LB_TAP_SLOP || Math.abs(dy) > LB_TAP_SLOP;
+
+        if (st.mode === 'pan') {
+          // 확대 중: 끌어도 사진이 넘어가지 않고, 탭해도 닫히지 않는다.
+          lbSwipedAt = Date.now();
+          if (e.preventDefault) e.preventDefault();
+          if (!moved) lightboxTap(Number(t.clientX) || 0, Number(t.clientY) || 0); // 더블 탭이면 배율 토글
+          return;
+        }
+
+        if (moved) {
+          lbSwipedAt = Date.now(); // 따라오는 클릭으로 닫히지 않게
+          if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy)) {
+            if (e.preventDefault) e.preventDefault();   // 끌어 넘긴 뒤 따라오는 클릭을 막는다
+            lightboxSwipe(dx, dy);
+            lbLastTap = null;
+          }
+          return;
+        }
+
+        // 거의 움직이지 않은 한 손가락 탭: 300ms 안에 한 번 더 탭하면 확대/원래 크기
+        lbSwipedAt = Date.now(); // 이 탭이 만든 클릭으로 닫히지 않게
+        if (lightboxTap(Number(t.clientX) || 0, Number(t.clientY) || 0)) {
+          if (e.preventDefault) e.preventDefault();
+        }
+      }, { passive: false });
+
+      lightbox.addEventListener('touchcancel', function () {
+        lbTouch = null;
+        if (lightbox.classList.remove) lightbox.classList.remove('lb-dragging');
+        if (lbScale <= 1.05) setLightboxZoom(LB_MIN_SCALE, 0, 0);
+        lbSwipedAt = Date.now();
+      }, { passive: true });
+
+      // 데스크톱(마우스): 사진을 300ms 안에 두 번 누르면 더블 탭과 같게 확대/원래 크기
+      var lbImg = $id('lightboxImg');
+      if (lbImg && lbImg.addEventListener) {
+        lbImg.addEventListener('click', function (e) {
+          if (Date.now() - lbSwipedAt < 450) return; // 터치 탭·끌기는 위에서 처리했다
+          lightboxTap(e && e.clientX, e && e.clientY);
+        });
+      }
     }
     if ($id('lightboxClose')) $id('lightboxClose').addEventListener('click', closeLightbox);
     if ($id('lightboxPrev')) $id('lightboxPrev').addEventListener('click', function () { lbStep(-1); });
@@ -3953,6 +4183,13 @@
       lightbox: {
         step: lbStep,
         swipe: lightboxSwipe,
+        /* v1.8.15: 확대·끌기 점검용 */
+        zoom: function () { return lbScale; },
+        setZoom: function (s, x, y) { return setLightboxZoom(s, x, y); },
+        resetZoom: function () { resetLightboxZoom(); return lbScale; },
+        pan: function () { return { x: lbPanX, y: lbPanY }; },
+        panLimit: function (s) { return lbPanLimit(s === undefined ? lbScale : s); },
+        zoomed: function () { return lightboxZoomed(); },
         state: function () {
           var count = $id('lightboxCount'), prev = $id('lightboxPrev'), next = $id('lightboxNext'), img = $id('lightboxImg');
           return {
@@ -3963,7 +4200,11 @@
             countHidden: count ? !!count.hidden : true,
             prevHidden: prev ? !!prev.hidden : true,
             nextHidden: next ? !!next.hidden : true,
-            src: img && img.hasAttribute('src') ? img.getAttribute('src') : ''
+            src: img && img.hasAttribute('src') ? img.getAttribute('src') : '',
+            scale: lbScale,
+            panX: lbPanX,
+            panY: lbPanY,
+            transform: img && img.style ? (img.style.transform || '') : ''
           };
         }
       },

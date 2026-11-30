@@ -523,6 +523,8 @@ main {
   background: rgba(12, 8, 10, .92);
   backdrop-filter: blur(3px);
   -webkit-backdrop-filter: blur(3px);
+  overflow: hidden;
+  touch-action: none; /* v1.8.15: 핀치·끌기를 브라우저 페이지 확대·스크롤이 가로채지 않게 */
 }
 .lightbox.open { display: flex; }
 .lightbox img {
@@ -548,11 +550,23 @@ main {
   place-items: center;
 }
 
-/* ---------- 사진 여러 장 넘기기 (v1.8.14) ---------- */
+/* ---------- 사진 여러 장 넘기기 (v1.8.14) · 확대·끌기 (v1.8.15) ---------- */
 .lightbox img {
   user-select: none;
+  -webkit-user-select: none;
   -webkit-user-drag: none;
-  touch-action: pan-y;
+  touch-action: none; /* 삼성 인터넷·크롬·사파일 페이지 확대 대신 앱이 직접 처리 */
+  transform-origin: center center;
+  will-change: transform;
+  transition: transform .16s ease-out;
+  cursor: zoom-in;
+}
+/* 끄는 동안에는 따라오는 지연이 없게 전환을 끈다 */
+.lightbox.lb-dragging img { transition: none; }
+.lightbox[data-zoom="1"] img { cursor: grab; }
+.lightbox[data-zoom="1"] img:active { cursor: grabbing; }
+@media (prefers-reduced-motion: reduce) {
+  .lightbox img { transition: none; }
 }
 .lightbox-nav {
   position: absolute;
