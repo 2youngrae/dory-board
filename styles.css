@@ -203,6 +203,9 @@ a { color: var(--accent); }
 /* ---------- 본문 ---------- */
 main {
   flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
   padding: 14px 14px calc(var(--tabbar-h) + var(--sab) + 18px);
 }
 .view { display: none; animation: fade .18s ease-out; }
@@ -541,14 +544,13 @@ main {
 
 /* ---------- 쪽지 ---------- */
 /* ---------- 쪽지: 카톡 대화창 (v1.8.11) ---------- */
-.view-chat.active { display: flex; flex-direction: column; }
+.view-chat.active { display: flex; flex-direction: column; flex: 1 1 0; min-height: 260px; }
 .chat {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  flex: 1 1 auto;
-  min-height: 240px;
-  max-height: calc(100dvh - 250px);
+  flex: 1 1 0;
+  min-height: 0;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior: contain;
