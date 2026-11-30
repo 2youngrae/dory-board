@@ -1986,7 +1986,9 @@
       return (a.createdAt || 0) - (b.createdAt || 0);
     });
     clear(box);
-    box.className = 'chat' + (list.length ? ' filled' : '');
+    // v1.8.21: 고르개가 열려 있으면 목록 아래에 여유를 둬, 맨 아래 쪽지의 고르개도
+    // 입력줄 위로 끝까지 올라와 온전히 보이게 한다(아래 .chat.has-picker 규칙).
+    box.className = 'chat' + (list.length ? ' filled' : '') + (ui.reactOpen ? ' has-picker' : '');
     var count = $id('noteCount');
     if (count) count.textContent = list.length ? list.length + '개' : '';
 
@@ -2108,6 +2110,7 @@
     ui.reactOpen = String(id);
     chatKeepScroll = true;
     try { renderNotes(); } finally { chatKeepScroll = false; }
+    afterPickerRender(ui.reactOpen);
     return ui.reactOpen;
   }
 
@@ -2117,6 +2120,66 @@
     chatKeepScroll = true;
     try { renderNotes(); } finally { chatKeepScroll = false; }
     return true;
+  }
+
+  /* ================= 고르개가 입력줄에 가리지 않게 (v1.8.21) =================
+     맨 아래(또는 화면 아래쪽) 쪽지의 고르개는 말풍선 아래에 붙어 생기므로, 대화 위치를
+     지키는 chatKeepScroll 때문에 스크롤이 따라 내려가지 않으면 입력줄(.chat-composer)
+     뒤로 숨어 버린다. 그릴 때마다 고르개가 목록의 보이는 영역 밖으로 잘렸는지 보고,
+     잘린 만큼만 스크롤을 옮긴다(보이던 자리는 그대로, 필요한 만큼만). */
+  var PICKER_MARGIN = 12;   // 고르개와 목록 위/아래 가장자리 사이에 두는 여유(px)
+
+  /* 그 쪽지에 달린 고르개 DOM */
+  function reactPickerNode(id) {
+    var node = noteNode(id);
+    if (!node || !node.querySelector) return null;
+    return node.querySelector('.react-picker');
+  }
+
+  /* 고르개가 목록의 보이는 영역 안에 다 들어오도록 스크롤을 맞춘다.
+     반환값: 스크롤을 움직였으면 true. (측정이 안 되는 환경에서는 조용히 false) */
+  function ensureReactPickerVisible(id) {
+    var box = $id('noteList');
+    if (!box || typeof box.scrollTop !== 'number') return false;
+    var picker = reactPickerNode(id);
+    if (!picker || typeof picker.getBoundingClientRect !== 'function') return false;
+    if (typeof box.getBoundingClientRect !== 'function') return false;
+    var pr, lr;
+    try {
+      pr = picker.getBoundingClientRect();
+      lr = box.getBoundingClientRect();
+    } catch (e) { return false; }
+    if (!pr || !lr) return false;
+    var delta = 0;
+    if (lr.bottom - pr.bottom < PICKER_MARGIN) {
+      delta = PICKER_MARGIN - (lr.bottom - pr.bottom);   // 아래로: 입력줄에 가려진 만큼
+    } else if (pr.top - lr.top < PICKER_MARGIN) {
+      delta = -(PICKER_MARGIN - (pr.top - lr.top));      // 위로: 위쪽이 잘린 만큼
+    }
+    if (!delta) return false;
+    var next = (Number(box.scrollTop) || 0) + delta;
+    if (next < 0) next = 0;
+    var limit = Infinity;
+    if (typeof box.scrollHeight === 'number' && typeof box.clientHeight === 'number') {
+      limit = box.scrollHeight - box.clientHeight;
+      if (!isFinite(limit) || limit < 0) limit = 0;
+    }
+    if (next > limit) next = limit;
+    if (next === (Number(box.scrollTop) || 0)) return false;
+    box.scrollTop = next;
+    return true;
+  }
+
+  /* 그린 직후 한 번, 그리고 사진·글꼴이 자리를 잡은 다음 한 번 더 맞춘다. */
+  function afterPickerRender(id) {
+    if (!id) return false;
+    var moved = ensureReactPickerVisible(id);
+    if (typeof requestAnimationFrame === 'function') {
+      try {
+        requestAnimationFrame(function () { ensureReactPickerVisible(id); });
+      } catch (e) { /* 무시 */ }
+    }
+    return moved;
   }
 
   function toggleReactPicker(id) {
@@ -4860,6 +4923,9 @@
         openPicker: openReactPicker,
         closePicker: closeReactPicker,
         outside: outsideReactPicker,
+        /* v1.8.21: 고르개가 입력줄에 가려지지 않게 스크롤을 맞추는지 점검용 */
+        ensure: ensureReactPickerVisible,
+        pickerMargin: PICKER_MARGIN,
         longPressMs: LONGPRESS_MS,
         longPressMove: LONGPRESS_MOVE,
         emojis: function () { return REACTIONS.slice(); },

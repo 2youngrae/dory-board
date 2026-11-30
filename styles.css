@@ -719,6 +719,9 @@ main {
 }
 /* 쪽지가 적을 때는 최신 쪽지가 입력바 바로 위에 오도록 아래로 붙인다(많으면 그대로 스크롤) */
 .chat.filled::before { content: ''; margin-top: auto; }
+/* v1.8.21: 이모지 고르개가 열려 있는 동안에는 목록 아래에 여유를 둔다.
+   맨 아래 쪽지의 고르개도 입력줄(.chat-composer) 위로 끝까지 올라와 온전히 보이게. */
+.chat.has-picker { padding-bottom: 18px; }
 .chat-day { display: flex; justify-content: center; margin: 8px 0 2px; }
 .chat-day span {
   font-size: 11px;
