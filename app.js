@@ -1424,6 +1424,7 @@
       return (a.createdAt || 0) - (b.createdAt || 0);
     });
     clear(box);
+    box.className = 'chat' + (list.length ? ' filled' : '');
     var count = $id('noteCount');
     if (count) count.textContent = list.length ? list.length + '개' : '';
 
