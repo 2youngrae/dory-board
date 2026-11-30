@@ -20,6 +20,10 @@
   --shadow: 0 2px 10px rgba(80, 40, 50, .06);
   --shadow-lg: 0 10px 40px rgba(60, 25, 35, .18);
   --radius: 16px;
+  /* 쪽지 말풍선(내 것) — 카톡처럼 따뜻한 노랑, 라이트/다크 모두 읽기 쉽게 */
+  --bubble-mine: #ffe27a;
+  --bubble-mine-line: #f0cb55;
+  --bubble-mine-text: #2b2306;
   --tabbar-h: 62px;
   --sat: env(safe-area-inset-top, 0px);
   --sab: env(safe-area-inset-bottom, 0px);
@@ -45,6 +49,9 @@
     --danger: #ff8095;
     --shadow: 0 2px 10px rgba(0, 0, 0, .35);
     --shadow-lg: 0 10px 40px rgba(0, 0, 0, .55);
+    --bubble-mine: #4a3f18;
+    --bubble-mine-line: #61521f;
+    --bubble-mine-text: #ffeeb0;
   }
 }
 
@@ -141,7 +148,36 @@ a { color: var(--accent); }
 .brand > div { min-width: 0; }
 .brand img { width: 34px; height: 34px; border-radius: 10px; flex: none; }
 .brand h1 { font-size: 17px; margin: 0; letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.brand .sub { display: flex; align-items: center; gap: 6px; margin: 2px 0 0; }
+.brand .sub { display: flex; align-items: center; gap: 6px; margin: 2px 0 0; min-height: 22px; }
+
+/* 상단 날짜·날씨 (v1.8.11) — 배지 대신 글자만, 누르면 날씨 새로고침 */
+.date-weather {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  margin: -3px -6px;
+  padding: 3px 6px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-family: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.35;
+  letter-spacing: -.01em;
+  white-space: nowrap;
+  overflow: hidden;
+  -webkit-tap-highlight-color: transparent;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.date-weather #headerDate,
+.date-weather #headerWeather { overflow: hidden; text-overflow: ellipsis; }
+.date-weather .dw-sep { opacity: .55; }
+.date-weather:active { background: var(--surface-2); }
+#userSwitch { margin-bottom: 6px; }
 
 .sync-badge {
   display: inline-flex;
@@ -163,32 +199,6 @@ a { color: var(--accent); }
 .sync-badge[data-state="live"] .dot,
 .sync-badge[data-state="syncing"] .dot { animation: pulse 1.6s ease-in-out infinite; }
 @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: .25; } }
-
-.user-switch {
-  display: inline-flex;
-  padding: 3px;
-  gap: 2px;
-  background: var(--surface-2);
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  flex: none;
-}
-.user-switch button {
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 700;
-  padding: 6px 11px;
-  border-radius: 999px;
-  min-height: 32px;
-  transition: background .15s, color .15s;
-}
-.user-switch button[aria-pressed="true"] {
-  background: var(--accent);
-  color: #fff;
-  box-shadow: 0 2px 8px rgba(232, 85, 109, .35);
-}
 
 /* ---------- 본문 ---------- */
 main {
@@ -462,7 +472,7 @@ main {
 }
 .thumb:active { transform: scale(.95); }
 .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
-.note .thumb { margin: 2px 0 6px; }
+.bubble .thumb { margin: 0 0 4px; }
 
 .lightbox {
   position: fixed;
@@ -530,19 +540,111 @@ main {
 .ann .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
 
 /* ---------- 쪽지 ---------- */
-.note {
+/* ---------- 쪽지: 카톡 대화창 (v1.8.11) ---------- */
+.view-chat.active { display: flex; flex-direction: column; }
+.chat {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-height: 240px;
+  max-height: calc(100dvh - 250px);
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding: 4px 2px 10px;
+  scrollbar-width: thin;
+}
+.chat-day { display: flex; justify-content: center; margin: 8px 0 2px; }
+.chat-day span {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  background: color-mix(in srgb, var(--surface-2) 85%, transparent);
+  border: 1px solid var(--line);
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+.msg { display: flex; flex-direction: column; gap: 3px; max-width: 100%; }
+.msg.mine { align-items: flex-end; }
+.msg.theirs { align-items: flex-start; }
+.msg-who { font-size: 11.5px; font-weight: 700; color: var(--muted); margin: 0 3px 1px; }
+.msg-row { display: flex; align-items: flex-end; gap: 5px; max-width: 94%; }
+.msg.mine .msg-row { justify-content: flex-end; }
+.msg-meta { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; flex: none; padding-bottom: 2px; }
+.msg.mine .msg-meta { align-items: flex-end; }
+.msg-meta .time { font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+.msg-meta .icon-btn.msg-more {
+  width: 24px;
+  height: 24px;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: 0;
+  color: var(--muted);
+  opacity: .6;
+}
+.msg-meta .icon-btn.msg-more:active { opacity: 1; color: var(--accent); background: var(--surface-2); }
+.bubble {
+  min-width: 0;
+  padding: 9px 12px;
+  border-radius: 16px;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-left: 3px solid var(--accent-2);
+  box-shadow: var(--shadow);
+  font-size: 14.5px;
+  line-height: 1.45;
+}
+.msg.theirs .bubble { border-top-left-radius: 6px; }
+.msg.mine .bubble {
+  border-top-right-radius: 6px;
+  background: var(--bubble-mine);
+  border-color: var(--bubble-mine-line);
+  color: var(--bubble-mine-text);
+}
+.bubble .body { white-space: pre-wrap; overflow-wrap: anywhere; }
+.bubble.photo { padding: 6px; }
+.bubble.photo .body { padding: 4px 6px 2px; }
+.bubble .thumb {
+  width: min(168px, 58vw);
+  height: min(168px, 58vw);
   border-radius: 12px;
-  padding: 11px 12px;
+}
+
+/* 입력바: 쪽지 탭 맨 아래에 고정된 채팅 입력줄 */
+.chat-form { flex: none; margin-top: 8px; }
+.chat-composer {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 18px;
   box-shadow: var(--shadow);
 }
-.note.mine { border-left-color: var(--accent); background: linear-gradient(180deg, color-mix(in srgb, var(--accent-soft) 55%, var(--surface)), var(--surface)); }
-.note .head { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
-.note .who { font-weight: 700; color: var(--text); }
-.note .body { white-space: pre-wrap; overflow-wrap: anywhere; }
-.note .del { margin-left: auto; }
+.chat-composer .photo-icon {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--surface-2);
+  font-size: 16px;
+}
+.chat-composer .photo-icon[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-2); }
+.chat-composer #noteText {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 40px;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+  font-size: 15px;
+}
+.chat-composer #noteText:focus { outline: none; }
+.chat-composer .btn.send { flex: none; min-height: 40px; padding: 0 16px; border-radius: 12px; }
+.note-photo-preview { margin: 0 0 6px; }
 
 /* ---------- 빈 상태 ---------- */
 .empty {
@@ -751,7 +853,6 @@ main {
   color: var(--muted);
 }
 .icon-btn.more:active { background: var(--surface-2); color: var(--accent); }
-.note .head .icon-btn.more { margin-left: auto; width: 30px; height: 30px; margin-top: -4px; margin-right: -6px; }
 .item .meta .memo {
   min-width: 0;
   overflow: hidden;
@@ -778,18 +879,6 @@ main {
 }
 .mini-btn + .mini-btn { margin-left: 4px; }
 .mini-btn:active { color: var(--accent); border-color: var(--accent-2); }
-.note-row { align-items: center; }
-.note-row .photo-icon {
-  flex: none;
-  width: 40px;
-  height: 40px;
-  border: 1px solid var(--line);
-  border-radius: 11px;
-  background: var(--surface-2);
-  font-size: 16px;
-}
-.note-row .photo-icon[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-2); }
-.note-photo-preview { margin-top: 8px; }
 
 .edit-field { margin-top: 10px; }
 .edit-field:first-child { margin-top: 2px; }

@@ -4,16 +4,16 @@
    푸시(push) 알림 표시와 알림 클릭 시 앱 열기를 담당합니다. */
 'use strict';
 
-var VERSION = 'v1.8.10';
+var VERSION = 'v1.8.11';
 var STATIC_CACHE = 'couple-board-static-' + VERSION;
 var RUNTIME_CACHE = 'couple-board-runtime-' + VERSION;
 
 var PRECACHE = [
   './',
   './index.html',
-  './styles.css?v=26',
-  './core.js?v=26',
-  './app.js?v=26',
+  './styles.css?v=27',
+  './core.js?v=27',
+  './app.js?v=27',
   './manifest.json',
   './badge-96.png?v=23',
   './logo-72.png?v=18',
@@ -57,7 +57,7 @@ self.addEventListener('fetch', function (event) {
 
   var url;
   try { url = new URL(req.url); } catch (e) { return; }
-  if (url.origin !== self.location.origin) return; // Supabase 등 외부 요청은 그대로 통과
+  if (url.origin !== self.location.origin) return; // Supabase·Open-Meteo(날씨) 등 외부 요청은 그대로 통과(network-only)
 
   // 화면 이동: 네트워크 우선, 실패하면 캐시된 index.html
   if (req.mode === 'navigate') {

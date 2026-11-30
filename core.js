@@ -707,6 +707,100 @@
     return p.y + '.' + pad2(p.m) + '.' + pad2(p.d) + ' (' + wd + ')';
   }
 
+  /* ---------- 헤더 날짜·날씨 (v1.8.11) ----------
+     상단 '실시간 동기화' 배지 자리에 오늘 날짜와 지금 위치의 날씨를 보여 준다.
+     날짜는 기기의 지역 시각, 날씨는 Open-Meteo의 WMO weather_code를 쓴다. */
+  var WEEKDAY_KO = ['일', '월', '화', '수', '목', '금', '토'];
+
+  /* 2026-11-30 → '11월 30일 (월)' */
+  function headerDateKo(now) {
+    var d = now === undefined || now === null ? new Date() : new Date(now);
+    if (!isFinite(d.getTime())) d = new Date();
+    return (d.getMonth() + 1) + '월 ' + d.getDate() + '일 (' + WEEKDAY_KO[d.getDay()] + ')';
+  }
+
+  /* WMO weather_code → [이모지, 짧은 설명] */
+  var WEATHER_CODES = {
+    0: ['☀️', '맑음'],
+    1: ['⛅', '대체로 맑음'],
+    2: ['⛅', '구름 조금'],
+    3: ['☁️', '흐림'],
+    45: ['🌫️', '안개'],
+    48: ['🌫️', '짙은 안개'],
+    51: ['🌦️', '약한 이슬비'],
+    53: ['🌦️', '이슬비'],
+    55: ['🌦️', '강한 이슬비'],
+    56: ['🌦️', '어는 이슬비'],
+    57: ['🌦️', '어는 이슬비'],
+    61: ['🌧️', '약한 비'],
+    63: ['🌧️', '비'],
+    65: ['🌧️', '강한 비'],
+    66: ['🌧️', '어는 비'],
+    67: ['🌧️', '어는 비'],
+    71: ['❄️', '약한 눈'],
+    73: ['❄️', '눈'],
+    75: ['❄️', '강한 눈'],
+    77: ['❄️', '싸락눈'],
+    80: ['🌦️', '약한 소나기'],
+    81: ['🌦️', '소나기'],
+    82: ['🌦️', '강한 소나기'],
+    85: ['❄️', '약한 눈 소나기'],
+    86: ['❄️', '눈 소나기'],
+    95: ['⛈️', '천둥번개'],
+    96: ['⛈️', '우박 동반 천둥번개'],
+    99: ['⛈️', '강한 우박 동반 천둥번개']
+  };
+
+  function weatherCodeValue(code) {
+    if (code === null || code === undefined || code === '') return NaN;
+    var c = Number(code);
+    return isFinite(c) ? Math.round(c) : NaN;
+  }
+
+  /* 모르는 코드는 숫자 범위로 묶어서라도 이모지를 돌려준다(빈 칸 방지). */
+  function weatherEmoji(code) {
+    var c = weatherCodeValue(code);
+    if (!isFinite(c)) return '';
+    if (WEATHER_CODES[c]) return WEATHER_CODES[c][0];
+    if (c >= 95) return '⛈️';
+    if (c >= 85) return '❄️';
+    if (c >= 80) return '🌦️';
+    if (c >= 71) return '❄️';
+    if (c >= 66) return '🌧️';
+    if (c >= 61) return '🌧️';
+    if (c >= 51) return '🌦️';
+    if (c >= 45) return '🌫️';
+    if (c >= 3) return '☁️';
+    return '⛅';
+  }
+
+  function weatherText(code) {
+    var c = weatherCodeValue(code);
+    if (!isFinite(c)) return '';
+    if (WEATHER_CODES[c]) return WEATHER_CODES[c][1];
+    var e = weatherEmoji(c);
+    return e === '☀️' ? '맑음' : e === '⛅' ? '구름 조금' : e === '☁️' ? '흐림'
+      : e === '🌫️' ? '안개' : e === '🌧️' ? '비' : e === '🌦️' ? '비' : e === '❄️' ? '눈'
+      : e === '⛈️' ? '천둥번개' : '';
+  }
+
+  /* 8.6 → '9°C', -3.4 → '-3°C' (정수 반올림) */
+  function fmtTemp(celsius) {
+    if (celsius === null || celsius === undefined || celsius === '') return '';
+    var n = Number(celsius);
+    if (!isFinite(n)) return '';
+    return Math.round(n) + '°C';
+  }
+
+  /* v1.8.11: 기기 OS로 현재 사용자를 고른다.
+     아이폰·아이패드(iPadOS 13+는 Macintosh + 터치) = '도리', 안드로이드·그 밖 = '모고도리' */
+  function detectDeviceUser(ua, maxTouchPoints) {
+    var s = (ua === null || ua === undefined) ? '' : String(ua);
+    var ios = /iPhone|iPad|iPod/i.test(s);
+    if (!ios && /Macintosh/i.test(s) && Number(maxTouchPoints) > 1) ios = true;
+    return ios ? '도리' : '모고도리';
+  }
+
   var Core = {
     APP_ID: APP_ID,
     DATA_VERSION: DATA_VERSION,
@@ -744,6 +838,11 @@
     remainingCount: remainingCount,
     doneCount: doneCount,
     formatDateKo: formatDateKo,
+    headerDateKo: headerDateKo,
+    weatherEmoji: weatherEmoji,
+    weatherText: weatherText,
+    fmtTemp: fmtTemp,
+    detectDeviceUser: detectDeviceUser,
     REMIND_TO: REMIND_TO,
     normRemindAt: normRemindAt,
     normRemindTo: normRemindTo,

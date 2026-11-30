@@ -15,7 +15,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="도리 보드">
-<link rel="stylesheet" href="styles.css?v=26">
+<link rel="stylesheet" href="styles.css?v=27">
 </head>
 <body>
 <div class="app">
@@ -26,15 +26,13 @@
         <div>
           <h1>도리 보드</h1>
           <p class="sub">
-            <span class="sync-badge" id="syncBadge" data-state="local" title="동기화 상태">
-              <span class="dot" aria-hidden="true"></span><span id="syncText">로컬 모드</span>
-            </span>
+            <button type="button" class="date-weather" id="headerDateWeather" title="눌러서 날씨 새로고침">
+              <span id="headerDate"></span>
+              <span class="dw-sep" id="headerWeatherSep" hidden aria-hidden="true">·</span>
+              <span id="headerWeather" hidden></span>
+            </button>
           </p>
         </div>
-      </div>
-      <div class="user-switch" role="group" aria-label="현재 사용자">
-        <button type="button" data-user="모고도리" aria-pressed="true">모고도리</button>
-        <button type="button" data-user="도리" aria-pressed="false">도리</button>
       </div>
     </div>
     <!-- 오늘 요약 배너: 누르면 해당 화면으로 이동 -->
@@ -195,23 +193,24 @@
     </section>
 
     <!-- ============ 한줄 쪽지 ============ -->
-    <section class="view" id="view-notes" aria-labelledby="h-notes">
+    <section class="view view-chat" id="view-notes" aria-labelledby="h-notes">
       <div class="view-head">
-        <h2 id="h-notes">💌 한줄 쪽지</h2>
+        <h2 id="h-notes">💌 쪽지</h2>
         <span class="count" id="noteCount"></span>
       </div>
 
-      <form class="form slim" id="noteForm" autocomplete="off">
-        <div class="row note-row">
+      <!-- 카톡 대화창 형식(v1.8.11): 날짜 구분선 + 말풍선(내 것 오른쪽·상대 왼쪽) -->
+      <div class="chat" id="noteList" role="log" aria-live="polite" aria-label="쪽지 대화"></div>
+
+      <form class="chat-form" id="noteForm" autocomplete="off">
+        <div class="photo-preview note-photo-preview" id="notePhotoPreview" hidden></div>
+        <div class="chat-composer">
           <input type="file" id="notePhoto" class="photo-input" accept="image/*,.heic,.heif" hidden>
           <button type="button" class="icon-btn photo-icon" id="notePhotoBtn" aria-pressed="false" aria-label="사진 붙이기">📷</button>
-          <input type="text" id="noteText" placeholder="도리 님에게 한마디 (예: 오늘 고마웠어 💕)" maxlength="300" aria-label="쪽지 내용" required>
-          <button class="btn primary add" type="submit">보내기</button>
+          <input type="text" id="noteText" placeholder="메시지 입력…" maxlength="300" aria-label="메시지" enterkeyhint="send" required>
+          <button class="btn primary send" type="submit">전송</button>
         </div>
-        <div class="photo-preview note-photo-preview" id="notePhotoPreview" hidden></div>
       </form>
-
-      <div id="noteList" class="list"></div>
     </section>
   </main>
 
@@ -249,6 +248,17 @@
   </div>
 
   <div class="body">
+    <div class="section">
+      <h3>👤 현재 사용자</h3>
+      <div class="card">
+        <div class="seg" id="userSwitch" role="group" aria-label="현재 사용자">
+          <button type="button" data-user="모고도리" aria-pressed="true">모고도리</button>
+          <button type="button" data-user="도리" aria-pressed="false">도리</button>
+        </div>
+        <p class="note-text" id="userHint">기기(안드로이드=모고도리 · 아이폰=도리)로 자동 선택됨</p>
+      </div>
+    </div>
+
     <div class="section">
       <h3>🔔 푸시 알림</h3>
       <div class="card">
@@ -330,7 +340,7 @@
           <b>안드로이드(크롬)</b>: 오른쪽 위 ⋮ → <b>앱 설치</b> 또는 <b>홈 화면에 추가</b><br>
           <b>삼성 인터넷</b>: ≡ 메뉴 → <b>현재 페이지 추가</b> → <b>홈 화면</b>
         </p>
-        <p class="note-text">도리 보드 v1.8.10 · 오프라인에서도 열립니다.</p>
+        <p class="note-text">도리 보드 v1.8.11 · 오프라인에서도 열립니다.</p>
       </div>
     </div>
   </div>
@@ -359,7 +369,7 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="core.js?v=26"></script>
-<script src="app.js?v=26"></script>
+<script src="core.js?v=27"></script>
+<script src="app.js?v=27"></script>
 </body>
 </html>

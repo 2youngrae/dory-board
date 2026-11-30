@@ -13,6 +13,8 @@
   var LS_CFG = 'couple-board:config:v1';
   var LS_TAB = 'couple-board:tab:v1'; // 마지막으로 보던 탭
   var LS_NOTES_SEEN = 'couple-board:notes-seen:v1'; // 쪽지 탭을 마지막으로 연 시각(새 쪽지 배지)
+  var LS_WEATHER = 'couple-board:weather:v1'; // 헤더 날씨 캐시(좌표·기온·코드·시각)
+  var LS_PUSH_USER = 'couple-board:push-user:v1'; // 알림 구독에 마지막으로 적어 둔 사용자 이름
   var POLL_MS = 5000;
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -43,7 +45,9 @@
   var EDIT_SECTIONS = { shopping: '할 일', plans: '계획', anniversaries: '기념일', notes: '쪽지' };
 
   var board = C.emptyBoard();
-  var cfg = { user: '모고도리', supa: { url: '', key: '', room: DEFAULT_ROOM }, lastSyncAt: 0 };
+  /* v1.8.11: 사용자는 기기 OS로 고른다(아이폰=도리, 안드로이드=모고도리).
+     설정에서 직접 고르면 userManual=true로 남겨 기기 판별보다 우선한다. */
+  var cfg = { user: '모고도리', userManual: false, supa: { url: '', key: '', room: DEFAULT_ROOM }, lastSyncAt: 0 };
   var ui = {
     tab: 'shopping', shopOwner: '아무나', shopRemindTo: '모두', annYearly: true, installPrompt: null, photos: {},
     shopFilter: 'all', planFilter: 'all', doneOpen: false // v1.7: 필터 · 완료 접기 상태
@@ -73,7 +77,8 @@
       try {
         var c = JSON.parse(rawCfg);
         if (c && typeof c === 'object') {
-          cfg.user = C.normUser(c.user);
+          cfg.userManual = c.userManual === true;
+          if (cfg.userManual) cfg.user = C.normUser(c.user);
           cfg.lastSyncAt = Number(c.lastSyncAt) || 0;
           if (c.supa && typeof c.supa === 'object') {
             cfg.supa.url = String(c.supa.url || '');
@@ -83,6 +88,14 @@
         }
       } catch (e) { /* 무시 */ }
     }
+    // 직접 고른 적이 없으면 기기 OS로 지금 사용자를 고른다.
+    if (!cfg.userManual) cfg.user = deviceUser();
+    loadWeather();
+  }
+
+  function deviceUser() {
+    var nav = root.navigator || {};
+    return C.detectDeviceUser(nav.userAgent || '', nav.maxTouchPoints);
   }
 
   function saveData() {
@@ -96,7 +109,9 @@
   }
 
   function saveCfg() {
-    writeLS(LS_CFG, JSON.stringify({ user: cfg.user, lastSyncAt: cfg.lastSyncAt, supa: cfg.supa }));
+    writeLS(LS_CFG, JSON.stringify({
+      user: cfg.user, userManual: !!cfg.userManual, lastSyncAt: cfg.lastSyncAt, supa: cfg.supa
+    }));
   }
 
   /* ================= 작은 도우미 ================= */
@@ -1126,8 +1141,15 @@
     for (var i = 0; i < btns.length; i++) {
       btns[i].setAttribute('aria-pressed', btns[i].getAttribute('data-user') === cfg.user ? 'true' : 'false');
     }
+    // 설정의 현재 사용자 안내: 직접 골랐는지, 기기로 자동 골랐는지
+    var hint = $id('userHint');
+    if (hint) {
+      hint.textContent = cfg.userManual
+        ? '이 기기에서 직접 선택함 · 기기를 바꾸면 설정에서 다시 골라 주세요'
+        : '기기(안드로이드=모고도리 · 아이폰=도리)로 자동 선택됨';
+    }
     var note = $id('noteText');
-    if (note) note.setAttribute('placeholder', OTHER[cfg.user] + ' 님에게 한마디 (예: 오늘 고마웠어 💕)');
+    if (note) note.setAttribute('aria-label', OTHER[cfg.user] + ' 님에게 보낼 메시지');
   }
 
   function emptyBox(title, desc) {
@@ -1361,10 +1383,46 @@
   }
 
   /* --- 쪽지 --- */
+  /* ================= 쪽지 (카톡 대화창, v1.8.11) =================
+     - 내 쪽지(author === 지금 사용자)는 오른쪽, 상대는 왼쪽(+이름)
+     - 날짜가 바뀌는 곳에 날짜 구분선
+     - 시간은 말풍선 바깥(내 것 왼쪽 · 상대 오른쪽)에 오전/오후 H:MM
+     저장 형식(author·text·photo·createdAt)은 그대로라 예전 쪽지와 완전히 호환된다. */
+  var WEEKDAY_KO = ['일', '월', '화', '수', '목', '금', '토'];
+
+  function chatDayLabel(ts) {
+    var d = new Date(ts);
+    if (!isFinite(d.getTime())) return '';
+    return d.getFullYear() + '년 ' + (d.getMonth() + 1) + '월 ' + d.getDate() + '일 '
+      + WEEKDAY_KO[d.getDay()] + '요일';
+  }
+  function chatTime(ts) {
+    var d = new Date(ts);
+    if (!isFinite(d.getTime())) return '';
+    var h = d.getHours();
+    var h12 = h % 12;
+    if (h12 === 0) h12 = 12;
+    return (h < 12 ? '오전 ' : '오후 ') + h12 + ':' + pad(d.getMinutes());
+  }
+  function chatDayKey(ts) {
+    var d = new Date(ts);
+    return C.todayKey(isFinite(d.getTime()) ? d.getTime() : Date.now());
+  }
+
+  function scrollChatToEnd() {
+    var box = $id('noteList');
+    if (!box) return;
+    if (ui.tab !== 'notes') return;
+    if (typeof box.scrollHeight === 'number') box.scrollTop = box.scrollHeight;
+  }
+
   function renderNotes() {
     var box = $id('noteList');
     if (!box) return;
-    var list = visible(board.notes).slice().sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
+    // 오래된 것부터 아래로 쌓는다(맨 아래가 최신).
+    var list = visible(board.notes).slice().sort(function (a, b) {
+      return (a.createdAt || 0) - (b.createdAt || 0);
+    });
     clear(box);
     var count = $id('noteCount');
     if (count) count.textContent = list.length ? list.length + '개' : '';
@@ -1373,22 +1431,36 @@
       box.appendChild(emptyBox('아직 쪽지가 없어요', '짧은 한마디를 남겨 보세요.'));
       return;
     }
+    var lastDay = '';
     list.forEach(function (it) {
+      var mine = it.author === cfg.user;
+      var key = chatDayKey(it.createdAt);
+      if (key !== lastDay) {
+        lastDay = key;
+        box.appendChild(h('div', { className: 'chat-day' }, [
+          h('span', { text: chatDayLabel(it.createdAt) })
+        ]));
+      }
       var more = h('button', {
-        className: 'icon-btn more', text: '⋯',
+        className: 'icon-btn msg-more', text: '⋯',
         attrs: { type: 'button', 'aria-label': '쪽지 수정·삭제' },
         on: { click: function () { openEdit('notes', it.id); } }
       });
-      box.appendChild(h('div', { className: 'note' + (it.author === cfg.user ? ' mine' : '') }, [
-        h('div', { className: 'head' }, [
-          h('span', { className: 'who', text: it.author }),
-          h('span', { text: relTime(it.createdAt) }),
-          more
-        ]),
+      var meta = h('div', { className: 'msg-meta' }, [
+        h('span', { className: 'time', text: chatTime(it.createdAt) }),
+        more
+      ]);
+      var bubble = h('div', { className: 'bubble' + (C.safePhoto(it.photo) ? ' photo' : '') }, [
         photoThumb(it.photo, it.author + ' 님 사진'),
-        h('div', { className: 'body', text: it.text })
-      ]));
+        (it.text ? h('div', { className: 'body', text: it.text }) : null)
+      ]);
+      var row = h('div', { className: 'msg-row' }, mine ? [meta, bubble] : [bubble, meta]);
+      var kids = [];
+      if (!mine) kids.push(h('div', { className: 'msg-who', text: it.author }));
+      kids.push(row);
+      box.appendChild(h('div', { className: 'msg ' + (mine ? 'mine' : 'theirs') }, kids));
     });
+    scrollChatToEnd();
   }
 
   /* ================= 데이터 조작 ================= */
@@ -1711,6 +1783,214 @@
     deleteItem(sec, id, sec === 'shopping' ? '할 일' : sec === 'plans' ? '계획' : sec === 'anniversaries' ? '기념일' : '쪽지');
   }
 
+  /* ================= 상단 날짜·날씨 (v1.8.11) =================
+     헤더의 '실시간 동기화' 배지 자리에 오늘 날짜와 지금 위치의 날씨를 보여 준다.
+     - 날짜: 기기의 지역 시각(자정이 지나면 다음 날로 바뀐다).
+     - 날씨: 기기 위치(geolocation) → Open-Meteo(무료·키 없음).
+       30분 동안은 저장해 둔 값을 바로 보여 주고, 오래됐거나 화면에 다시 들어오면
+       뒤에서 조용히 새로 받는다. 위치를 못 쓰면 날짜만 남기고 아무 오류도 띄우지 않는다. */
+  var WEATHER_TTL = 30 * 60 * 1000;      // 이보다 오래된 날씨는 뒤에서 새로 받는다
+  var WEATHER_TICK = 30 * 60 * 1000;     // 30분마다 날짜·날씨 확인(자정이 지나면 날짜도 바뀜)
+  var GEO_TIMEOUT = 8000;
+  var WEATHER_TIMEOUT = 8000;
+  var WEATHER_API = 'https://api.open-meteo.com/v1/forecast';
+  var weather = { lat: null, lon: null, temp: null, code: null, at: 0, busy: false, ticked: false };
+
+  function loadWeather() {
+    var raw = readLS(LS_WEATHER);
+    if (!raw) return;
+    try {
+      var w = JSON.parse(raw);
+      if (!w || typeof w !== 'object') return;
+      var lat = Number(w.lat), lon = Number(w.lon);
+      var t = (w.temp === null || w.temp === undefined || w.temp === '') ? NaN : Number(w.temp);
+      var c = (w.code === null || w.code === undefined || w.code === '') ? NaN : Number(w.code);
+      var at = Number(w.at);
+      if (isFinite(lat) && isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) {
+        weather.lat = lat; weather.lon = lon;
+      }
+      if (isFinite(t) && t > -90 && t < 60 && isFinite(c)) { weather.temp = t; weather.code = c; }
+      weather.at = isFinite(at) && at > 0 ? at : 0;
+    } catch (e) { /* 깨진 값은 버린다 */ }
+  }
+
+  function saveWeather() {
+    writeLS(LS_WEATHER, JSON.stringify({
+      lat: weather.lat, lon: weather.lon, temp: weather.temp, code: weather.code, at: weather.at
+    }));
+  }
+
+  function weatherFresh() {
+    return weather.temp !== null && weather.code !== null
+      && weather.at > 0 && (Date.now() - weather.at) < WEATHER_TTL;
+  }
+
+  function renderDateWeather() {
+    var dateEl = $id('headerDate');
+    var dateText = C.headerDateKo(new Date());
+    if (dateEl) dateEl.textContent = dateText;
+
+    var parts = [];
+    if (weather.temp !== null && weather.code !== null) {
+      var emoji = C.weatherEmoji(weather.code);
+      var temp = C.fmtTemp(weather.temp);
+      if (emoji) parts.push(emoji);
+      if (temp) parts.push(temp);
+    }
+    var box = $id('headerWeather');
+    if (box) { box.textContent = parts.join(' '); box.hidden = !parts.length; }
+    var sep = $id('headerWeatherSep');
+    if (sep) sep.hidden = !parts.length;
+
+    var btn = $id('headerDateWeather');
+    if (btn) {
+      var label = dateText;
+      if (parts.length) label += ' · ' + C.weatherText(weather.code) + ' ' + C.fmtTemp(weather.temp);
+      btn.setAttribute('aria-label', label + ' · 날씨 새로고침');
+    }
+  }
+
+  function geoAvailable() {
+    return !!(root.navigator && root.navigator.geolocation
+      && typeof root.navigator.geolocation.getCurrentPosition === 'function');
+  }
+
+  /* 지금 위치(한 번). 시간이 지나거나 거절당하면 null을 돌려준다.
+     ?wx=37.5665,126.978 처럼 주소에 좌표를 넣으면 위치 권한 없이 그 자리 날씨를 보여 준다(미리보기·점검용). */
+  /* 주소의 쿼리 값 하나(URLSearchParams가 없는 아주 오래된 웹뷰에서도 동작) */
+  function queryValue(search, key) {
+    var q = String(search === null || search === undefined ? '' : search);
+    var mark = q.indexOf('?');
+    if (mark >= 0) q = q.slice(mark + 1);
+    var parts = q.split('&');
+    for (var i = 0; i < parts.length; i++) {
+      var eq = parts[i].indexOf('=');
+      if (eq < 0) continue;
+      if (parts[i].slice(0, eq) !== key) continue;
+      var raw = parts[i].slice(eq + 1);
+      try { return decodeURIComponent(raw); } catch (e) { return raw; }
+    }
+    return '';
+  }
+
+  function previewCoords() {
+    try {
+      var raw = queryValue(location.search, 'wx');
+      var m = /^(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)$/.exec(String(raw).trim());
+      if (!m) return null;
+      var lat = Number(m[1]), lon = Number(m[2]);
+      if (!isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) return null;
+      return { lat: lat, lon: lon };
+    } catch (e) { return null; }
+  }
+
+  function currentCoords(cb) {
+    var done = false;
+    function finish(pos) { if (done) return; done = true; cb(pos); }
+    var preview = previewCoords();
+    if (preview) { finish(preview); return; }
+    if (!geoAvailable()) { finish(null); return; }
+    try {
+      root.navigator.geolocation.getCurrentPosition(function (p) {
+        var c = p && p.coords;
+        var lat = c ? Number(c.latitude) : NaN;
+        var lon = c ? Number(c.longitude) : NaN;
+        if (!isFinite(lat) || !isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) { finish(null); return; }
+        finish({ lat: lat, lon: lon });
+      }, function () { finish(null); }, {
+        enableHighAccuracy: false,
+        timeout: GEO_TIMEOUT,
+        maximumAge: WEATHER_TTL
+      });
+    } catch (e) { finish(null); return; }
+    // 브라우저가 콜백을 아예 주지 않는 경우(일부 웹뷰)를 위한 안전장치
+    setTimeout(function () { finish(null); }, GEO_TIMEOUT + 1500);
+  }
+
+  function forecastUrl(lat, lon) {
+    return WEATHER_API + '?latitude=' + lat.toFixed(3) + '&longitude=' + lon.toFixed(3)
+      + '&current=temperature_2m,weather_code&timezone=auto';
+  }
+
+  function fetchWeather(lat, lon) {
+    if (typeof root.fetch !== 'function') return Promise.resolve(null);
+    return new Promise(function (resolve) {
+      var finished = false;
+      var ctrl = null;
+      function finish(v) { if (finished) return; finished = true; resolve(v); }
+      var opts = { cache: 'no-store', credentials: 'omit' };
+      if (root.AbortController) {
+        try { ctrl = new root.AbortController(); opts.signal = ctrl.signal; } catch (e) { ctrl = null; }
+      }
+      setTimeout(function () {
+        if (ctrl) { try { ctrl.abort(); } catch (e2) { /* 무시 */ } }
+        finish(null);
+      }, WEATHER_TIMEOUT);
+      var req;
+      try { req = root.fetch(forecastUrl(lat, lon), opts); } catch (e3) { finish(null); return; }
+      if (!req || typeof req.then !== 'function') { finish(null); return; }
+      req.then(function (res) {
+        if (!res || !res.ok || typeof res.json !== 'function') { finish(null); return null; }
+        return res.json().then(function (obj) { finish(obj); }, function () { finish(null); });
+      }, function () { finish(null); });
+    });
+  }
+
+  function applyWeather(obj, lat, lon) {
+    var cur = obj && obj.current;
+    if (!cur) return false;
+    var t = cur.temperature_2m === null || cur.temperature_2m === undefined || cur.temperature_2m === ''
+      ? NaN : Number(cur.temperature_2m);
+    var code = cur.weather_code === null || cur.weather_code === undefined || cur.weather_code === ''
+      ? NaN : Number(cur.weather_code);
+    if (!isFinite(t) || t < -90 || t > 60 || !isFinite(code)) return false;
+    weather.temp = t;
+    weather.code = code;
+    weather.lat = lat;
+    weather.lon = lon;
+    weather.at = Date.now();
+    saveWeather();
+    renderDateWeather();
+    return true;
+  }
+
+  /* force=true(날짜·날씨를 누름)면 30분이 안 됐어도 다시 받는다. */
+  function refreshWeather(force) {
+    if (weather.busy) return;
+    if (!force && weatherFresh()) return;
+    weather.busy = true;
+    currentCoords(function (pos) {
+      var lat = pos ? pos.lat : weather.lat;
+      var lon = pos ? pos.lon : weather.lon;
+      if (lat === null || lon === null) {
+        weather.busy = false;
+        if (force) toast('위치를 허용하면 날씨도 보여드릴 수 있어요');
+        return;
+      }
+      fetchWeather(lat, lon).then(function (obj) {
+        var got = applyWeather(obj, lat, lon);
+        weather.busy = false;
+        if (!got && force) toast('날씨를 새로 고치지 못했어요');
+      }, function () {
+        weather.busy = false;
+        if (force) toast('날씨를 새로 고치지 못했어요');
+      });
+    });
+  }
+
+  function startDateWeather() {
+    renderDateWeather();
+    refreshWeather(false);
+    if (weather.ticked) return;
+    weather.ticked = true;
+    if (!root.setInterval) return;
+    // 앱을 오래 켜 두어도 자정이 지나면 날짜가 바뀌고, 날씨도 30분마다 새로 받는다.
+    root.setInterval(function () {
+      renderDateWeather();
+      refreshWeather(false);
+    }, WEATHER_TICK);
+  }
+
   /* ================= 상태 배지 ================= */
   function setSyncState(state, detail) {
     sync.state = state;
@@ -1725,7 +2005,7 @@
     else if (sync.state === 'error') label = '동기화 오류';
     else label = '동기화 대기';
 
-    [['syncBadge', 'syncText'], ['syncBadge2', 'syncText2']].forEach(function (pair) {
+    [['syncBadge2', 'syncText2']].forEach(function (pair) {
       var badge = $id(pair[0]);
       var text = $id(pair[1]);
       if (badge) badge.setAttribute('data-state', sync.state === 'off' ? 'local' : sync.state);
@@ -2130,6 +2410,11 @@
     }).then(function (sub) {
       push.sub = sub || null;
       setPushUI(push.busy ? 'busy' : (sub ? 'on' : 'off'));
+      /* v1.8.11: 기기 OS로 고른 사용자가 구독에 적힌 이름과 다르면 한 번 맞춰 둔다.
+         (개인 알림 대상이 이 기기를 찾을 수 있도록. 다음 열람부터는 건너뛴다) */
+      if (sub && syncConfigured() && readLS(LS_PUSH_USER) !== cfg.user) {
+        savePushSubscription(sub).then(null, function () { /* 다음에 다시 시도 */ });
+      }
       return push.sub;
     }, function () {
       setPushUI('off', '알림 등록을 확인하지 못했어요');
@@ -2169,6 +2454,7 @@
       body: JSON.stringify([row])
     }, PUSH_STEP_TIMEOUT).then(function (res) {
       if (!res.ok) throw new Error(pushError(res.status, res.data));
+      writeLS(LS_PUSH_USER, cfg.user);
       return true;
     }, function (err) {
       if (err && err.message === 'timeout') throw new Error(PUSH_SAVE_TIMEOUT_MSG);
@@ -2562,7 +2848,7 @@
       if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
     rememberTab(tab);
-    if (tab === 'notes') { markNotesSeen(); renderBadges(); }
+    if (tab === 'notes') { markNotesSeen(); renderBadges(); scrollChatToEnd(); }
     if (root.scrollTo) root.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -2624,11 +2910,12 @@
       }
     });
 
-    // 사용자 전환 (헤더 + 설정)
+    // 사용자 전환 (설정 > 현재 사용자)
     Array.prototype.forEach.call(document.querySelectorAll('[data-user]'), function (btn) {
       btn.addEventListener('click', function () {
         var u = btn.getAttribute('data-user');
         cfg.user = C.normUser(u);
+        cfg.userManual = true; // 기기 OS 판별보다 직접 고른 값을 우선한다
         saveCfg();
         // 이 기기의 알림 구독에도 지금 쓰는 사람을 적어 둔다(개인 알림 대상이 나를 찾을 수 있게).
         if (push.sub) savePushSubscription(push.sub).then(null, function () { /* 구독이 없으면 그만 */ });
@@ -2637,6 +2924,10 @@
         toast('지금 사용자: ' + cfg.user);
       });
     });
+
+    // 상단 날짜·날씨를 누르면 날씨를 바로 새로 받는다(위치 재시도 포함).
+    var dwBtn = $id('headerDateWeather');
+    if (dwBtn) dwBtn.addEventListener('click', function () { refreshWeather(true); });
 
     // 탭
     Array.prototype.forEach.call(document.querySelectorAll('[data-tab]'), function (btn) {
@@ -3003,9 +3294,12 @@
       toast('홈 화면에 추가했어요 🎉');
     });
 
-    // 화면 복귀/네트워크 복귀 시 동기화
+    // 화면 복귀/네트워크 복귀 시 동기화 + 날짜·날씨 새로고침
     document.addEventListener('visibilitychange', function () {
-      if (!document.hidden && syncConfigured()) syncNow({ silent: true });
+      if (document.hidden) return;
+      renderDateWeather();
+      refreshWeather(false);
+      if (syncConfigured()) syncNow({ silent: true });
     });
     root.addEventListener('online', function () {
       if (syncConfigured()) syncNow({ silent: true });
@@ -3040,6 +3334,7 @@
     if (dayEl) dayEl.value = '';
 
     if (syncConfigured()) startPolling(); else setSyncState('local');
+    startDateWeather();
     loadPushState();
 
     if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
@@ -3058,6 +3353,43 @@
       render: renderAll,
       setBoard: function (b) { board = C.normalizeBoard(b); renderAll(); },
       syncState: function () { return sync.state; },
+      /* v1.8.11: 헤더 날짜·날씨 */
+      dateWeather: {
+        dateText: function (ts) { return C.headerDateKo(ts === undefined ? new Date() : ts); },
+        line: function () {
+          var box = $id('headerWeather');
+          var dateEl = $id('headerDate');
+          var date = dateEl ? dateEl.textContent : '';
+          var extra = box && !box.hidden ? box.textContent : '';
+          return extra ? date + ' · ' + extra : date;
+        },
+        state: function () {
+          return { lat: weather.lat, lon: weather.lon, temp: weather.temp, code: weather.code, at: weather.at, busy: weather.busy };
+        },
+        refresh: refreshWeather,
+        /* 테스트용: 저장된 날씨를 오래된 것처럼 만든다(30분 지난 상태 재현) */
+        age: function (ms) {
+          var gap = Number(ms);
+          if (!isFinite(gap)) gap = WEATHER_TTL + 1000;
+          weather.at = Math.max(0, weather.at - gap);
+          return weather.at;
+        },
+        reset: function () {
+          weather.lat = null; weather.lon = null; weather.temp = null;
+          weather.code = null; weather.at = 0; weather.busy = false;
+          if (root.localStorage) { try { root.localStorage.removeItem(LS_WEATHER); } catch (e) { /* 무시 */ } }
+          renderDateWeather();
+          return true;
+        },
+        url: forecastUrl
+      },
+      /* v1.8.11: 현재 사용자(기기 자동/직접 선택) */
+      user: {
+        who: function () { return cfg.user; },
+        manual: function () { return !!cfg.userManual; },
+        hint: function () { var el = $id('userHint'); return el ? el.textContent : ''; },
+        device: deviceUser
+      },
       pushState: function () { return push.state; },
       pushSub: function () { return push.sub; },
       pushDetail: function () { return push.detail; },
