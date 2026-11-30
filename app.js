@@ -1782,6 +1782,11 @@
     var it = findItem(sec, id);
     if (!it) return;
     var name = it.name || it.title || it.text || '';
+    /* v1.8.14: 사진만 있는 쪽지(빈 글)는 장수로 보여 준다. */
+    if (!name && sec === 'notes') {
+      var n = C.notePhotos(it).length;
+      if (n) name = n > 1 ? '사진 ' + n + '장' : '사진';
+    }
     var shown = name.length > 20 ? name.slice(0, 20) + '…' : name;
     showConfirm({
       icon: '🗑️',

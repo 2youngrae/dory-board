@@ -11,9 +11,9 @@ var RUNTIME_CACHE = 'couple-board-runtime-' + VERSION;
 var PRECACHE = [
   './',
   './index.html',
-  './styles.css?v=34',
-  './core.js?v=34',
-  './app.js?v=34',
+  './styles.css?v=35',
+  './core.js?v=35',
+  './app.js?v=35',
   './manifest.json',
   './badge-96.png?v=23',
   './logo-72.png?v=18',
