@@ -4097,6 +4097,17 @@
       });
     });
 
+    // 새 버전 안내 띠 (v1.8.17) — 입력 중이라 자동 새로 고침을 미뤘을 때만 보인다
+    if ($id('updateApplyBtn')) {
+      $id('updateApplyBtn').addEventListener('click', function () {
+        swReloading = true;
+        reloadPage();
+      });
+    }
+    if ($id('updateDismissBtn')) {
+      $id('updateDismissBtn').addEventListener('click', hideUpdateBanner);
+    }
+
     // 설치
     root.addEventListener('beforeinstallprompt', function (e) {
       e.preventDefault();
@@ -4128,6 +4139,103 @@
     root.addEventListener('online', function () {
       if (syncConfigured()) syncNow({ silent: true });
     });
+  }
+
+  /* ================= 새 버전 감지 · 안전한 새로 고침 (v1.8.17) =================
+     홈 화면 앱(삼성 인터넷·크롬 웹앱)은 앱을 닫아도 화면을 메모리에 그대로 두는 일이 많아,
+     새 버전을 올려도 예전 화면이 한참 그대로 남는다. 그래서 화면으로 돌아올 때마다
+     서비스 워커에게 새 버전이 있는지 물어보고(swReg.update), 새 서비스 워커가 자리를 잡으면
+     (controllerchange) (1) 입력 중이 아닐 때는 조용히 새로 고침,
+     (2) 입력 중일 때는 위쪽에 '새 버전이 있어요' 띠를 띄워 사용자가 고르게 한다.
+     입력 중에 새로 고치면 쓰던 글이나 열어 둔 창이 사라지기 때문이다. */
+  var SW_UPDATE_MIN_GAP = 30000; // 새 버전 확인은 30초에 한 번만
+  var swReg = null;              // navigator.serviceWorker.register('sw.js')가 돌려준 등록
+  var swHadController = false;   // 앱을 열 때 이미 서비스 워커가 조종하고 있었는지
+  var swReloading = false;       // 새로 고침은 한 번만(되풀이 방지)
+  var swCheckedAt = 0;           // 마지막으로 새 버전을 확인한 시각
+
+  function isPanelOpen(id) {
+    var el = $id(id);
+    return !!(el && el.classList && el.classList.contains('open'));
+  }
+
+  /* 지금 새로 고쳐도 잃을 게 없는지 본다. 하나라도 걸리면 자동 새로 고침을 하지 않는다. */
+  function isBusyForReload() {
+    var el = document.activeElement;
+    var tag = el && el.tagName ? String(el.tagName).toUpperCase() : '';
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+    var note = $id('noteText');
+    if (note && String(note.value || '').trim()) return true;
+    if (C.safePhotos(notePicker).length > 0) return true;
+    if (isPanelOpen('editSheet') || isPanelOpen('editDialog')
+      || isPanelOpen('settingsSheet') || isPanelOpen('lightbox')) return true;
+    var confirmBox = $id('confirmDialog');
+    if (confirmBox && confirmBox.hidden === false) return true;
+    /* 할 일·데이트·기념일의 한 줄 추가 입력칸에 쓰던 글이 있으면 아직 입력 중이다. */
+    var inputs = ['shopName', 'todoText', 'planTitle', 'annTitle'];
+    for (var i = 0; i < inputs.length; i++) {
+      var box = $id(inputs[i]);
+      if (box && String(box.value || '').trim()) return true;
+    }
+    return false;
+  }
+
+  /* 새로 고침은 이 한 곳만 거친다(테스트에서 갈아끼울 수 있게). */
+  function reloadPage() {
+    try { root.location.reload(); } catch (e) { /* 무시 */ }
+  }
+
+  function showUpdateBanner() {
+    var banner = $id('updateBanner');
+    if (banner) banner.hidden = false;
+  }
+
+  function hideUpdateBanner() {
+    var banner = $id('updateBanner');
+    if (banner) banner.hidden = true;
+  }
+
+  /* 새 서비스 워커가 자리를 잡았을 때(sw.js의 skipWaiting + clients.claim). */
+  function onSwControllerChange() {
+    if (!swHadController) { swHadController = true; return; } // 처음 설치: 다시 그릴 게 없다
+    if (swReloading) return;
+    if (isBusyForReload()) { showUpdateBanner(); return; }
+    swReloading = true;
+    reloadPage();
+  }
+
+  /* 새 버전이 있는지 서비스 워커에게 묻는다. 30초에 한 번만 묻는다. */
+  function checkForSwUpdate() {
+    if (!swReg || typeof swReg.update !== 'function') return false;
+    var now = Date.now();
+    if (swCheckedAt && now - swCheckedAt < SW_UPDATE_MIN_GAP) return false;
+    swCheckedAt = now;
+    try {
+      var p = swReg.update();
+      if (p && typeof p.catch === 'function') p.catch(function () { /* 오프라인 등: 다음에 다시 */ });
+    } catch (e) { /* 무시 */ }
+    return true;
+  }
+
+  function setupSwUpdates() {
+    if (!(root.navigator && navigator.serviceWorker)) return;
+    var sw = navigator.serviceWorker;
+    swHadController = !!sw.controller;
+    if (sw.addEventListener) sw.addEventListener('controllerchange', onSwControllerChange);
+    /* 화면으로 돌아올 때(앱 전환·잠금 해제) 새 버전을 확인한다. */
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden) return;
+      if (typeof document.visibilityState === 'string' && document.visibilityState !== 'visible') return;
+      checkForSwUpdate();
+    });
+    /* 홈 화면 앱을 다시 열었거나 뒤로 가기로 살아난 화면일 때도 확인한다. */
+    root.addEventListener('pageshow', function () { checkForSwUpdate(); });
+    try {
+      var p = sw.register('sw.js');
+      if (p && typeof p.then === 'function') {
+        p.then(function (reg) { swReg = reg; }, function () { /* file:// 등에서는 무시 */ });
+      }
+    } catch (e) { /* 서비스 워커를 못 쓰는 브라우저 */ }
   }
 
   /* ================= 시작 ================= */
@@ -4163,9 +4271,7 @@
     startDateWeather();
     loadPushState();
 
-    if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) {
-      navigator.serviceWorker.register('sw.js').then(null, function () { /* file:// 등에서는 무시 */ });
-    }
+    if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) setupSwUpdates();
   }
 
   root.CoupleBoardApp = {
@@ -4254,6 +4360,19 @@
         nearEnd: function () { return typingNearEnd; },
         atEnd: chatAtEnd,
         inputHeight: function () { var el = $id('noteText'); return el && el.style ? el.style.height : ''; }
+      },
+      /* v1.8.17: 새 버전 감지·안전한 새로 고침 점검용 */
+      update: {
+        check: checkForSwUpdate,
+        busy: isBusyForReload,
+        reload: reloadPage,
+        bannerShown: function () { var b = $id('updateBanner'); return !!(b && !b.hidden); },
+        hadController: function () { return swHadController; },
+        reloading: function () { return swReloading; },
+        reg: function () { return swReg; },
+        lastCheck: function () { return swCheckedAt; },
+        setLastCheck: function (ms) { swCheckedAt = ms || 0; },
+        gap: SW_UPDATE_MIN_GAP
       },
       pushState: function () { return push.state; },
       pushSub: function () { return push.sub; },
