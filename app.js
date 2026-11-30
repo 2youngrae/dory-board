@@ -3786,8 +3786,8 @@
             // 한 손가락만 떼면 남은 손가락으로 이어서 끌 수 있게 전환한다.
             var left = e.touches[0];
             lbTouch = lightboxZoomed()
-              ? { mode: 'pan', x: Number(left.clientX) || 0, y: Number(left.clientY) || 0, panX: lbPanX, panY: lbPanY }
-              : { mode: 'swipe', x: Number(left.clientX) || 0, y: Number(left.clientY) || 0 };
+              ? { mode: 'pan', x: Number(left.clientX) || 0, y: Number(left.clientY) || 0, panX: lbPanX, panY: lbPanY, fromPinch: true }
+              : { mode: 'swipe', x: Number(left.clientX) || 0, y: Number(left.clientY) || 0, fromPinch: true };
           } else {
             lbTouch = null;
             if (lbScale <= 1.05) setLightboxZoom(LB_MIN_SCALE, 0, 0); // 거의 안 키웠으면 원래 크기로
@@ -3809,7 +3809,7 @@
           // 확대 중: 끌어도 사진이 넘어가지 않고, 탭해도 닫히지 않는다.
           lbSwipedAt = Date.now();
           if (e.preventDefault) e.preventDefault();
-          if (!moved) lightboxTap(Number(t.clientX) || 0, Number(t.clientY) || 0); // 더블 탭이면 배율 토글
+          if (!moved && !st.fromPinch) lightboxTap(Number(t.clientX) || 0, Number(t.clientY) || 0); // 더블 탭이면 배율 토글
           return;
         }
 
