@@ -19,6 +19,12 @@
      · photo가 있으면 push_photos 표에 1시간짜리 임의 토큰으로 잠깐 보관하고,
        그 토큰으로만 열리는 짧은 주소(push-photo)를 payload의 image로 보냅니다.
        (Web Push payload는 4KB 제한이라 사진 data URL을 직접 넣을 수 없습니다)
+
+   v1.8.19 (쪽지 이모지 반응·답장)
+     · url에 쪽지 하나로 바로 가는 주소 './#tab=notes&n=<쪽지 id>'를 허용합니다
+       (id는 영숫자·-·_ 1~40자만, 그 밖의 값·다른 주소는 './'로 떨어뜨립니다).
+       반응·답장 알림을 누르면 그 쪽지까지 열려 어떤 쪽지인지 바로 보입니다.
+     · GET 응답에 version을 넣어 배포된 판을 확인할 수 있습니다.
    ========================================================================== */
 
 const corsHeaders: Record<string, string> = {
@@ -36,9 +42,18 @@ const ALLOWED_URLS = new Set([
   './#tab=todos', './#tab=plans', './#tab=notes',
 ]);
 
+const FN_VERSION = 'v1.8.19';
+
+/* v1.8.19: 쪽지 하나로 바로 가는 주소 — ./#tab=notes&n=<쪽지 id>
+   쪽지 id는 앱이 만드는 영숫자·-·_ 1~40자만 통과시킨다(주소 조작 차단). */
+const NOTE_URL_RE = /^\.\/#tab=(?:notes|note)(?:&n=([A-Za-z0-9_-]{1,40}))?$/;
+
 function safeUrl(v: unknown): string {
   const s = String(v || '').trim();
-  return ALLOWED_URLS.has(s) ? s : './';
+  if (ALLOWED_URLS.has(s)) return s;
+  const m = NOTE_URL_RE.exec(s);
+  if (m) return './#tab=notes' + (m[1] ? '&n=' + m[1] : '');
+  return './';
 }
 
 /* 사진: 래스터 data URL 1장만(앱 core.safePhoto와 같은 정책). 400KB 상한. */
@@ -271,6 +286,7 @@ Deno.serve(async (req: Request) => {
     return json({
       ok: true,
       function: 'notify-room',
+      version: FN_VERSION,
       hasVapidPublic: !!Deno.env.get('VAPID_PUBLIC_KEY'),
       hasVapidPrivate: !!Deno.env.get('VAPID_PRIVATE_KEY'),
     });

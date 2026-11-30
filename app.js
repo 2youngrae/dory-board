@@ -52,7 +52,8 @@
   var cfg = { user: '모고도리', userManual: false, supa: { url: '', key: '', room: DEFAULT_ROOM }, lastSyncAt: 0 };
   var ui = {
     tab: 'shopping', shopOwner: '아무나', shopRemindTo: '모두', annYearly: true, installPrompt: null, photos: {},
-    shopFilter: 'all', planFilter: 'all', doneOpen: false // v1.7: 필터 · 완료 접기 상태
+    shopFilter: 'all', planFilter: 'all', doneOpen: false, // v1.7: 필터 · 완료 접기 상태
+    reactOpen: '', replyTo: null // v1.8.19: 이모지 고르개를 연 쪽지 id · 답장 중인 원본 인용 스냅샷
   };
   var editState = null; // v1.7: 수정 중인 항목 { sec, id, owner, yearly, place, results, seq }
   var sync = { timer: null, pushTimer: null, inFlight: false, state: 'local', detail: '', lastError: '',
@@ -1842,6 +1843,76 @@
     if (typeof box.scrollHeight === 'number') box.scrollTop = box.scrollHeight;
   }
 
+  /* ================= 쪽지 반응·답장 (v1.8.19) =================
+     - 반응: 말풍선 아래 칩(이모지 + 개수). 하나도 없으면 ＋ 버튼만 보이고,
+       ＋를 누르면 그 자리에 다섯 이모지 고르개가 펼쳐진다. 같은 이모지를 다시 누르면 취소.
+     - 답장: 말풍선의 ↩를 누르면 입력줄 위에 인용 미리보기가 뜨고, 보내면 원본의
+       { id, author, text, photoCount } 스냅샷이 쪽지에 함께 저장된다(원본이 지워져도 맥락 유지).
+     - 반응을 남기면 상대 폰으로 푸시 알림이 간다(내 쪽지·취소에는 보내지 않음). */
+  var REACTIONS = C.REACTIONS || ['❤️', '👍', '😂', '😮', '😢'];
+  // 반응·답장으로 다시 그릴 때는 대화를 맨 아래로 끌어내리지 않는다(위에서 보고 있던 자리 유지).
+  var chatKeepScroll = false;
+
+  /* 쪽지 미리보기 한 줄: 글 → 없으면 사진 장수 */
+  function notePreviewText(it, max) {
+    var t = String((it && it.text) || '').replace(/\s+/g, ' ').trim();
+    if (t) return t.length > max ? t.slice(0, max).trim() + '…' : t;
+    var n = C.notePhotos(it).length;
+    if (n > 1) return '📷 사진 ' + n + '장';
+    return n ? '📷 사진' : '';
+  }
+
+  /* 인용 블록에 쓸 한 줄(원본 글 → 없으면 사진 장수) */
+  function quotePreview(q) {
+    if (!q) return '';
+    var t = String(q.text || '').replace(/\s+/g, ' ').trim();
+    if (t) return t;
+    if (q.photoCount > 1) return '📷 사진 ' + q.photoCount + '장';
+    return q.photoCount ? '📷 사진' : '지난 쪽지';
+  }
+
+  /* 쪽지 하나의 DOM(쪽지 id로 찾는다) */
+  function noteNode(id) {
+    var box = $id('noteList');
+    var want = String(id || '');
+    if (!box || !want || !box.querySelectorAll) return null;
+    var nodes = box.querySelectorAll('.msg');
+    for (var i = 0; i < nodes.length; i++) {
+      if (nodes[i].getAttribute('data-note-id') === want) return nodes[i];
+    }
+    return null;
+  }
+
+  /* 원본 쪽지로 스크롤 + 잠깐 강조(인용 블록·알림에서 이동할 때) */
+  function scrollToNote(id) {
+    var node = noteNode(id);
+    if (!node) { toast('그 쪽지는 지워졌어요'); return false; }
+    var box = $id('noteList');
+    if (node.scrollIntoView) {
+      try { node.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+      catch (e) { try { node.scrollIntoView(); } catch (e2) { /* 무시 */ } }
+    } else if (box && typeof node.offsetTop === 'number' && typeof box.clientHeight === 'number') {
+      box.scrollTop = Math.max(0, node.offsetTop - box.clientHeight / 2);
+    }
+    if (node.classList) {
+      node.classList.add('flash');
+      setTimeout(function () { if (node.classList) node.classList.remove('flash'); }, 1400);
+    }
+    return true;
+  }
+
+  /* 알림 주소의 쪽지 id (#tab=notes&n=...) */
+  function noteAnchorId(hash) {
+    var m = /[#&]n=([A-Za-z0-9_-]{1,40})/.exec(String(hash === null || hash === undefined ? '' : hash));
+    return m ? m[1] : '';
+  }
+
+  /* 쪽지 하나의 알림 주소 — 쪽지 id가 있으면 그 쪽지까지 열어 준다 */
+  function noteUrl(id) {
+    var s = String(id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40);
+    return s ? './#tab=notes&n=' + s : './#tab=note';
+  }
+
   /* ================= 입력 중 키보드 공간 (v1.8.16) =================
      쪽지 입력칸에 커서가 있으면 하단 탭바를 감춰(body.chat-typing) 키보드가
      올라와도 입력줄·마지막 쪽지가 가리지 않게 한다.
@@ -1906,6 +1977,8 @@
     var box = $id('noteList');
     if (!box) return;
     var other = OTHER[cfg.user] || '';
+    // 답장 인용 미리보기는 보드가 바뀔 때마다 같이 맞춘다(원본이 지워져도 막대는 그대로).
+    renderReplyBar();
     // 오래된 것부터 아래로 쌓는다(맨 아래가 최신).
     var list = visible(board.notes).slice().sort(function (a, b) {
       return (a.createdAt || 0) - (b.createdAt || 0);
@@ -1929,6 +2002,11 @@
           h('span', { text: chatDayLabel(it.createdAt) })
         ]));
       }
+      var reply = h('button', {
+        className: 'icon-btn msg-reply', text: '↩',
+        attrs: { type: 'button', 'aria-label': '이 쪽지에 답장' },
+        on: { click: function () { startReply(it.id); } }
+      });
       var more = h('button', {
         className: 'icon-btn msg-more', text: '⋯',
         attrs: { type: 'button', 'aria-label': '쪽지 수정·삭제' },
@@ -1940,10 +2018,23 @@
           ? h('span', { className: 'chat-unread', text: '1', attrs: { title: other + ' 님이 아직 읽지 않았어요', 'aria-label': other + ' 님이 아직 읽지 않았어요' } })
           : null,
         h('span', { className: 'time', text: chatTime(it.createdAt) }),
+        reply,
         more
       ]);
       var photos = C.notePhotos(it);
       var bubbleKids = [];
+      // v1.8.19: 답장이면 말풍선 맨 위에 인용 블록(누르면 원본으로 이동)
+      if (it.replyTo) {
+        var rx = it.replyTo;
+        bubbleKids.push(h('button', {
+          className: 'msg-quote',
+          attrs: { type: 'button', 'data-quote': rx.id, 'aria-label': rx.author + ' 님의 쪽지로 이동' },
+          on: { click: function () { scrollToNote(rx.id); } }
+        }, [
+          h('span', { className: 'q-who', text: rx.author }),
+          h('span', { className: 'q-text', text: quotePreview(rx) })
+        ]));
+      }
       if (photos.length > 1) {
         // v1.8.13: 여러 장이면 말풍선 안 격자(2~3열)로, 장마다 누르면 그 사진이 크게 열린다
         // v1.8.14: 크게 보기에서 ‹ ›·손가락 넘김으로 이웃 사진을 이어서 본다(묶음 전체를 넘긴다)
@@ -1960,9 +2051,116 @@
       var kids = [];
       if (!mine) kids.push(h('div', { className: 'msg-who', text: it.author }));
       kids.push(row);
-      box.appendChild(h('div', { className: 'msg ' + (mine ? 'mine' : 'theirs') }, kids));
+      kids.push(renderNoteReactions(it));
+      box.appendChild(h('div', {
+        className: 'msg ' + (mine ? 'mine' : 'theirs'),
+        attrs: { 'data-note-id': it.id }
+      }, kids));
     });
-    scrollChatToEnd();
+    if (!chatKeepScroll) scrollChatToEnd();
+  }
+
+  /* 말풍선 아래 반응 칩 + ＋ 고르개 (v1.8.19) */
+  function renderNoteReactions(it) {
+    var wrap = h('div', { className: 'msg-react', attrs: { 'data-react-for': it.id } });
+    C.reactionSummary(it, cfg.user).forEach(function (r) {
+      wrap.appendChild(h('button', {
+        className: 'react-chip' + (r.mine ? ' mine' : ''),
+        attrs: {
+          type: 'button', 'data-emoji': r.e, 'aria-pressed': r.mine ? 'true' : 'false',
+          'aria-label': r.e + ' 반응 ' + r.n + '개' + (r.mine ? ' (누르면 취소)' : '')
+        },
+        on: { click: function () { setNoteReaction(it.id, r.e); } }
+      }, [
+        h('span', { className: 'e', text: r.e }),
+        h('span', { className: 'n', text: String(r.n) })
+      ]));
+    });
+    var open = ui.reactOpen === it.id;
+    wrap.appendChild(h('button', {
+      className: 'react-add', text: open ? '×' : '＋',
+      attrs: {
+        type: 'button', 'data-react-add': it.id, 'aria-expanded': open ? 'true' : 'false',
+        'aria-label': open ? '이모지 고르개 닫기' : '이모지 반응 달기'
+      },
+      on: { click: function () { toggleReactPicker(it.id); } }
+    }));
+    if (open) {
+      var mineNow = C.reactionOf(it, cfg.user);
+      wrap.appendChild(h('div', { className: 'react-picker', attrs: { role: 'group', 'aria-label': '이모지 고르기' } },
+        REACTIONS.map(function (e) {
+          var on = mineNow === e;
+          return h('button', {
+            className: 'react-pick' + (on ? ' on' : ''), text: e,
+            attrs: { type: 'button', 'data-pick': e, 'aria-pressed': on ? 'true' : 'false', 'aria-label': e + ' 반응' },
+            on: { click: function () { setNoteReaction(it.id, e); } }
+          });
+        })));
+    }
+    return wrap;
+  }
+
+  function toggleReactPicker(id) {
+    ui.reactOpen = (ui.reactOpen === id) ? '' : String(id || '');
+    chatKeepScroll = true;
+    try { renderNotes(); } finally { chatKeepScroll = false; }
+    return ui.reactOpen;
+  }
+
+  /* 반응 달기/바꾸기/취소. 새 반응이면 상대 폰으로 푸시(취소·내 쪽지면 보내지 않음). */
+  function setNoteReaction(id, emoji) {
+    var it = findItem('notes', id);
+    if (!it) return false;
+    if (REACTIONS.indexOf(emoji) < 0) return false;
+    var before = C.reactionOf(it, cfg.user);
+    // 같은 이모지를 다시 누르면 취소(core.nextReactions가 판단). 다른 이모지면 바꿈.
+    var reactions = C.nextReactions(it.reactions, cfg.user, emoji, Date.now());
+    var after = C.reactionOf({ reactions: reactions }, cfg.user);
+    ui.reactOpen = '';
+    board = C.updateItem(board, 'notes', id, { reactions: reactions }, Date.now());
+    chatKeepScroll = true;
+    try { commit(); } finally { chatKeepScroll = false; }
+    if (after && after !== before) notifyReaction(it, after);
+    return true;
+  }
+
+  /* ================= 쪽지 답장(인용) (v1.8.19) =================
+     원본의 그때 모습을 작게 담아 입력줄 위에 보여 주고, 보낼 때 쪽지에 함께 저장한다. */
+  function startReply(id) {
+    var it = findItem('notes', id);
+    if (!it) return false;
+    var snap = C.replySnapshot(it);
+    if (!snap) { toast('답장할 내용이 없는 쪽지예요'); return false; }
+    ui.replyTo = snap;
+    ui.reactOpen = '';
+    renderNotes();
+    renderReplyBar();
+    var el = $id('noteText');
+    if (el && el.focus) { try { el.focus(); } catch (e) { /* 무시 */ } }
+    return true;
+  }
+
+  function cancelReply() {
+    ui.replyTo = null;
+    renderReplyBar();
+    return true;
+  }
+
+  /* 입력줄 위 인용 미리보기 바 */
+  function renderReplyBar() {
+    var bar = $id('noteReplyBar');
+    if (!bar) return;
+    var q = ui.replyTo;
+    bar.hidden = !q;
+    var label = $id('noteReplyLabel'), body = $id('noteReplyText');
+    if (!q) {
+      if (label) label.textContent = '';
+      if (body) body.textContent = '';
+      return;
+    }
+    var who = (q.author === cfg.user) ? '내 쪽지' : q.author;
+    if (label) label.textContent = who + '에게 답장';
+    if (body) body.textContent = quotePreview(q);
   }
 
   /* ================= 데이터 조작 ================= */
@@ -3313,9 +3511,37 @@
     var text = pushBrief(item.text, 80);
     var photos = C.notePhotos(item);
     if (!text && !photos.length) return null;
+    var preview = text || (photos.length > 1 ? '📷 사진 ' + photos.length + '장' : '📷 사진');
+    if (item.replyTo) {
+      // v1.8.19: 답장은 새 쪽지와 구분되게 — 제목은 '답장', 본문 앞에 원문 한 토막.
+      base.title = '💬 ' + who + ' · 답장';
+      base.body = '↪ ' + pushBrief(quotePreview(item.replyTo), 30) + ' · ' + preview;
+      base.url = noteUrl(item.id);
+      return base;
+    }
     base.title = '💌 ' + who + ' · 새 쪽지';
-    base.body = text || (photos.length > 1 ? '📷 사진 ' + photos.length + '장' : '📷 사진');
+    base.body = preview;
     return base;
+  }
+
+  /* v1.8.19: 반응 알림 문구 — 제목 '❤️ 모고도리 · 쪽지에 반응', 본문은 원래 쪽지 내용. */
+  function pushMessageForReaction(item, emoji) {
+    if (!item || REACTIONS.indexOf(emoji) < 0) return null;
+    var who = cfg.user || '상대';
+    return {
+      title: emoji + ' ' + who + ' · 쪽지에 반응',
+      body: notePreviewText(item, 80) || '쪽지',
+      tag: 'dory-react-' + String(item.id || ''), // 같은 쪽지의 반응 알림은 하나로 묶는다
+      url: noteUrl(item.id)
+    };
+  }
+
+  function postNotifyRoom(body) {
+    fetchJSON(sbBase() + '/functions/v1/notify-room', {
+      method: 'POST',
+      headers: sbHeaders(),
+      body: JSON.stringify(body)
+    }, 15000).then(null, function () { /* 알림 실패는 조용히 지나감 */ });
   }
 
   function notifyOthers(sec, item) {
@@ -3334,11 +3560,25 @@
     //   (data URL을 push payload에 직접 넣으면 4KB 제한을 넘으므로 서버에 맡긴다)
     var photo = C.safePhoto(item && item.photo);
     if (photo) body.photo = photo;
-    fetchJSON(sbBase() + '/functions/v1/notify-room', {
-      method: 'POST',
-      headers: sbHeaders(),
-      body: JSON.stringify(body)
-    }, 15000).then(null, function () { /* 알림 실패는 조용히 지나감 */ });
+    postNotifyRoom(body);
+  }
+
+  /* v1.8.19: 상대 쪽지에 새 반응을 달거나 다른 이모지로 바꿨을 때만 상대 폰으로 알린다.
+     - 취소할 때는 보내지 않는다(알림만 늘고 알 내용이 없다).
+     - 내가 쓴 쪽지의 반응은 상대에게 알릴 일이 없다. */
+  function notifyReaction(item, emoji) {
+    if (!syncConfigured() || !item) return;
+    if (item.author === cfg.user) return;
+    var msg = pushMessageForReaction(item, emoji);
+    if (!msg) return;
+    postNotifyRoom({
+      room: roomCode(),
+      exclude_endpoint: (push.sub && push.sub.endpoint) || '',
+      title: msg.title,
+      body: msg.body,
+      tag: msg.tag,
+      url: msg.url
+    });
   }
 
   /* ================= 가져오기 / 내보내기 ================= */
@@ -3580,8 +3820,12 @@
     root.addEventListener('hashchange', function () {
       var h = location.hash || '';
       if (/[#&]d=/.test(h)) return; // 공유 코드(#d=...)는 탭 지시가 아니다
+      // v1.8.19: 반응·답장 알림이 연 쪽지(#tab=notes&n=...). 탭을 바꾸기 전에 id를 잡아 둔다
+      //   (switchTab이 주소를 #tab=notes로 정리해 n=이 사라지므로).
+      var anchor = noteAnchorId(h);
       var t = C.parseTabHash(h);
       if (t && t !== ui.tab) switchTab(t);
+      if (anchor) scrollToNote(anchor);
     });
 
     // ↶ 옵션 접기/펴기 (할 일: 담당자·메모·알림·사진)
@@ -3751,12 +3995,17 @@
       // v1.8.13: 사진은 보낼 때 한 번에 꺼낸다(여러 장이면 photos 배열, 첫 장은 photo로도 남김)
       var picked = takeNotePhotos();
       if (!text && !picked.length) { el.focus(); return false; }
-      addItem('notes', { author: cfg.user, text: text, photo: picked[0] || '', photos: picked });
+      // v1.8.19: 답장이면 원본 인용 스냅샷을 함께 저장한다(원본이 나중에 지워져도 맥락 유지).
+      var reply = ui.replyTo;
+      var data = { author: cfg.user, text: text, photo: picked[0] || '', photos: picked };
+      if (reply) data.replyTo = reply;
+      addItem('notes', data);
+      if (reply) { ui.replyTo = null; renderReplyBar(); }
       markChatReadIfVisible(); // 내가 보낸 쪽지까지는 읽은 것으로 쳐서 내 쪽지 '1'이 엉키지 않게
       el.value = '';
       resetNoteText(); // 늘어난 높이를 한 줄로 되돌린다
       el.focus();      // 모바일 대화창처럼 키보드는 그대로 둔다(탭바도 숨긴 채)
-      toast(!text ? '사진을 보냈어요 📷' : '쪽지를 남겼어요 💌');
+      toast(reply ? '답장을 보냈어요 💬' : (!text ? '사진을 보냈어요 📷' : '쪽지를 남겼어요 💌'));
       return true;
     }
 
@@ -3764,6 +4013,11 @@
       e.preventDefault();
       submitNote();
     });
+
+    // v1.8.19: 답장 인용 줄의 × — 답장을 그만둔다(입력한 글·사진은 그대로).
+    if ($id('noteReplyCancel')) {
+      $id('noteReplyCancel').addEventListener('click', function () { cancelReply(); });
+    }
 
     // v1.8.16: textarea라 Enter가 줄바꿈이 된다 → 조합 중이 아닐 때 Enter는 전송.
     //   Shift+Enter는 줄바꿈으로 남기고, 한글 조합 중(e.isComposing·keyCode 229)은 건드리지 않는다.
@@ -3834,6 +4088,8 @@
       closeLightbox();
       closeEditSheet();
       closeSettings();
+      // v1.8.19: 답장 중이면 Escape로 답장만 먼저 그만둔다(입력한 글은 남긴다).
+      if (ui.replyTo) cancelReply();
     });
 
     // 사진 첨부 (할 일 · 데이트 · 한줄 쪽지, 각 1장)
@@ -4294,7 +4550,11 @@
     });
     // 앱 바로가기(manifest shortcuts)에서 ?tab=settings 로 들어오는 경우
     if (wanted === 'settings' && !C.parseTabHash(location.hash)) openSettings();
+    // v1.8.19: 반응·답장 알림은 그 쪽지로 바로 연다(#tab=notes&n=<id>).
+    //   switchTab이 주소를 #tab=notes로 정리하므로 id는 미리 잡아 둔다.
+    var anchorId = noteAnchorId(location.hash);
     switchTab(startTab);
+    if (anchorId) scrollToNote(anchorId);
 
     var dayEl = $id('annDate');
     if (dayEl) dayEl.value = '';
@@ -4410,6 +4670,35 @@
         lastCheck: function () { return swCheckedAt; },
         setLastCheck: function (ms) { swCheckedAt = ms || 0; },
         gap: SW_UPDATE_MIN_GAP
+      },
+      /* v1.8.19: 쪽지 반응·답장 점검용 */
+      note: {
+        react: setNoteReaction,
+        picker: toggleReactPicker,
+        pickerOpen: function () { return ui.reactOpen; },
+        emojis: function () { return REACTIONS.slice(); },
+        reactionOf: function (id, u) { return C.reactionOf(findItem('notes', id), u || cfg.user); },
+        reactions: function (id) { return C.normReactions((findItem('notes', id) || {}).reactions); },
+        summary: function (id) { return C.reactionSummary(findItem('notes', id), cfg.user); },
+        reply: startReply,
+        cancelReply: cancelReply,
+        replyTo: function () { return ui.replyTo; },
+        replyBar: function () { var b = $id('noteReplyBar'); return !!b && !b.hidden; },
+        replyLabel: function () { var e = $id('noteReplyLabel'); return e ? e.textContent : ''; },
+        replyText: function () { var e = $id('noteReplyText'); return e ? e.textContent : ''; },
+        quoteOf: function (id) {
+          var n = noteNode(id);
+          var q = n && n.querySelector ? n.querySelector('.msg-quote') : null;
+          return q ? q.textContent : '';
+        },
+        node: noteNode,
+        scrollTo: scrollToNote,
+        flashing: function (id) { var n = noteNode(id); return !!(n && n.classList && n.classList.contains('flash')); },
+        anchor: noteAnchorId,
+        url: noteUrl,
+        reactionPush: pushMessageForReaction,
+        notifyReaction: notifyReaction,
+        preview: notePreviewText
       },
       pushState: function () { return push.state; },
       pushSub: function () { return push.sub; },

@@ -222,6 +222,126 @@
     return one ? [one] : [];
   }
 
+  /* ---------- 쪽지 반응 (v1.8.19) ----------
+     쪽지 한 건에 '사용자별 반응'을 하나씩 담는다:
+       reactions = { '모고도리': { e: '❤️', t: 1699999999999 }, '도리': { e: '😂', t: ... } }
+     - 허용 이모지는 REACTIONS 다섯 개뿐이다(그 밖의 값·긴 문자열은 버린다).
+     - 반응을 취소하면 e를 빈 값으로 두고 시각(t)만 남긴다. 그래야 오래된 기기가
+       취소 전 상태로 들어와도 병합에서 반응이 되살아나지 않는다.
+     - 예전 저장본·백업에는 이 키가 없으므로 없으면 {} (하위 호환).
+     - 사용자별로 t를 두는 이유: 두 기기가 동시에 서로 다른 반응을 달았을 때
+       항목 전체를 최신 하나로 고르는 규칙(updatedAt)만 쓰면 한쪽 반응이 사라진다.
+       mergeBoards는 이 t로 사용자별 값을 따로 골라 둘 다 남긴다. */
+  var REACTIONS = ['❤️', '👍', '😂', '😮', '😢'];
+  var MAX_T = 9007199254740991; // 2^53-1 (Number로 정확히 다루는 최대 정수)
+
+  function normReactions(raw) {
+    var out = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    USERS.forEach(function (u) {
+      var v = raw[u];
+      if (v === null || v === undefined) return;
+      var e = '', t = 0;
+      if (typeof v === 'string') e = v;
+      else if (typeof v === 'object') { e = str(v.e, 8).trim(); t = Math.floor(num(v.t)); }
+      // 모르는 이모지는 반응이 아니다 — 반응 자체를 버리고 취소 기록도 만들지 않는다.
+      // (e가 빈 값인 것은 '취소'라는 뜻이므로 그대로 둔다)
+      if (e && REACTIONS.indexOf(e) < 0) return;
+      if (!isFinite(t) || t < 0 || t > MAX_T) t = 0;
+      if (!e && !t) return;
+      out[u] = { e: e, t: t };
+    });
+    return out;
+  }
+
+  /* 반응 맵에 값이 하나라도 있는지(취소 기록 포함) */
+  function hasReactions(map) {
+    var m = normReactions(map);
+    for (var k in m) { if (Object.prototype.hasOwnProperty.call(m, k)) return true; }
+    return false;
+  }
+
+  /* 두 기기의 반응을 사용자별로 합친다. 같은 사용자의 값이 다르면 늦은 쪽(t)이 이기고,
+     시각까지 같으면 취소('')를 우선해 반응이 되살아나지 않게 한다. */
+  function mergeReactions(a, b) {
+    var A = normReactions(a), B = normReactions(b), out = {};
+    USERS.forEach(function (u) {
+      var x = A[u], y = B[u];
+      if (!x) { if (y) out[u] = y; return; }
+      if (!y) { out[u] = x; return; }
+      if (y.t > x.t) out[u] = y;
+      else if (x.t > y.t) out[u] = x;
+      else out[u] = (!y.e ? y : x);
+    });
+    return out;
+  }
+
+  /* 이 사용자의 반응 이모지(없거나 취소했으면 '') */
+  function reactionOf(item, user) {
+    if (!item || typeof item !== 'object') return '';
+    var m = normReactions(item.reactions);
+    var r = m[normUser(user)];
+    return r ? r.e : '';
+  }
+
+  /* 화면용 칩 목록 [{ e, n, mine }] — 이모지 순서는 REACTIONS 순서대로 */
+  function reactionSummary(item, user) {
+    var m = normReactions(item && item.reactions);
+    var me = m[normUser(user)];
+    var counts = {};
+    USERS.forEach(function (u) {
+      if (!m[u] || !m[u].e) return;
+      counts[m[u].e] = (counts[m[u].e] || 0) + 1;
+    });
+    var out = [];
+    REACTIONS.forEach(function (e) {
+      if (!counts[e]) return;
+      out.push({ e: e, n: counts[e], mine: !!me && me.e === e });
+    });
+    return out;
+  }
+
+  /* 반응을 달거나(같은 이모지를 다시 누르면) 취소한 새 반응 맵을 돌려준다.
+     다른 사용자의 값은 그대로 두고 내 것만 바꾼다(그대로 updateItem의 patch로 넘긴다). */
+  function nextReactions(rawReactions, user, emoji, now) {
+    var m = normReactions(rawReactions), out = {}, u = normUser(user);
+    USERS.forEach(function (k) { if (m[k]) out[k] = { e: m[k].e, t: m[k].t }; });
+    var e = REACTIONS.indexOf(emoji) >= 0 ? emoji : '';
+    var cur = m[u] ? m[u].e : '';
+    var t = Math.floor(num(now) || Date.now());
+    out[u] = { e: (e && cur === e) ? '' : e, t: t };
+    return out;
+  }
+
+  /* ---------- 쪽지 답장(인용) (v1.8.19) ----------
+     답장 쪽지에는 원본의 '그때 모습'을 작게 담아 둔다(replyTo).
+       { id, author, text, photoCount }
+     - 원본이 나중에 지워져도 말풍선 위 인용 블록에 맥락이 남는다.
+     - 사진 자체는 담지 않는다(같은 사진이 두 쪽지에 중복 저장되어 동기화 용량이 두 배가 되므로).
+     - 예전 저장본에는 이 키가 없으므로 없으면 키 자체를 두지 않는다(하위 호환). */
+  function normReplyTo(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    var id = str(raw.id, 40).trim();
+    if (!id) return null;
+    var text = str(raw.text, 120).replace(/\s+/g, ' ').trim();
+    var n = Math.floor(num(raw.photoCount));
+    if (!isFinite(n) || n < 0) n = 0;
+    if (n > NOTE_PHOTOS_MAX) n = NOTE_PHOTOS_MAX;
+    if (!text && !n) return null;
+    return { id: id, author: normUser(raw.author), text: text, photoCount: n };
+  }
+
+  /* 쪽지 한 건에서 답장 인용 스냅샷을 만든다(사진은 장수만). */
+  function replySnapshot(item) {
+    if (!item || typeof item !== 'object') return null;
+    return normReplyTo({
+      id: item.id,
+      author: item.author,
+      text: item.text,
+      photoCount: notePhotos(item).length
+    });
+  }
+
   /* 카카오맵 장소(선택): 데이트 항목에만 붙는다.
      저장되는 모양은 { name, address, lat, lng, url } 하나로 고정한다.
      - lat/lng는 유한한 숫자이고 위도 ±90·경도 ±180 안이어야 한다(아니면 장소 전체를 버린다).
@@ -293,6 +413,11 @@
     } else {
       it.author = normUser(raw.author);
       it.text = str(raw.text, 300).trim();
+      // v1.8.19: 반응·답장(인용). 없으면 키를 만들지 않아 예전 저장본과 모양이 같다.
+      var rx = normReactions(raw.reactions);
+      if (hasReactions(rx)) it.reactions = rx;
+      var rp = normReplyTo(raw.replyTo);
+      if (rp) it.replyTo = rp;
     }
     // 사진(선택). 쪽지는 v1.8.13부터 여러 장(최대 6장)을 photos 배열로 담고,
     // 예전처럼 photo 한 장만 있는 쪽지·할 일·데이트도 그대로 읽는다.
@@ -431,7 +556,16 @@
             if (item.deleted && !prev.deleted) newer = true;
             else if (!!item.deleted === !!prev.deleted) newer = canonical(item) > canonical(prev);
           }
-          if (newer) map[item.id] = item;
+          var win = newer ? item : prev;
+          /* v1.8.19: 쪽지 반응은 사용자별로 따로 합친다.
+             두 기기가 거의 동시에 서로 다른 반응을 달면 항목 전체는 최신 하나만 남아
+             한쪽 반응이 사라졌다. 사용자별 시각(t)으로 고르면 둘 다 남는다. */
+          if (sec === 'notes') {
+            var rx = mergeReactions(prev.reactions, item.reactions);
+            if (hasReactions(rx)) win.reactions = rx;
+            else delete win.reactions;
+          }
+          map[item.id] = win;
         });
       }
       take(base && base[sec]);
@@ -960,6 +1094,15 @@
     tabHash: tabHash,
     resolveInitialTab: resolveInitialTab,
     normUser: normUser,
+    REACTIONS: REACTIONS,
+    normReactions: normReactions,
+    hasReactions: hasReactions,
+    mergeReactions: mergeReactions,
+    reactionOf: reactionOf,
+    reactionSummary: reactionSummary,
+    nextReactions: nextReactions,
+    normReplyTo: normReplyTo,
+    replySnapshot: replySnapshot,
     safeLink: safeLink,
     normPlace: normPlace,
     placeLink: placeLink,

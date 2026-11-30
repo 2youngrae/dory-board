@@ -15,7 +15,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="도리 보드">
-<link rel="stylesheet" href="styles.css?v=40">
+<link rel="stylesheet" href="styles.css?v=41">
 </head>
 <body>
 <script>
@@ -228,6 +228,14 @@
       <!-- v1.8.16: autocomplete="off" + data-form-type="other"로 크롬·1Password의 자동완성 띠가 붙지 않게 -->
       <form class="chat-form" id="noteForm" autocomplete="off" data-form-type="other">
         <div class="photo-preview note-photo-preview" id="notePhotoPreview" hidden></div>
+        <!-- v1.8.19: 답장(인용) 미리보기 — 쪽지의 ↩를 누르면 입력줄 위에 뜬다 -->
+        <div class="reply-bar" id="noteReplyBar" hidden>
+          <div class="reply-bar-body">
+            <span class="reply-bar-label" id="noteReplyLabel"></span>
+            <span class="reply-bar-text" id="noteReplyText"></span>
+          </div>
+          <button type="button" class="icon-btn reply-bar-close" id="noteReplyCancel" aria-label="답장 취소">×</button>
+        </div>
         <div class="chat-composer">
           <!-- v1.8.13: 쪽지는 여러 장을 한 번에 고를 수 있다(최대 6장, app.js가 제한) -->
           <input type="file" id="notePhoto" class="photo-input" accept="image/*,.heic,.heif" multiple hidden>
@@ -378,7 +386,7 @@
           <b>안드로이드(크롬)</b>: 오른쪽 위 ⋮ → <b>앱 설치</b> 또는 <b>홈 화면에 추가</b><br>
           <b>삼성 인터넷</b>: ≡ 메뉴 → <b>현재 페이지 추가</b> → <b>홈 화면</b>
         </p>
-        <p class="note-text">도리 보드 v1.8.18 · 오프라인에서도 열립니다.</p>
+        <p class="note-text">도리 보드 v1.8.19 · 오프라인에서도 열립니다.</p>
       </div>
     </div>
   </div>
@@ -410,7 +418,7 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="core.js?v=40"></script>
-<script src="app.js?v=40"></script>
+<script src="core.js?v=41"></script>
+<script src="app.js?v=41"></script>
 </body>
 </html>

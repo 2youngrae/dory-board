@@ -887,6 +887,146 @@ body.chat-typing main { padding-bottom: calc(var(--sab) + 8px); }
   box-shadow: var(--shadow);
 }
 
+/* ---------- 쪽지 반응 · 답장 (v1.8.19) ---------- */
+/* 인용 블록: 말풍선 맨 위, 누르면 원본 쪽지로 이동 */
+.msg-quote {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  margin: 0 0 6px;
+  padding: 5px 9px;
+  border: 0;
+  border-left: 3px solid var(--accent-2);
+  border-radius: 8px;
+  background: var(--surface-2);
+  background: color-mix(in srgb, var(--surface-2) 85%, transparent);
+  text-align: left;
+  font-size: 12.5px;
+  line-height: 1.4;
+  color: var(--muted);
+  overflow: hidden;
+}
+.msg-quote .q-who { display: block; font-size: 11.5px; font-weight: 800; color: var(--accent); }
+.msg-quote .q-text { display: block; margin-top: 1px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* 내 말풍선(노랑) 안에서는 노랑 위에 묻히지 않게 말풍선 글자색으로 */
+.msg.mine .bubble .msg-quote {
+  border-left-color: color-mix(in srgb, var(--bubble-mine-text) 45%, transparent);
+  background: color-mix(in srgb, var(--bubble-mine-text) 10%, transparent);
+  color: var(--bubble-mine-text);
+}
+.msg.mine .bubble .msg-quote .q-who { color: var(--bubble-mine-text); opacity: .75; }
+.msg.mine .bubble .msg-quote .q-text { opacity: .9; }
+
+/* 반응 칩 줄: 말풍선 바로 아래 */
+.msg-react { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0 2px; max-width: 100%; }
+.msg.mine .msg-react { justify-content: flex-end; }
+.react-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 28px;
+  padding: 2px 9px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  line-height: 1;
+  box-shadow: var(--shadow);
+}
+.react-chip .e { font-size: 13px; }
+.react-chip .n { font-size: 11px; font-weight: 800; color: var(--muted); }
+.react-chip.mine { border-color: var(--accent-2); background: var(--accent-soft); }
+.react-chip.mine .n { color: var(--accent); }
+.react-chip:active { transform: scale(.96); }
+.react-add {
+  display: inline-grid;
+  place-items: center;
+  min-width: 28px;
+  height: 28px;
+  padding: 0 7px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 800;
+  opacity: .7;
+}
+.react-add[aria-expanded="true"] { opacity: 1; border-color: var(--accent-2); color: var(--accent); }
+/* 고르개: ＋를 누른 그 자리에 펼쳐진다(따로 띄우지 않아 위치 계산이 없다) */
+.react-picker {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 5px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.react-pick {
+  min-width: 32px;
+  height: 32px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  font-size: 18px;
+  line-height: 1;
+}
+.react-pick.on { background: var(--accent-soft); }
+.react-pick:active { transform: scale(1.15); }
+
+/* 말풍선의 ↩(답장) 버튼 — ⋯와 같은 크기의 조용한 아이콘 */
+.msg-meta .icon-btn.msg-reply {
+  width: 24px;
+  height: 24px;
+  font-size: 13px;
+  color: var(--muted);
+  opacity: .6;
+}
+.msg-meta .icon-btn.msg-reply:active { opacity: 1; color: var(--accent); background: var(--surface-2); }
+
+/* 원본 쪽지로 이동했을 때 잠깐 강조 */
+.msg.flash .bubble { animation: note-flash 1.4s ease-out; }
+@keyframes note-flash {
+  0%, 35% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 70%, transparent); }
+  100% { box-shadow: var(--shadow); }
+}
+
+/* 입력줄 위 답장(인용) 미리보기 */
+.reply-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 4px 6px;
+  padding: 6px 8px 6px 10px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--accent-2);
+  border-radius: 12px;
+  background: var(--surface-2);
+}
+.reply-bar-body { flex: 1 1 auto; min-width: 0; }
+.reply-bar-label { display: block; font-size: 11.5px; font-weight: 800; color: var(--accent); }
+.reply-bar-text {
+  display: block;
+  font-size: 12.5px;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.reply-bar-close {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  font-size: 17px;
+}
+
 /* ---------- 빈 상태 ---------- */
 .empty {
   text-align: center;
