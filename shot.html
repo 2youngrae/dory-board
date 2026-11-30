@@ -13,11 +13,23 @@
 <script>
   var q = new URLSearchParams(location.search);
   if (q.get('probe')) {
+    // 이 틀을 여는 브라우저 프로필이 어떤 연결 상태인지『만』 본다(쪽지·글 내용은 읽지 않는다).
     var keys = [];
     for (var i = 0; i < localStorage.length; i++) keys.push(localStorage.key(i));
+    var cfg = null;
+    try { cfg = JSON.parse(localStorage.getItem('couple-board:config:v1') || 'null'); } catch (e) { cfg = null; }
+    var dataLen = String(localStorage.getItem('couple-board:data:v1') || '').length;
     var pre = document.createElement('pre');
     pre.id = 'probe';
-    pre.textContent = JSON.stringify({ count: localStorage.length, keys: keys });
+    pre.textContent = JSON.stringify({
+      count: localStorage.length,
+      keys: keys,
+      user: cfg ? cfg.user : null,
+      hasSupaUrl: !!(cfg && cfg.supa && cfg.supa.url),
+      hasSupaKey: !!(cfg && cfg.supa && cfg.supa.key),
+      room: cfg && cfg.supa ? (cfg.supa.room || '') : '',
+      dataBytes: dataLen
+    });
     document.body.appendChild(pre);
   } else {
     var f = document.createElement('iframe');
