@@ -219,6 +219,29 @@
     toastTimer = setTimeout(function () { el.classList.remove('show'); }, 2600);
   }
 
+  /* ================= 화면 높이 맞추기 (v1.8.18) =================
+     앱 껍데기(.app)는 CSS에서 position: fixed + top/bottom 으로 '보이는 화면'에 붙어 있다
+     (100vh가 기기마다 다른 높이를 가리켜 쪽지 입력창이 하단 탭바 뒤로 밀리던 문제를 없앤다).
+     다만 키보드가 올라오면 안드로이드 크롬·아이폰 사파리는 '보이는 높이(visualViewport)'만
+     줄이고 화면 배치는 그대로 두므로, 그때는 줄어든 높이를 --vvh로 넘겨
+     입력줄이 키보드 바로 위로 내려오게 한다. 키보드가 없을 때는 손대지 않는다. */
+  var VV_KEYBOARD_MIN = 100;  // 이만큼 넘게 가려지면 키보드로 본다(px)
+  function syncViewportHeight() {
+    var el = document.documentElement;
+    if (!el || !el.style || !el.style.setProperty) return false;
+    var vv = root.visualViewport;
+    if (!vv) return false;
+    // 손가락으로 확대한 상태에서는 높이가 줄어드는 것이 키보드 탓이 아니다.
+    if (vv.scale && Math.abs(vv.scale - 1) > 0.01) return false;
+    var covered = (Number(root.innerHeight) || 0) - (Number(vv.height) || 0);
+    if (covered > VV_KEYBOARD_MIN) {
+      el.style.setProperty('--vvh', Math.round(vv.height) + 'px');
+      return true;
+    }
+    el.style.removeProperty('--vvh');
+    return false;
+  }
+
   /* ================= 확인 모달 (v1.8.8) =================
      브라우저 기본 확인창 대신 앱 테마(다크/라이트)에 맞는 확인 창을 띄운다.
      showConfirm({icon, title, message, confirmText, cancelText, danger}) → Promise<boolean>
@@ -3461,6 +3484,9 @@
       scrollChatToEnd();
     }
     if (root.scrollTo) root.scrollTo({ top: 0, behavior: 'smooth' });
+    // v1.8.18: 화면마다 자기 안에서 스크롤한다(문서는 고정). 탭을 바꾸면 새 화면은 맨 위부터.
+    var scrolled = $id('view-' + tab);
+    if (scrolled && typeof scrolled.scrollTop === 'number') scrolled.scrollTop = 0;
   }
 
   /* ＋ 옵션 · 설정 아코디언 버튼: 숨은 영역을 열고 닫는다. */
@@ -3766,14 +3792,20 @@
       }, CHAT_TYPING_DELAY);
     });
 
-    // 키보드가 올라오고 내려갈 때(visualViewport) 대화가 끝에 붙어 있었으면 맨 아래로
+    // 키보드가 올라오고 내려갈 때(visualViewport)
+    // v1.8.18: 보이는 높이가 줄면 .app 높이도 그만큼 줄여 입력줄이 키보드 위로 내려간다(안드로이드·아이폰 공통).
     var vv = root.visualViewport;
     if (vv && vv.addEventListener) {
       vv.addEventListener('resize', function () {
+        syncViewportHeight();
         if (!chatTypingOn()) return;
         if (typingNearEnd) scrollChatToEnd();
       });
+      vv.addEventListener('scroll', function () { syncViewportHeight(); });
     }
+    root.addEventListener('resize', function () { syncViewportHeight(); });
+    root.addEventListener('orientationchange', function () { syncViewportHeight(); });
+    syncViewportHeight();
     var chatBox = $id('noteList');
     if (chatBox && chatBox.addEventListener) {
       chatBox.addEventListener('scroll', function () {
@@ -4360,6 +4392,11 @@
         nearEnd: function () { return typingNearEnd; },
         atEnd: chatAtEnd,
         inputHeight: function () { var el = $id('noteText'); return el && el.style ? el.style.height : ''; }
+      },
+      /* v1.8.18: 키보드에 가려진 높이를 .app에 반영하는지 점검용 */
+      viewport: {
+        sync: syncViewportHeight,
+        keyMin: VV_KEYBOARD_MIN
       },
       /* v1.8.17: 새 버전 감지·안전한 새로 고침 점검용 */
       update: {
