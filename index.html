@@ -15,9 +15,26 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="도리 보드">
-<link rel="stylesheet" href="styles.css?v=30">
+<link rel="stylesheet" href="styles.css?v=31">
 </head>
 <body>
+<script>
+/* v1.8.12: 첫 화면을 그리기 전에 화면 테마를 맞춘다(고른 테마가 깜빡이지 않도록) */
+(function () {
+  try {
+    var m = localStorage.getItem('couple-board:theme:v1') || 'system';
+    if (m !== 'light' && m !== 'dark') m = 'system';
+    var el = document.documentElement;
+    if (m === 'system') {
+      el.removeAttribute('data-theme');
+      el.style.colorScheme = 'light dark';
+    } else {
+      el.setAttribute('data-theme', m);
+      el.style.colorScheme = m;
+    }
+  } catch (e) { /* 저장소를 못 쓰면 기기 설정 그대로 */ }
+})();
+</script>
 <div class="app">
   <header class="topbar">
     <div class="topbar-row">
@@ -260,6 +277,18 @@
     </div>
 
     <div class="section">
+      <h3>🌓 화면 테마</h3>
+      <div class="card">
+        <div class="seg" id="themeSwitch" role="group" aria-label="화면 테마">
+          <button type="button" data-theme-opt="system" aria-pressed="true">시스템</button>
+          <button type="button" data-theme-opt="light" aria-pressed="false">라이트</button>
+          <button type="button" data-theme-opt="dark" aria-pressed="false">다크</button>
+        </div>
+        <p class="note-text" id="themeHint">기기 설정(밝은 화면·어두운 화면)을 따라가요</p>
+      </div>
+    </div>
+
+    <div class="section">
       <h3>🔔 푸시 알림</h3>
       <div class="card">
         <div class="status-line">
@@ -340,7 +369,7 @@
           <b>안드로이드(크롬)</b>: 오른쪽 위 ⋮ → <b>앱 설치</b> 또는 <b>홈 화면에 추가</b><br>
           <b>삼성 인터넷</b>: ≡ 메뉴 → <b>현재 페이지 추가</b> → <b>홈 화면</b>
         </p>
-        <p class="note-text">도리 보드 v1.8.11 · 오프라인에서도 열립니다.</p>
+        <p class="note-text">도리 보드 v1.8.12 · 오프라인에서도 열립니다.</p>
       </div>
     </div>
   </div>
@@ -369,7 +398,7 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="core.js?v=30"></script>
-<script src="app.js?v=30"></script>
+<script src="core.js?v=31"></script>
+<script src="app.js?v=31"></script>
 </body>
 </html>

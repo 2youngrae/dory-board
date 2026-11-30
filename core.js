@@ -283,10 +283,68 @@
     return it;
   }
 
+  /* ---------- 쪽지 읽음 시각 (v1.8.12) ----------
+     사용자별로 '쪽지를 마지막으로 읽은 시각'(ms)을 보드 데이터 안에 함께 둔다.
+     같은 방을 쓰는 두 기기가 동기화하므로, 상대가 쪽지를 열어 읽으면 내가 보낸 쪽지의
+     '1'(안 읽음) 표시가 다음 동기화에 사라진다.
+     - 예전 저장본·백업에는 이 키가 없으므로 없으면 {}로 시작한다(하위 호환).
+     - 두 기기 값이 다르면 항상 더 늦은 시각(Math.max)을 쓴다. 오래된 기기가
+       새 읽음 시각을 덮어써 '1'이 되살아나는 일을 막는다. */
+  function normChatRead(raw) {
+    var out = {};
+    if (!raw || typeof raw !== 'object') return out;
+    USERS.forEach(function (u) {
+      var t = num(raw[u]);
+      if (t > 0) out[u] = Math.floor(t);
+    });
+    return out;
+  }
+
+  function mergeChatRead(a, b) {
+    var A = normChatRead(a), B = normChatRead(b), out = {};
+    USERS.forEach(function (u) {
+      var m = Math.max(A[u] || 0, B[u] || 0);
+      if (m > 0) out[u] = m;
+    });
+    return out;
+  }
+
+  /* 이 사용자가 마지막으로 읽은 시각(없으면 0) */
+  function chatReadAt(board, user) {
+    var c = normChatRead(board && board.chatRead);
+    return c[normUser(user)] || 0;
+  }
+
+  /* 읽음 시각을 앞으로만 옮긴다(뒤로 되돌리지 않는다) */
+  function nextChatRead(rawChatRead, user, ts) {
+    var out = normChatRead(rawChatRead);
+    var u = normUser(user);
+    var t = Math.floor(num(ts));
+    if (t > (out[u] || 0)) out[u] = t;
+    return out;
+  }
+
+  /* 지워지지 않은 쪽지 중 가장 늦은 작성 시각(쪽지가 없으면 0) */
+  function latestNoteTs(list) {
+    var latest = 0;
+    (list || []).forEach(function (x) {
+      if (!x || x.deleted) return;
+      var t = num(x.createdAt);
+      if (t > latest) latest = t;
+    });
+    return latest;
+  }
+
+  /* user의 읽음 시각보다 나중에 쓴 쪽지인지(= user가 아직 안 읽음) */
+  function unreadBy(chatRead, user, ts) {
+    var c = normChatRead(chatRead);
+    return num(ts) > (c[normUser(user)] || 0);
+  }
+
   /* 저장/가져오기/동기화 전에 항상 통과시키는 정규화 */
   function normalizeBoard(raw) {
     var out = emptyBoard();
-    if (!raw || typeof raw !== 'object') return out;
+    if (!raw || typeof raw !== 'object') { out.chatRead = {}; return out; }
     var sections = { shopping: 'name', plans: 'title', anniversaries: 'date', notes: 'text' };
     Object.keys(sections).forEach(function (sec) {
       var arr = Array.isArray(raw[sec]) ? raw[sec] : [];
@@ -305,6 +363,8 @@
       }
       out[sec] = list;
     });
+    // 쪽지 읽음 시각(사용자별). 없거나 깨진 값은 빈 값으로 두고 나머지는 살린다.
+    out.chatRead = normChatRead(raw.chatRead);
     return out;
   }
 
@@ -353,6 +413,8 @@
       });
       merged[sec] = out;
     });
+    // 쪽지 읽음 시각: 사용자별로 더 늦은 값을 남긴다(오래된 기기가 되돌리지 못하게).
+    merged.chatRead = mergeChatRead(base && base.chatRead, incoming && incoming.chatRead);
     return merged;
   }
 
@@ -832,6 +894,12 @@
     nearestPlan: nearestPlan,
     nearestAnniversary: nearestAnniversary,
     anniversariesWithin: anniversariesWithin,
+    normChatRead: normChatRead,
+    mergeChatRead: mergeChatRead,
+    chatReadAt: chatReadAt,
+    nextChatRead: nextChatRead,
+    latestNoteTs: latestNoteTs,
+    unreadBy: unreadBy,
     unreadNotes: unreadNotes,
     tabCounts: tabCounts,
     summary: summary,

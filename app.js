@@ -13,9 +13,11 @@
   var LS_CFG = 'couple-board:config:v1';
   var LS_TAB = 'couple-board:tab:v1'; // 마지막으로 보던 탭
   var LS_NOTES_SEEN = 'couple-board:notes-seen:v1'; // 쪽지 탭을 마지막으로 연 시각(새 쪽지 배지)
+  var LS_THEME = 'couple-board:theme:v1'; // 화면 테마: system | light | dark (기본 system)
   var LS_WEATHER = 'couple-board:weather:v1'; // 헤더 날씨 캐시(좌표·기온·코드·시각)
   var LS_PUSH_USER = 'couple-board:push-user:v1'; // 알림 구독에 마지막으로 적어 둔 사용자 이름
   var POLL_MS = 5000;
+  var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
   /* 사진 첨부: 항목당 1장, 브라우저에서 최대 800px·JPEG/WebP로 줄여 담는다. */
@@ -53,7 +55,8 @@
     shopFilter: 'all', planFilter: 'all', doneOpen: false // v1.7: 필터 · 완료 접기 상태
   };
   var editState = null; // v1.7: 수정 중인 항목 { sec, id, owner, yearly, place, results, seq }
-  var sync = { timer: null, pushTimer: null, inFlight: false, state: 'local', detail: '', lastError: '' };
+  var sync = { timer: null, pushTimer: null, inFlight: false, state: 'local', detail: '', lastError: '',
+    lastRemoteAt: '', lastRemoteRoom: '', knownFp: '' };
 
   /* ================= 저장 ================= */
   function readLS(key) {
@@ -112,6 +115,54 @@
     writeLS(LS_CFG, JSON.stringify({
       user: cfg.user, userManual: !!cfg.userManual, lastSyncAt: cfg.lastSyncAt, supa: cfg.supa
     }));
+  }
+
+  /* ================= 화면 테마 (v1.8.12) =================
+     ⚙️ 설정 > 🌓 화면 테마에서 시스템·라이트·다크를 고른다.
+     - 시스템(기본): <html>에 data-theme를 두지 않고 color-scheme: light dark로 두어
+       기기 설정(prefers-color-scheme)을 그대로 따른다.
+     - 라이트/다크: data-theme="light"|"dark"를 붙여 기기 설정과 무관하게 고정한다.
+       (색은 styles.css가 [data-theme] 선택자로 같은 팔레트를 적용한다)
+     - 첫 화면 깜빡임은 index.html <body> 맨 앞의 작은 인라인 스크립트가 막는다(같은 키). */
+  function normTheme(v) { return THEMES.indexOf(v) >= 0 ? v : 'system'; }
+  function themeMode() { return normTheme(readLS(LS_THEME)); }
+  function themeRoot() {
+    return (typeof document !== 'undefined' && document && document.documentElement) || null;
+  }
+  function applyTheme(mode) {
+    var m = normTheme(mode);
+    var el = themeRoot();
+    if (!el) return m;
+    try {
+      if (m === 'system') {
+        if (el.removeAttribute) el.removeAttribute('data-theme');
+        if (el.style) el.style.colorScheme = 'light dark';
+      } else {
+        if (el.setAttribute) el.setAttribute('data-theme', m);
+        if (el.style) el.style.colorScheme = m;
+      }
+    } catch (e) { /* 무시 */ }
+    return m;
+  }
+  function setTheme(mode) {
+    var m = normTheme(mode);
+    writeLS(LS_THEME, m);
+    applyTheme(m);
+    renderThemeButtons();
+    return m;
+  }
+  function renderThemeButtons() {
+    var cur = themeMode();
+    var btns = document.querySelectorAll('[data-theme-opt]');
+    for (var i = 0; i < btns.length; i++) {
+      btns[i].setAttribute('aria-pressed', btns[i].getAttribute('data-theme-opt') === cur ? 'true' : 'false');
+    }
+    var hint = $id('themeHint');
+    if (hint) {
+      hint.textContent = cur === 'light' ? '항상 밝은 화면으로 보여요'
+        : cur === 'dark' ? '항상 어두운 화면으로 보여요'
+        : '기기 설정(밝은 화면·어두운 화면)을 따라가요';
+    }
   }
 
   /* ================= 작은 도우미 ================= */
@@ -1136,6 +1187,31 @@
     return notesSeenAt();
   }
 
+  /* 화면이 실제로 보이는지(다른 앱으로 가려졌거나 화면이 꺼져 있으면 false) */
+  function chatOnScreen() {
+    if (typeof document === 'undefined' || !document) return false;
+    if (document.visibilityState && document.visibilityState !== 'visible') return false;
+    return document.hidden !== true;
+  }
+
+  /* v1.8.12: 쪽지를 보고 있으면 = 읽음.
+     사용자별 읽음 시각(chatRead)을 보드에 남겨 상대 기기에서 내 쪽지의 '1'이 사라지게 한다.
+     - 쪽지 탭이 아니거나 화면이 가려져 있으면 읽음으로 치지 않는다.
+     - 시각은 '가장 최근 쪽지의 작성 시각'에 맞춘다. 두 폰의 시계가 조금 어긋나도
+       상대 화면에 보이는 내 쪽지의 시각과 똑같은 값이라 '1'이 확실히 사라진다.
+     - 앞으로만 간다(이미 더 늦은 값이면 건드리지 않아 푸시가 되풀이되지 않는다). */
+  function markChatReadIfVisible() {
+    if (ui.tab !== 'notes' || !chatOnScreen()) return false;
+    var latest = C.latestNoteTs(board.notes);
+    if (!latest) return false;
+    var prev = C.chatReadAt(board, cfg.user);
+    if (latest <= prev) return false;
+    board.chatRead = C.nextChatRead(board.chatRead, cfg.user, latest);
+    saveData();
+    renderBadges();
+    return true;
+  }
+
   function renderHeader() {
     var btns = document.querySelectorAll('[data-user]');
     for (var i = 0; i < btns.length; i++) {
@@ -1419,6 +1495,7 @@
   function renderNotes() {
     var box = $id('noteList');
     if (!box) return;
+    var other = OTHER[cfg.user] || '';
     // 오래된 것부터 아래로 쌓는다(맨 아래가 최신).
     var list = visible(board.notes).slice().sort(function (a, b) {
       return (a.createdAt || 0) - (b.createdAt || 0);
@@ -1448,6 +1525,10 @@
         on: { click: function () { openEdit('notes', it.id); } }
       });
       var meta = h('div', { className: 'msg-meta' }, [
+        // v1.8.12: 상대가 아직 안 읽은 내 쪽지에 카톡처럼 노란 '1'
+        (mine && C.unreadBy(board.chatRead, other, it.createdAt))
+          ? h('span', { className: 'chat-unread', text: '1', attrs: { title: other + ' 님이 아직 읽지 않았어요', 'aria-label': other + ' 님이 아직 읽지 않았어요' } })
+          : null,
         h('span', { className: 'time', text: chatTime(it.createdAt) }),
         more
       ]);
@@ -2134,6 +2215,42 @@
     return fetchJSON(url, { method: 'GET', headers: sbHeaders(), cache: 'no-store' });
   }
 
+  /* v1.8.12: 가벼운 확인용 — 행의 updated_at만 받는다(약 100바이트).
+     바뀐 것이 없으면 큰 data를 내려받지 않는다(5초 폴링 통신량 절약). */
+  function pullRemoteStamp() {
+    var url = sbEndpoint() + '?select=updated_at&room=eq.' + encodeURIComponent(roomCode());
+    return fetchJSON(url, { method: 'GET', headers: sbHeaders(), cache: 'no-store' });
+  }
+
+  /* updated_at 비교용 키: 서버 표기(+00:00, 밀리초 생략 등)가 달라도 같은 순간이면
+     같은 값이 되도록 시각(ms)으로 맞춘다. 읽을 수 없으면 글자 그대로 비교한다. */
+  function stampKey(v) {
+    var s = (v === null || v === undefined) ? '' : String(v);
+    var t = Date.parse(s);
+    return isFinite(t) ? String(t) : s;
+  }
+
+  /* 푸시가 성공하면 서버가 넣은 updated_at을 돌려받는다(return=representation&select=updated_at).
+     updated_at은 서버 트리거가 now()로 다시 쓰므로 보낸 값이 아니라 돌려받은 값을 쓴다. */
+  function pushedStamp(res) {
+    var rows = (res && Array.isArray(res.data)) ? res.data : [];
+    return rows.length ? rows[0].updated_at : '';
+  }
+
+  /* 서버와 지금 같은 상태라고 기억해 둔다.
+     - lastRemoteAt: 서버 행의 updated_at(가벼운 확인의 비교 기준)
+     - knownFp: 마지막으로 서버와 맞춘 보드 내용(이 기기에 아직 안 올린 변경이 있는지 판단) */
+  function rememberSynced(stamp) {
+    sync.lastRemoteAt = stampKey(stamp);
+    sync.lastRemoteRoom = roomCode();
+    sync.knownFp = C.boardFingerprint(board);
+  }
+  function forgetRemote() {
+    sync.lastRemoteAt = '';
+    sync.lastRemoteRoom = '';
+    sync.knownFp = '';
+  }
+
   function pushRemote() {
     var body = [{
       room: roomCode(),
@@ -2141,12 +2258,22 @@
       updated_at: new Date().toISOString(),
       updated_by: cfg.user
     }];
-    var url = sbEndpoint() + '?on_conflict=room';
+    var url = sbEndpoint() + '?on_conflict=room&select=updated_at';
     return fetchJSON(url, {
       method: 'POST',
-      headers: sbHeaders({ 'Prefer': 'resolution=merge-duplicates,return=minimal' }),
+      headers: sbHeaders({ 'Prefer': 'resolution=merge-duplicates,return=representation' }),
       body: JSON.stringify(body)
     });
+  }
+
+  /* 조용한 자동 확인 + 서버 상태를 알고 있음 + 이 기기에 아직 안 올린 변경이 없을 때만
+     가벼운 확인(updated_at만)을 한다. 처음 동기화·방 변경·수동 '지금 동기화'·로컬 변경은 전체 확인. */
+  function canPollLight(opts) {
+    if (opts.silent !== true) return false;
+    if (opts.force === true) return false;
+    if (!sync.lastRemoteAt) return false;
+    if (sync.lastRemoteRoom !== roomCode()) return false;
+    return !!sync.knownFp && C.boardFingerprint(board) === sync.knownFp;
   }
 
   function syncNow(options) {
@@ -2159,6 +2286,42 @@
     if (sync.inFlight) return Promise.resolve(false);
     sync.inFlight = true;
     setSyncState('syncing');
+    return runSync(opts).then(function (v) {
+      sync.inFlight = false;
+      return v;
+    }, function (err) {
+      sync.inFlight = false;
+      sync.lastError = err && err.message === 'timeout' ? '서버 응답이 없어요 (시간 초과)' : (err && err.message) || '동기화 실패';
+      setSyncState('error');
+      if (!opts.silent) toast(sync.lastError);
+      return false;
+    });
+  }
+
+  function runSync(opts) {
+    if (canPollLight(opts)) {
+      return pullRemoteStamp().then(function (res) {
+        if (!res.ok) {
+          var why = friendlyError(res.status, res.data);
+          if (res.status === 404) why += ' (room 열/테이블 확인)';
+          throw new SyncError(why);
+        }
+        var rows = Array.isArray(res.data) ? res.data : [];
+        if (rows.length === 1 && stampKey(rows[0].updated_at) === sync.lastRemoteAt) {
+          // 바뀐 것이 없다 → data를 내려받지 않고 끝낸다.
+          cfg.lastSyncAt = Date.now();
+          saveCfg();
+          setSyncState('live');
+          return true;
+        }
+        // 상대가 고쳤거나 행이 생기거나 사라졌다 → 전체 확인
+        return fullSync(opts);
+      });
+    }
+    return fullSync(opts);
+  }
+
+  function fullSync(opts) {
     return pullRemote().then(function (res) {
       if (!res.ok) {
         if (res.status === 404) throw new SyncError(friendlyError(res.status, res.data) + ' (room 열/테이블 확인)');
@@ -2168,6 +2331,7 @@
       if (!rows.length) {
         return pushRemote().then(function (pr) {
           if (!pr.ok) throw new SyncError(friendlyError(pr.status, pr.data));
+          rememberSynced(pushedStamp(pr));
           cfg.lastSyncAt = Date.now();
           saveCfg();
           setSyncState('live');
@@ -2175,6 +2339,7 @@
         });
       }
       var remote = C.normalizeBoard(rows[0].data);
+      var remoteStamp = rows[0].updated_at;
       var remoteFp = C.boardFingerprint(remote);
       var merged = C.mergeBoards(board, remote);
       var mergedFp = C.boardFingerprint(merged);
@@ -2183,29 +2348,23 @@
         saveData();
         renderAll();
       }
-      if (mergedFp !== remoteFp) {
+      // v1.8.12: 쪽지를 보고 있는 중이면 지금 읽음으로 표시(상대의 '1'이 다음 동기화에 사라짐)
+      var markedRead = markChatReadIfVisible();
+      if (mergedFp !== remoteFp || markedRead) {
         return pushRemote().then(function (pr) {
           if (!pr.ok) throw new SyncError(friendlyError(pr.status, pr.data));
+          rememberSynced(pushedStamp(pr));
           cfg.lastSyncAt = Date.now();
           saveCfg();
           setSyncState('live');
           return true;
         });
       }
+      rememberSynced(remoteStamp);
       cfg.lastSyncAt = Date.now();
       saveCfg();
       setSyncState('live');
       return true;
-    }).then(function (v) {
-      sync.inFlight = false;
-      return v;
-    }, function (err) {
-      sync.inFlight = false;
-      var m = err && err.message === 'timeout' ? '서버 응답이 없어요 (시간 초과)' : (err && err.message) || '동기화 실패';
-      sync.lastError = m;
-      setSyncState('error');
-      if (!opts.silent) toast(m);
-      return false;
     });
   }
 
@@ -2849,7 +3008,13 @@
       if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
     rememberTab(tab);
-    if (tab === 'notes') { markNotesSeen(); renderBadges(); scrollChatToEnd(); }
+    if (tab === 'notes') {
+      markNotesSeen();
+      // v1.8.12: 쪽지를 열면 그 자리에서 읽음으로 남기고(상대 기기의 '1' 제거) 바로 동기화
+      if (markChatReadIfVisible() && syncConfigured()) schedulePush();
+      renderBadges();
+      scrollChatToEnd();
+    }
     if (root.scrollTo) root.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -2924,6 +3089,11 @@
         renderAll();
         toast('지금 사용자: ' + cfg.user);
       });
+    });
+
+    // 화면 테마 (시스템 · 라이트 · 다크) — v1.8.12
+    Array.prototype.forEach.call(document.querySelectorAll('[data-theme-opt]'), function (btn) {
+      btn.addEventListener('click', function () { setTheme(btn.getAttribute('data-theme-opt')); });
     });
 
     // 상단 날짜·날씨를 누르면 날씨를 바로 새로 받는다(위치 재시도 포함).
@@ -3106,6 +3276,7 @@
       var text = (el.value || '').trim();
       if (!text) { el.focus(); return; }
       addItem('notes', { author: cfg.user, text: text, photo: takePendingPhoto('notes') });
+      markChatReadIfVisible(); // 내가 보낸 쪽지까지는 읽은 것으로 쳐서 내 쪽지 '1'이 엉키지 않게
       el.value = '';
       el.focus();
       toast('쪽지를 남겼어요 💌');
@@ -3168,6 +3339,7 @@
       cfg.supa.key = key;
       cfg.supa.room = room;
       saveCfg();
+      forgetRemote(); // 방이 바뀌었을 수 있으니 서버 상태 기억을 지운다(첫 동기화는 항상 전체 확인)
       sync.state = 'syncing';
       startPolling({ silent: false });
       // 방이 바뀌었을 수 있으니 이 기기의 알림 구독을 새 방으로 옮겨 둡니다.
@@ -3210,6 +3382,7 @@
         if (push.sub) deletePushSubscription(push.sub.endpoint);
         cfg.supa.url = ''; cfg.supa.key = '';
         saveCfg();
+        forgetRemote();
         stopPolling();
         setSyncState('local');
         toast('로컬 모드로 바꿨어요');
@@ -3298,6 +3471,8 @@
     // 화면 복귀/네트워크 복귀 시 동기화 + 날짜·날씨 새로고침
     document.addEventListener('visibilitychange', function () {
       if (document.hidden) return;
+      // v1.8.12: 쪽지를 보던 중에 돌아오면 새로 온 쪽지까지 읽음으로 남긴다
+      markChatReadIfVisible();
       renderDateWeather();
       refreshWeather(false);
       if (syncConfigured()) syncNow({ silent: true });
@@ -3310,12 +3485,14 @@
   /* ================= 시작 ================= */
   function init() {
     loadAll();
+    applyTheme(themeMode()); // 화면 테마를 다른 것보다 먼저 맞춘다(첫 화면 깜빡임 방지와 한 쌍)
     if (!readLS(LS_DATA)) {
       // 첫 실행: 빈 보드 저장
       saveData();
     }
     renderAll();
     bind();
+    renderThemeButtons();
     handleShareLink();
 
     // 시작 탭: 주소(#tab= / ?tab=) → 저장된 마지막 탭 → 기본(할 일)
@@ -3354,6 +3531,16 @@
       render: renderAll,
       setBoard: function (b) { board = C.normalizeBoard(b); renderAll(); },
       syncState: function () { return sync.state; },
+      /* v1.8.12: 동기화 점증 확인(updated_at만 보기) 점검용 */
+      sync: {
+        now: syncNow,
+        light: canPollLight,
+        lastRemoteAt: function () { return sync.lastRemoteAt; },
+        knownFp: function () { return sync.knownFp; },
+        forget: forgetRemote,
+        pull: pullRemote,
+        stamp: pullRemoteStamp
+      },
       /* v1.8.11: 헤더 날짜·날씨 */
       dateWeather: {
         dateText: function (ts) { return C.headerDateKo(ts === undefined ? new Date() : ts); },
@@ -3390,6 +3577,25 @@
         manual: function () { return !!cfg.userManual; },
         hint: function () { var el = $id('userHint'); return el ? el.textContent : ''; },
         device: deviceUser
+      },
+      /* v1.8.12: 화면 테마(시스템·라이트·다크) */
+      theme: {
+        current: themeMode,
+        set: setTheme,
+        apply: applyTheme,
+        attr: function () { var el = themeRoot(); return el && el.getAttribute ? (el.getAttribute('data-theme') || '') : ''; },
+        scheme: function () { var el = themeRoot(); return el && el.style ? (el.style.colorScheme || '') : ''; },
+        hint: function () { var el = $id('themeHint'); return el ? el.textContent : ''; }
+      },
+      /* v1.8.12: 쪽지 읽음 표시 */
+      chat: {
+        readAt: function (u) { return C.chatReadAt(board, u); },
+        mark: markChatReadIfVisible,
+        unread: function (id) {
+          var it = findItem('notes', id);
+          return !!it && C.unreadBy(board.chatRead, OTHER[cfg.user], it.createdAt);
+        },
+        onScreen: chatOnScreen
       },
       pushState: function () { return push.state; },
       pushSub: function () { return push.sub; },

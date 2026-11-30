@@ -29,10 +29,22 @@
   --sab: env(safe-area-inset-bottom, 0px);
   --sal: env(safe-area-inset-left, 0px);
   --sar: env(safe-area-inset-right, 0px);
+  /* 폼 요소·스크롤바 같은 브라우저 기본 색은 테마를 따라간다 */
+  color-scheme: light dark;
 }
 
+/* v1.8.12: 화면 테마 — 기기 설정(시스템) · 라이트 · 다크
+   - 시스템: <html>에 data-theme가 없고 color-scheme: light dark → 기기 설정을 따른다.
+   - 라이트: data-theme="light" — 기기가 다크여도 밝은 팔레트를 쓴다.
+   - 다크: data-theme="dark" — 기기가 라이트여도 어두운 팔레트를 쓴다.
+   아래 다크 팔레트는 (1) 기기가 다크이고 라이트를 강제하지 않았을 때와
+   (2) 다크를 강제했을 때에 똑같이 적용된다. 두 블록의 값은 항상 같아야 한다
+   (check_static.py가 두 블록이 동일한지 검사한다). */
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --bg: #161214;
     --surface: #211b1e;
     --surface-2: #2a2226;
@@ -53,6 +65,28 @@
     --bubble-mine-line: #61521f;
     --bubble-mine-text: #ffeeb0;
   }
+}
+
+:root[data-theme="dark"] {
+  --bg: #161214;
+  --surface: #211b1e;
+  --surface-2: #2a2226;
+  --text: #f5eaee;
+  --muted: #a99aa0;
+  --line: #362c31;
+  --accent: #ff7a90;
+  --accent-2: #ff9fae;
+  --accent-soft: #3a2229;
+  --ok: #5fd39b;
+  --ok-soft: #1e3329;
+  --warn: #e5b567;
+  --warn-soft: #3a3020;
+  --danger: #ff8095;
+  --shadow: 0 2px 10px rgba(0, 0, 0, .35);
+  --shadow-lg: 0 10px 40px rgba(0, 0, 0, .55);
+  --bubble-mine: #4a3f18;
+  --bubble-mine-line: #61521f;
+  --bubble-mine-text: #ffeeb0;
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -287,8 +321,9 @@ main {
 .remind-row input[type="datetime-local"] { flex: 1 1 auto; min-width: 0; }
 .remind-label { font-size: 12px; font-weight: 700; color: var(--muted); white-space: nowrap; }
 @media (prefers-color-scheme: dark) {
-  .chip.owner-모고도리 { background: #22304a; color: #9db9ea; }
+  :root:not([data-theme="light"]) .chip.owner-모고도리 { background: #22304a; color: #9db9ea; }
 }
+:root[data-theme="dark"] .chip.owner-모고도리 { background: #22304a; color: #9db9ea; }
 
 .icon-btn {
   flex: none;
@@ -578,6 +613,22 @@ main {
 .msg-meta { display: flex; flex-direction: row; align-items: center; gap: 2px; flex: none; padding-bottom: 2px; }
 .msg.mine .msg-meta { justify-content: flex-end; }
 .msg-meta .time { font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+/* v1.8.12: 상대가 아직 안 읽은 내 쪽지 — 카톡처럼 노란 '1' (라이트·다크 모두 읽히게 자체 배경) */
+.chat-unread {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: #ffe14d;
+  color: #3a2f00;
+  font-size: 9.5px;
+  font-weight: 800;
+  line-height: 15px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .18);
+}
 .msg-meta .icon-btn.msg-more {
   width: 24px;
   height: 24px;
@@ -1160,9 +1211,12 @@ main {
 }
 @media (prefers-color-scheme: dark) {
   /* 다크에서는 코랄 레드가 밝아 흰 글자가 묻히므로 어두운 글자를 쓴다. */
-  .confirm-ok.danger { color: #2a0d13; }
-  .confirm-layer { background: rgba(6, 3, 5, .58); }
+  :root:not([data-theme="light"]) .confirm-ok.danger { color: #2a0d13; }
+  :root:not([data-theme="light"]) .confirm-layer { background: rgba(6, 3, 5, .58); }
 }
+/* 다크를 직접 골랐을 때(기기가 라이트여도 같은 값) */
+:root[data-theme="dark"] .confirm-ok.danger { color: #2a0d13; }
+:root[data-theme="dark"] .confirm-layer { background: rgba(6, 3, 5, .58); }
 
 .sr-only {
   position: absolute;
