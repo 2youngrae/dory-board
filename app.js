@@ -1907,10 +1907,12 @@
     return m ? m[1] : '';
   }
 
-  /* 쪽지 하나의 알림 주소 — 쪽지 id가 있으면 그 쪽지까지 열어 준다 */
+  /* 쪽지 하나의 알림 주소 — 쪽지 id가 있으면 그 쪽지까지 열어 준다.
+     v1.8.20: id가 없어도 './#tab=notes'로 보낸다(예전 './#tab=note'는 탭 이름이 아니라
+     열어도 쪽지 탭으로 가지 않았고, 서비스 워커의 '쪽지 알림' 판별에서도 빠졌다). */
   function noteUrl(id) {
     var s = String(id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 40);
-    return s ? './#tab=notes&n=' + s : './#tab=note';
+    return s ? './#tab=notes&n=' + s : './#tab=notes';
   }
 
   /* ================= 입력 중 키보드 공간 (v1.8.16) =================
@@ -2047,6 +2049,8 @@
       }
       if (it.text) bubbleKids.push(h('div', { className: 'body', text: it.text }));
       var bubble = h('div', { className: 'bubble' + (photos.length ? ' photo' : '') }, bubbleKids);
+      // v1.8.20: 꾹 누르면(0.45초) 이 쪽지의 이모지 고르개가 열린다.
+      bindBubbleLongPress(bubble, it.id);
       var row = h('div', { className: 'msg-row' }, mine ? [meta, bubble] : [bubble, meta]);
       var kids = [];
       if (!mine) kids.push(h('div', { className: 'msg-who', text: it.author }));
@@ -2060,10 +2064,18 @@
     if (!chatKeepScroll) scrollChatToEnd();
   }
 
-  /* 말풍선 아래 반응 칩 + ＋ 고르개 (v1.8.19) */
+  /* 말풍선 아래 반응 칩 (v1.8.20)
+     - v1.8.19의 ＋ 버튼은 없어졌다: 말풍선을 0.45초 꾹 누르거나 ⋯ 메뉴의 '😊 반응 달기'로 고른다.
+     - 달린 반응이 없고 고르개도 닫혀 있으면 아무것도 그리지 않는다(빈 줄이 남지 않게). */
   function renderNoteReactions(it) {
-    var wrap = h('div', { className: 'msg-react', attrs: { 'data-react-for': it.id } });
-    C.reactionSummary(it, cfg.user).forEach(function (r) {
+    var summary = C.reactionSummary(it, cfg.user);
+    var open = ui.reactOpen === it.id;
+    if (!summary.length && !open) return null;
+    var wrap = h('div', {
+      className: 'msg-react' + (open ? ' open' : ''),
+      attrs: { 'data-react-for': it.id, 'data-open': open ? 'true' : 'false' }
+    });
+    summary.forEach(function (r) {
       wrap.appendChild(h('button', {
         className: 'react-chip' + (r.mine ? ' mine' : ''),
         attrs: {
@@ -2076,15 +2088,6 @@
         h('span', { className: 'n', text: String(r.n) })
       ]));
     });
-    var open = ui.reactOpen === it.id;
-    wrap.appendChild(h('button', {
-      className: 'react-add', text: open ? '×' : '＋',
-      attrs: {
-        type: 'button', 'data-react-add': it.id, 'aria-expanded': open ? 'true' : 'false',
-        'aria-label': open ? '이모지 고르개 닫기' : '이모지 반응 달기'
-      },
-      on: { click: function () { toggleReactPicker(it.id); } }
-    }));
     if (open) {
       var mineNow = C.reactionOf(it, cfg.user);
       wrap.appendChild(h('div', { className: 'react-picker', attrs: { role: 'group', 'aria-label': '이모지 고르기' } },
@@ -2100,11 +2103,97 @@
     return wrap;
   }
 
-  function toggleReactPicker(id) {
-    ui.reactOpen = (ui.reactOpen === id) ? '' : String(id || '');
+  function openReactPicker(id) {
+    if (!id || !findItem('notes', id)) return '';
+    ui.reactOpen = String(id);
     chatKeepScroll = true;
     try { renderNotes(); } finally { chatKeepScroll = false; }
     return ui.reactOpen;
+  }
+
+  function closeReactPicker() {
+    if (!ui.reactOpen) return false;
+    ui.reactOpen = '';
+    chatKeepScroll = true;
+    try { renderNotes(); } finally { chatKeepScroll = false; }
+    return true;
+  }
+
+  function toggleReactPicker(id) {
+    if (!id) return '';
+    if (ui.reactOpen === id) { closeReactPicker(); return ''; }
+    return openReactPicker(id);
+  }
+
+  /* ================= 말풍선 꾹 누르기 (v1.8.20) =================
+     말풍선을 0.45초 꾹 누르면 그 쪽지의 이모지 고르개가 열린다.
+     · 손가락이 10px 넘게 움직이면 스크롤로 보고 취소한다.
+     · 화면에서는 CSS(-webkit-touch-callout·user-select)로 OS의 글자 선택을 막고,
+       꾹 누르기가 발동한 직후의 contextmenu(안드로이드 길게 누르기 메뉴)만 막는다. */
+  var LONGPRESS_MS = 450;
+  var LONGPRESS_MOVE = 10;
+  var LONGPRESS_GUARD = 1200; // 발동 직후 이만큼은 contextmenu를 막는다
+  var longPressAt = 0;
+
+  function bindBubbleLongPress(el, id) {
+    if (!el || !el.addEventListener) return;
+    var timer = 0, sx = 0, sy = 0, held = false;
+    function stop() {
+      if (timer) { clearTimeout(timer); timer = 0; }
+      held = false;
+    }
+    el.addEventListener('pointerdown', function (e) {
+      var ev = e || {};
+      // 마우스는 왼쪽 버튼만(오른쪽 버튼은 브라우저 메뉴 그대로)
+      if (ev.pointerType === 'mouse' && ev.button !== undefined && ev.button !== 0) return;
+      stop();
+      held = true;
+      sx = Number(ev.clientX) || 0;
+      sy = Number(ev.clientY) || 0;
+      timer = setTimeout(function () {
+        timer = 0;
+        if (!held) return;
+        held = false;
+        longPressAt = Date.now();
+        openReactPicker(id);
+      }, LONGPRESS_MS);
+    });
+    el.addEventListener('pointermove', function (e) {
+      if (!timer) return;
+      var ev = e || {};
+      var dx = (Number(ev.clientX) || 0) - sx;
+      var dy = (Number(ev.clientY) || 0) - sy;
+      if (dx * dx + dy * dy > LONGPRESS_MOVE * LONGPRESS_MOVE) stop(); // 스크롤: 취소
+    });
+    el.addEventListener('pointerup', stop);
+    el.addEventListener('pointercancel', stop);
+    el.addEventListener('pointerleave', stop);
+    el.addEventListener('contextmenu', function (e) {
+      if (!longPressAt || Date.now() - longPressAt > LONGPRESS_GUARD) return;
+      if (e && e.preventDefault) e.preventDefault();
+    });
+  }
+
+  /* 누른 곳이 어느 쪽지(또는 어느 고르개) 안인지 — 바깥을 눌렀는지 판단한다. */
+  function reactOwnerOf(node) {
+    var n = node;
+    while (n && n !== document) {
+      if (typeof n.getAttribute === 'function') {
+        if (n.getAttribute('data-react-for')) return true; // 고르개(칩 줄) 안
+        var id = n.getAttribute('data-note-id');
+        if (id) return id; // 그 쪽지 말풍선·메타 안
+      }
+      n = n.parentNode;
+    }
+    return false;
+  }
+
+  /* 고르개 바깥을 누르면 즉시 닫는다(고르개·그 쪽지 자체를 누른 것은 제외). */
+  function outsideReactPicker(node) {
+    var owner = reactOwnerOf(node);
+    if (owner === true) return false;
+    if (owner && owner === ui.reactOpen) return false;
+    return true;
   }
 
   /* 반응 달기/바꾸기/취소. 새 반응이면 상대 폰으로 푸시(취소·내 쪽지면 보내지 않음). */
@@ -2366,6 +2455,15 @@
       body.appendChild(editPhotoField(true));
     }
 
+    // v1.8.20: PC·접근성 보조 — ⋯ 메뉴에서도 이모지 고르개를 연다(말풍선을 꾹 누르지 않아도).
+    if (sec === 'notes') {
+      body.appendChild(h('button', {
+        className: 'btn wide edit-react',
+        text: '😊 반응 달기',
+        attrs: { type: 'button', id: 'editReact' }
+      }));
+    }
+
     body.appendChild(h('div', { className: 'edit-actions' }, [
       h('button', { className: 'btn primary', text: '저장', attrs: { type: 'button', id: 'editSave' } }),
       h('button', { className: 'btn', text: '취소', attrs: { type: 'button', id: 'editCancel' } })
@@ -2385,6 +2483,14 @@
     if ($id('editSave')) $id('editSave').addEventListener('click', saveEdit);
     if ($id('editCancel')) $id('editCancel').addEventListener('click', closeEditSheet);
     if ($id('editDelete')) $id('editDelete').addEventListener('click', deleteFromEdit);
+    // v1.8.20: 시트를 닫고 그 쪽지의 이모지 고르개를 연다(⋯ 메뉴 경로).
+    if ($id('editReact')) $id('editReact').addEventListener('click', function () {
+      var id = editState && editState.sec === 'notes' ? editState.id : '';
+      closeEditSheet();
+      if (!id) return;
+      openReactPicker(id);
+      scrollToNote(id);
+    });
     if ($id('editPlaceSearch')) $id('editPlaceSearch').addEventListener('click', function () { searchPlaces('edit'); });
     var q = $id('editPlaceQuery');
     if (q) {
@@ -3441,6 +3547,56 @@
     });
   }
 
+  /* ================= 탭별 알림 분기·알림 정리 (v1.8.20) ================= */
+  /* 지금 앱 창이 보이는 상태인지(보조 판단용) */
+  function documentIsVisible() {
+    if (typeof document.visibilityState === 'string') return document.visibilityState === 'visible';
+    return !document.hidden;
+  }
+
+  /* 서비스 워커가 '지금 어느 탭을 보고 있나' 물을 때 그 자리에서 답한다.
+     쪽지 탭을 보고 있으면 쪽지·반응 알림을 띄우지 않고 화면만 맞추는 데 쓴다. */
+  function replyActiveTab(e) {
+    var port = e && e.ports && e.ports[0];
+    if (!port || typeof port.postMessage !== 'function') return false;
+    try { port.postMessage({ visible: documentIsVisible(), tab: ui.tab || C.DEFAULT_TAB }); }
+    catch (err) { return false; }
+    return true;
+  }
+
+  /* 알림을 띄우지 않고 화면만 맞추라는 신호(서비스 워커가 보낸다).
+     폴링(5초)을 기다리지 않고 바로 서버에서 내려받는다(pullRemote). */
+  function onPushReceived(url) {
+    if (!syncConfigured()) return Promise.resolve(false);
+    return syncNow({ silent: true, force: true }).then(function (v) {
+      // 쪽지 탭을 보고 있었다면 새로 온 쪽지까지 읽음으로 맞춘다.
+      markChatReadIfVisible();
+      return v;
+    }, function () { return false; });
+  }
+
+  /* 한 번 보면 이전 알림은 모두 지운다.
+     앱을 열 때·화면으로 돌아올 때·탭을 옮길 때 남아 있던 도리 보드 알림을 닫는다.
+     서비스 워커의 알림만 나오므로 다른 앱의 알림은 건드리지 않는다. */
+  function clearBoardNotifications() {
+    var sw = root.navigator && navigator.serviceWorker;
+    if (!sw) return Promise.resolve(0);
+    var ready;
+    try { ready = sw.ready; } catch (e) { return Promise.resolve(0); }
+    if (!ready) return Promise.resolve(0);
+    return Promise.resolve(ready).then(function (reg) {
+      if (!reg || typeof reg.getNotifications !== 'function') return 0;
+      return reg.getNotifications().then(function (list) {
+        var n = 0;
+        Array.prototype.forEach.call(list || [], function (item) {
+          if (!item || typeof item.close !== 'function') return;
+          try { item.close(); n++; } catch (e) { /* 이미 닫힌 알림 */ }
+        });
+        return n;
+      }, function () { return 0; });
+    }).then(null, function () { return 0; });
+  }
+
   // 새로 추가된 항목을 같은 방의 다른 기기에 알립니다. (실패해도 보드 저장은 그대로)
   /* v1.8.9: 알림 문구는 '누가 · 무엇을' 한 줄 제목 + 내용 한 줄로 통일한다.
      - 제목: ✅ 작성자 · 할 일 추가 / 🗺️ 작성자 · 데이트 장소 / 💌 작성자 · 새 쪽지
@@ -3450,7 +3606,8 @@
     shopping: './#tab=todo',
     plans: './#tab=date',
     anniversaries: './#tab=ann',
-    notes: './#tab=note'
+    // v1.8.20: 쪽지 알림 주소는 '#tab=notes' — 서비스 워커가 '쪽지·반응 알림'으로 알아보는 표시다.
+    notes: './#tab=notes'
   };
 
   /* 알림 한 줄에 넣을 값: 공백을 하나로 줄이고, 길면 자른다. 빈 값은 ''. */
@@ -3716,6 +3873,8 @@
       if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
     });
     rememberTab(tab);
+    // v1.8.20: 탭에 들어오면 그때까지 남아 있던 알림은 지운다(이미 본 것).
+    clearBoardNotifications();
     if (tab === 'notes') {
       markNotesSeen();
       // v1.8.12: 쪽지를 열면 그 자리에서 읽음으로 남기고(상대 기기의 '1' 제거) 바로 동기화
@@ -4331,9 +4490,26 @@
     if ($id('pushTest')) $id('pushTest').addEventListener('click', testLocalNotification);
     if (root.navigator && navigator.serviceWorker && navigator.serviceWorker.addEventListener) {
       navigator.serviceWorker.addEventListener('message', function (e) {
-        if (e && e.data && e.data.type === 'PUSH_SUBSCRIPTION_CHANGED') loadPushState();
+        var d = (e && e.data) || null;
+        if (!d) return;
+        if (d.type === 'PUSH_SUBSCRIPTION_CHANGED') { loadPushState(); return; }
+        // v1.8.20: 서비스 워커가 '지금 어느 탭을 봐?'라고 물을 때 그 자리에서 답한다.
+        if (d.type === 'QUERY_ACTIVE_TAB') { replyActiveTab(e); return; }
+        // v1.8.20: 알림을 띄우지 않은 경우에도 화면만 바로 맞춘다(5초 폴링을 기다리지 않음).
+        if (d.type === 'PUSH_RECEIVED') { onPushReceived(d.url); return; }
       });
     }
+    // v1.8.20: 이모지 고르개가 열려 있으면 바깥을 누를 때 바로 닫는다.
+    document.addEventListener('pointerdown', function (e) {
+      if (!ui.reactOpen) return;
+      if (!outsideReactPicker(e && e.target)) return;
+      closeReactPicker();
+    }, true);
+    document.addEventListener('click', function (e) {
+      if (!ui.reactOpen) return;
+      if (!outsideReactPicker(e && e.target)) return;
+      closeReactPicker();
+    }, true);
     root.addEventListener('pageshow', function () { if (push.state === 'on') loadPushState(); });
 
     // 데이터
@@ -4420,6 +4596,8 @@
       if (document.hidden) return;
       // v1.8.12: 쪽지를 보던 중에 돌아오면 새로 온 쪽지까지 읽음으로 남긴다
       markChatReadIfVisible();
+      // v1.8.20: 화면으로 돌아왔으면 남아 있던 도리 보드 알림은 모두 지운다.
+      clearBoardNotifications();
       renderDateWeather();
       refreshWeather(false);
       if (syncConfigured()) syncNow({ silent: true });
@@ -4564,6 +4742,8 @@
     loadPushState();
 
     if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) setupSwUpdates();
+    // v1.8.20: 앱을 열었으면 남아 있던 도리 보드 알림은 지운다(한 번 보면 이전 알림 삭제).
+    clearBoardNotifications();
   }
 
   root.CoupleBoardApp = {
@@ -4676,6 +4856,12 @@
         react: setNoteReaction,
         picker: toggleReactPicker,
         pickerOpen: function () { return ui.reactOpen; },
+        /* v1.8.20: 고르개 열기/닫기·바깥 클릭 판단 */
+        openPicker: openReactPicker,
+        closePicker: closeReactPicker,
+        outside: outsideReactPicker,
+        longPressMs: LONGPRESS_MS,
+        longPressMove: LONGPRESS_MOVE,
         emojis: function () { return REACTIONS.slice(); },
         reactionOf: function (id, u) { return C.reactionOf(findItem('notes', id), u || cfg.user); },
         reactions: function (id) { return C.normReactions((findItem('notes', id) || {}).reactions); },
@@ -4701,6 +4887,15 @@
         preview: notePreviewText
       },
       pushState: function () { return push.state; },
+      /* v1.8.20: 탭별 알림 분기·알림 정리 점검용 */
+      notify: {
+        clear: clearBoardNotifications,
+        received: onPushReceived,
+        replyTab: replyActiveTab,
+        visible: documentIsVisible,
+        tab: function () { return ui.tab; },
+        hash: function () { return location.hash || ''; }
+      },
       pushSub: function () { return push.sub; },
       pushDetail: function () { return push.detail; },
       testLocalNotification: testLocalNotification,

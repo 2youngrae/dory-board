@@ -773,6 +773,10 @@ main {
   box-shadow: var(--shadow);
   font-size: 14.5px;
   line-height: 1.45;
+  /* v1.8.20: 말풍선을 꾹 누를 때 OS의 글자 선택·확대경·콜아웃이 끼어들지 않게 */
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 .msg.theirs .bubble { border-top-left-radius: 6px; }
 .msg.mine .bubble {
@@ -917,7 +921,7 @@ body.chat-typing main { padding-bottom: calc(var(--sab) + 8px); }
 .msg.mine .bubble .msg-quote .q-who { color: var(--bubble-mine-text); opacity: .75; }
 .msg.mine .bubble .msg-quote .q-text { opacity: .9; }
 
-/* 반응 칩 줄: 말풍선 바로 아래 */
+/* 반응 칩 줄: 말풍선 바로 아래(v1.8.20: 달린 반응이 없으면 아무것도 그리지 않아 빈 줄이 없음) */
 .msg-react { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin: 0 2px; max-width: 100%; }
 .msg.mine .msg-react { justify-content: flex-end; }
 .react-chip {
@@ -938,22 +942,7 @@ body.chat-typing main { padding-bottom: calc(var(--sab) + 8px); }
 .react-chip.mine { border-color: var(--accent-2); background: var(--accent-soft); }
 .react-chip.mine .n { color: var(--accent); }
 .react-chip:active { transform: scale(.96); }
-.react-add {
-  display: inline-grid;
-  place-items: center;
-  min-width: 28px;
-  height: 28px;
-  padding: 0 7px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 800;
-  opacity: .7;
-}
-.react-add[aria-expanded="true"] { opacity: 1; border-color: var(--accent-2); color: var(--accent); }
-/* 고르개: ＋를 누른 그 자리에 펼쳐진다(따로 띄우지 않아 위치 계산이 없다) */
+/* 고르개: 말풍선을 꾹 누르거나 ⋯ 메뉴의 '😊 반응 달기'로 연다. 칩 줄 자리에 펼쳐진다. */
 .react-picker {
   display: inline-flex;
   align-items: center;
@@ -1291,6 +1280,8 @@ body.chat-typing main { padding-bottom: calc(var(--sab) + 8px); }
 .sheet .row.place-search > .btn { flex: 0 0 auto; white-space: nowrap; }
 .edit-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
 .edit-actions .btn { flex: 1 1 0; min-width: 120px; }
+/* v1.8.20: 쪽지 수정 시트의 '😊 반응 달기' — 저장 버튼과 같은 무게감으로 그 위에 */
+.edit-react { margin-top: 14px; }
 .edit-delete { margin-top: 10px; color: var(--danger); border-color: color-mix(in srgb, var(--danger) 32%, var(--line)); background: transparent; }
 .edit-meta { margin: 14px 2px 0; font-size: 11.5px; color: var(--muted); }
 

@@ -4,16 +4,16 @@
    푸시(push) 알림 표시와 알림 클릭 시 앱 열기를 담당합니다. */
 'use strict';
 
-var VERSION = 'v1.8.19';
+var VERSION = 'v1.8.20';
 var STATIC_CACHE = 'couple-board-static-' + VERSION;
 var RUNTIME_CACHE = 'couple-board-runtime-' + VERSION;
 
 var PRECACHE = [
   './',
   './index.html',
-  './styles.css?v=41',
-  './core.js?v=41',
-  './app.js?v=41',
+  './styles.css?v=42',
+  './core.js?v=42',
+  './app.js?v=42',
   './manifest.json',
   './badge-96.png?v=23',
   './logo-72.png?v=18',
@@ -122,6 +122,94 @@ function safeImageUrl(v) {
   return /^https:\/\/[^\s]+$/i.test(s) ? s : '';
 }
 
+/* ================= 탭별 알림 분기 (v1.8.20) =================
+   앱이 알림 주소에 적어 보내는 탭으로 '쪽지·반응 알림'과 '다른 탭 알림'을 가른다.
+   - 쪽지·반응 알림: ./#tab=notes, ./#tab=notes&n=<쪽지 id>
+   - 그 외: ./#tab=todo, ./#tab=date, ./#tab=ann …
+   앱이 쪽지 탭을 보며 화면에 떠 있으면 그 알림은 띄우지 않고 화면만 새로 고친다. */
+
+function isNotesPushUrl(v) {
+  return /[#&?]tab=notes(?:[&=]|$)/.test(String(v || ''));
+}
+
+/* 창이 대답하지 않아도 보조로 쓸 수 있게, 주소 해시의 탭을 읽는다. */
+function tabOfUrl(v) {
+  var m = /[#&?]tab=([A-Za-z]+)/.exec(String(v || ''));
+  return m ? m[1] : '';
+}
+
+function appScope() {
+  return (self.registration && self.registration.scope) || (self.location.origin + '/');
+}
+
+/* 우리 앱 창인지(주소가 서비스 워커의 범위 안) */
+function isAppWindow(client) {
+  if (!client || typeof client.url !== 'string' || !client.url) return false;
+  return client.url.indexOf(appScope()) === 0;
+}
+
+var TAB_QUERY_TIMEOUT = 150; // 앱이 대답하지 않아도 이만큼만 기다린다(알림이 늦지 않게)
+
+/* 열려 있는 창에 '지금 어느 탭을 보나' 묻고 답을 받는다(MessageChannel).
+   대답이 없으면 빈 값 — 그러면 주소 해시로 보조 판단한다. */
+function askActiveTab(client) {
+  return new Promise(function (resolve) {
+    var done = false, timer = 0;
+    function finish(tab) {
+      if (done) return;
+      done = true;
+      if (timer) { try { clearTimeout(timer); } catch (e) { /* 무시 */ } }
+      resolve(tab ? String(tab) : '');
+    }
+    if (!client || typeof client.postMessage !== 'function' || typeof MessageChannel === 'undefined') {
+      finish('');
+      return;
+    }
+    var channel;
+    try { channel = new MessageChannel(); } catch (e) { finish(''); return; }
+    channel.port1.onmessage = function (ev) {
+      var d = ev && ev.data;
+      finish(d && d.tab ? d.tab : '');
+    };
+    timer = setTimeout(function () { finish(''); }, TAB_QUERY_TIMEOUT);
+    try { client.postMessage({ type: 'QUERY_ACTIVE_TAB' }, [channel.port2]); }
+    catch (e2) { finish(''); }
+  });
+}
+
+/* 알림을 띄운다. options를 모르는 브라우저·권한이 꺼진 기기에서 거절돼도
+   처리되지 않은 거절로 남지 않게 조용히 삼킨다(v1.8.10). */
+function showBoardNotification(title, options) {
+  return self.registration.showNotification(title, options).then(null, function () { return null; });
+}
+
+/* 알림이 왔을 때: 앱 창이 보이고 그 창이 쪽지 탭을 보고 있으면
+   (그리고 이 알림도 쪽지·반응 알림이면) 알림을 띄우지 않고 화면만 새로 고친다. */
+function deliverPush(title, options, url) {
+  var notesPush = isNotesPushUrl(url);
+  return self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
+    var visible = (list || []).filter(function (c) {
+      return isAppWindow(c) && c.visibilityState === 'visible';
+    });
+    if (!visible.length) return showBoardNotification(title, options);
+    return Promise.all(visible.map(function (c) {
+      return askActiveTab(c).then(function (tab) {
+        return { client: c, tab: tab || tabOfUrl(c.url) };
+      });
+    })).then(function (info) {
+      var onNotes = false;
+      for (var i = 0; i < info.length; i++) if (info[i].tab === 'notes') onNotes = true;
+      /* 화면이 떠 있으면 늘 알린다: 폴링(5초)을 기다리지 않고 바로 최신으로. */
+      for (var j = 0; j < info.length; j++) {
+        try { info[j].client.postMessage({ type: 'PUSH_RECEIVED', url: url }); }
+        catch (e) { /* 닫힌 창 */ }
+      }
+      if (notesPush && onNotes) return null; // 쪽지 탭을 보고 있음 → 알림 없이 화면만
+      return showBoardNotification(title, options);
+    });
+  }).then(null, function () { return showBoardNotification(title, options); });
+}
+
 self.addEventListener('push', function (event) {
   var data = readPushPayload(event);
   var title = data.title || '도리 보드';
@@ -147,15 +235,22 @@ self.addEventListener('push', function (event) {
   var image = safeImageUrl(data.image);
   if (image) options.image = image;
 
-  /* v1.8.10: options(actions·vibrate·image)를 받지 못하는 브라우저나 권한이 꺼진 기기에서
-     showNotification이 거절되면 핸들러가 처리되지 않은 거절로 남는다. 알림만 못 뜨고
-     서비스 워커는 계속 살아 있도록 조용히 끝낸다. */
-  event.waitUntil(
-    self.registration.showNotification(title, options).then(null, function () {
-      return null;
-    })
-  );
+  /* v1.8.20: 쪽지 탭을 보고 있으면 쪽지 알림은 띄우지 않고 화면만 맞춘다(deliverPush). */
+  event.waitUntil(deliverPush(title, options, url));
 });
+
+/* 남아 있던 알림을 모두 닫는다(한 번 보면 이전 알림은 지운다). */
+function closeAllNotifications() {
+  if (!self.registration || typeof self.registration.getNotifications !== 'function') return Promise.resolve(0);
+  return self.registration.getNotifications().then(function (list) {
+    var n = 0;
+    Array.prototype.forEach.call(list || [], function (item) {
+      if (!item || typeof item.close !== 'function') return;
+      try { item.close(); n++; } catch (e) { /* 이미 닫힘 */ }
+    });
+    return n;
+  }).then(null, function () { return 0; });
+}
 
 self.addEventListener('notificationclick', function (event) {
   event.notification.close();
@@ -192,7 +287,7 @@ self.addEventListener('notificationclick', function (event) {
     });
   }
 
-  event.waitUntil(openOrFocus());
+  event.waitUntil(closeAllNotifications().then(openOrFocus));
 });
 
 // 브라우저가 구독을 갱신/폐기했을 때: 열려 있는 앱에 알려 다시 구독하게 합니다.
