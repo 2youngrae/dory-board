@@ -925,7 +925,14 @@
     if (!box || !img) return;
     var list = [], start = 0, label = '사진';
     if (Array.isArray(src)) {
-      list = C.safePhotos(src);
+      /* v1.8.25: 사진 모아보기처럼 여러 항목에서 모은 목록에는 쪽지 1건의 6장 상한을 두지 않는다.
+         C.safePhotos는 쪽지 한 건(NOTE_PHOTOS_MAX)의 상한·검증용이므로 그대로 두고,
+         여기서는 각 장에만 C.safePhoto를 걸어 유효한 사진을 전부 담는다.
+         (예전에는 12장을 넘겨도 앞 6장만 라이트박스에 들어가 7번째부터 잘렸다) */
+      for (var n = 0; n < src.length; n++) {
+        var valid = C.safePhoto(src[n]);
+        if (valid) list.push(valid);
+      }
       start = (typeof alt === 'number' && isFinite(alt)) ? Math.floor(alt) : 0;
     } else {
       var one = C.safePhoto(src);
