@@ -20,7 +20,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.8.36';
+  var APP_VERSION = 'v1.8.37';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -87,6 +87,7 @@
     pendingSync: false,    // v1.8.28: 그 후속 동기화가 대기 중인지
     dirty: false,          // v1.8.32: 아직 서버에 못 올린 변경이 있는지(가벼운 확인 판단)
     sigs: null,            // v1.8.32: 마지막으로 올린 보드의 구간별 가벼운 지문(전체 지문 대신)
+    readPending: false,    // v1.8.37: 읽음 시각만 올릴 차례(내려받지 않고 올리기만 한다)
     pollMs: 0 }; // v1.8.23: 지금 도는 확인 주기(Realtime 연결 상태에 따라 30초/5초)
 
   /* ================= 저장 ================= */
@@ -2348,6 +2349,17 @@
     board.chatRead = C.nextChatRead(board.chatRead, cfg.user, latest);
     // v1.8.32: 받은 쪽지를 화면에 붙이는 길에서는 저장을 다음 차례로 미룬다(표시가 먼저).
     if (opts && opts.defer) saveDataSoon(); else saveData();
+    /* v1.8.37: 읽음을 상대 폰에 바로 알린다.
+       예전에는 이 값을 폰에만 적어, 상대 화면의 '1'은 상대가 5초 확인(폴링)·서버 저장을
+       거쳐 보드를 다시 받아야 사라졌습니다. 이제 WebSocket으로 { user, at }만 즉시 보내
+       상대가 그 자리에서 '1'을 지웁니다(보드 내용은 싣지 않는다). */
+    rtSendRead(latest);
+    /* v1.8.37: 읽음 시각은 서버에도 남긴다(상대가 앱을 닫아 두었어도 다음에 열 때 반영).
+       방금 쪽지를 보낸 길(submitNote)은 그 쪽지의 저장이 이 값을 함께 올리므로 건너뛴다. */
+    if (!(opts && opts.noPush) && syncConfigured()) {
+      sync.readPending = true;
+      schedulePush();
+    }
     renderBadges();
     return true;
   }
@@ -4801,6 +4813,9 @@
     ['shopping', 'plans', 'anniversaries', 'notes'].forEach(function (k) {
       if (!prev || prev[k] !== sig[k]) changed.push(k);
     });
+    /* v1.8.37: 네 구간이 그대로면 읽음 시각(chatRead)·버전처럼 '상대가 이미 아는 값'만 바뀐 저장이다.
+       그런 저장은 상대가 600KB대 보드를 다시 내려받을 이유가 없다(readOnly 힌트로 알린다). */
+    var readOnly = !!prev && changed.length === 0;
     sync.dirty = true; // 올리는 중·올리지 못한 변경이 있다
     return rpcCall('dory_upsert_board', {
       p_room: roomCode(),
@@ -4814,9 +4829,10 @@
       if (res && res.ok) {
         sync.sigs = sig;
         sync.dirty = false;
+        sync.readPending = false; // v1.8.37: 읽음 시각도 함께 올라갔다
         rtSendSync({
           changed: changed, notesAt: sig.notesAt, noteCount: sig.noteCount,
-          stamp: pushedStamp(res)
+          stamp: pushedStamp(res), readOnly: readOnly
         });
       }
       return res;
@@ -4902,6 +4918,9 @@
           cfg.lastSyncAt = Date.now();
           saveCfg();
           setSyncState('live');
+          /* v1.8.37: 읽음 시각만 바뀌었으면 서버가 그대로인 것을 확인했으니
+             보드를 내려받지 않고 올리기만 한다(읽을 때마다 600KB대를 받지 않도록). */
+          if (sync.readPending) return pushReadOnly(epoch);
           return true;
         }
         // 상대가 고쳤거나 행이 생기거나 사라졌다 → 전체 확인
@@ -4951,7 +4970,8 @@
       var mineThere = C.normVersion(((remote && remote.versions) || {})[cfg.user]);
       var needStampPush = !!sync.stampPending && mineHere === APP_VERSION && mineThere !== APP_VERSION;
       // v1.8.12: 쪽지를 보고 있는 중이면 지금 읽음으로 표시(상대의 '1'이 다음 동기화에 사라짐)
-      var markedRead = markChatReadIfVisible();
+      //   v1.8.37: 여기서는 읽음을 알리기만 하고, 서버 저장은 이 동기화의 push가 함께 한다.
+      var markedRead = markChatReadIfVisible({ noPush: true });
       if (mergedFp !== remoteFp || markedRead || needStampPush) {
         return pushRemote().then(function (pr) {
           if (epoch !== sync.epoch) return false;
@@ -4972,6 +4992,20 @@
   }
 
   function SyncError(message) { this.message = message; }
+
+  /* v1.8.37: 읽음 시각만 올리는 저장 — 방금 가벼운 확인으로 '서버가 그대로'임을 확인했으므로
+     전체 보드를 내려받지 않고 올리기만 한다(실패는 예전과 같이 오류 상태로 남긴다). */
+  function pushReadOnly(epoch) {
+    return pushRemote().then(function (pr) {
+      if (epoch !== sync.epoch) return false;
+      if (!pr || !pr.ok) throw new SyncError(friendlyError(pr && pr.status, pr && pr.data));
+      rememberSynced(pushedStamp(pr));
+      cfg.lastSyncAt = Date.now();
+      saveCfg();
+      setSyncState('live');
+      return true;
+    });
+  }
 
   function schedulePush() {
     clearTimeout(sync.pushTimer);
@@ -5346,6 +5380,7 @@
         rt.lastError = '';
         rtSetState('joined');
         rtTrackPresence(); // v1.8.24: '접속 중' 표시를 위해 내 상태를 올린다
+        rtAnnounceRead();  // v1.8.37: 새로 붙으면 지금까지 읽은 위치를 한 번 알린다
         return true;
       }
       rt.lastError = 'join ' + status;
@@ -5358,6 +5393,17 @@
     if (ev === 'presence_state') return rtOnPresenceState(msg.payload);
     if (ev === 'presence_diff') return rtOnPresenceDiff(msg.payload);
     return false;
+  }
+
+  /* v1.8.37: 채널에 새로 붙었을 때 — 쪽지 화면을 보고 있으면 '여기까지 읽었다'를 한 번 알린다.
+     끊긴 동안 놓친 읽음 신호 때문에 상대 화면에 '1'이 남아 있는 것을 정리한다.
+     새 쪽지가 있으면 markChatReadIfVisible이 그 값을 이미 보냈으므로 또 보내지 않는다. */
+  function rtAnnounceRead() {
+    if (ui.tab !== 'notes' || !chatOnScreen()) return false;
+    if (markChatReadIfVisible()) return true;
+    var at = C.chatReadAt(board, cfg.user);
+    if (!(at > 0)) return false;
+    return rtSendRead(at);
   }
 
   /* 채널이 닫히거나 입장이 거절됐을 때: 조용히 끊고 재연결을 예약한다. */
@@ -5557,6 +5603,14 @@
     return rtBroadcast('sync', payload);
   }
 
+  /* v1.8.37: '여기까지 읽었다' 신호 — 상대 화면의 내 쪽지 '1'을 그 자리에서 지운다.
+     값은 내가 마지막으로 읽은 쪽지의 작성 시각(chatRead)이고, 보드 내용은 싣지 않는다. */
+  function rtSendRead(ts) {
+    var at = Math.floor(Number(ts) || 0);
+    if (!(at > 0)) return false;
+    return rtBroadcast('read', { user: cfg.user, at: at });
+  }
+
   /* ---- 쪽지·반응을 DB 왕복 없이 바로 보내기 (v1.8.29) ----
      예전에는 쪽지를 보내면 서버 저장(syncNow)이 끝난 뒤에야 '보드가 바뀌었다'는 신호만 갔고,
      받는 쪽은 그 신호로 서버에서 다시 내려받아(왕복 두 번) 1초 넘게 기다렸습니다.
@@ -5594,6 +5648,8 @@
     // v1.8.29: 받은 쪽지·반응은 서버에서 다시 받지 않고 바로 화면에 붙인다.
     if (name === 'note') return rtOnPeerNote(data);
     if (name === 'react') return rtOnPeerReact(data);
+    // v1.8.37: 상대가 읽었다 — 내 쪽지의 '1'만 바로 지운다.
+    if (name === 'read') return rtOnPeerRead(data);
     return false;
   }
 
@@ -5608,14 +5664,18 @@
   }
 
   /* v1.8.32: 받은 '바뀌었어' 신호가 이미 화면에 반영된 쪽지·반응뿐인지 판단한다.
-     - 힌트가 있고, 바뀐 구간이 쪽지 하나뿐이고,
+     - 힌트가 있고, 바뀐 구간이 쪽지 하나뿐이고(또는 v1.8.37: 읽음 시각만 바뀌었고),
      - 쪽지 개수와 마지막 updatedAt이 상대가 올린 것과 같으면(지움·누락이 없으면)
        서버에서 600KB대 보드를 다시 내려받을 이유가 없다.
      지운 쪽지·놓친 쪽지·할 일·데이트·기념일 변경은 이 조건을 못 넘어서 그대로 전체 동기화된다. */
   function peerSyncCovered(data) {
     if (!data || typeof data !== 'object') return false;
     var changed = data.changed;
-    if (!Array.isArray(changed) || changed.length !== 1 || changed[0] !== 'notes') return false;
+    /* v1.8.37: 읽음 시각만 바뀐 저장(readOnly)이고 내 쪽지에 지울 '1'이 남아 있지 않으면
+       받을 것이 없다 — 읽음 신호는 이미 WebSocket으로 받았다. */
+    if (data.readOnly === true) {
+      if (hasUnreadMine()) return false;
+    } else if (!(Array.isArray(changed) && changed.length === 1 && changed[0] === 'notes')) return false;
     var at = Number(data.notesAt) || 0;
     var n = Number(data.noteCount);
     if (!at || !isFinite(n) || n < 0) return false;
@@ -5713,6 +5773,55 @@
     return true;
   }
 
+  /* ---- 상대가 읽었다 (v1.8.37) ---- */
+  /* 내 쪽지 중 상대가 아직 안 읽은 것('1' 배지)이 하나라도 있는지 */
+  function hasUnreadMine() {
+    var other = OTHER[cfg.user] || '';
+    var list = board.notes || [];
+    for (var i = 0; i < list.length; i++) {
+      var it = list[i];
+      if (!it || it.deleted || it.author !== cfg.user) continue;
+      if (C.unreadBy(board.chatRead, other, it.createdAt)) return true;
+    }
+    return false;
+  }
+
+  /* 방금 읽힘으로 바뀐 내 말풍선들의 시간 줄(1 배지·시각)만 다시 그린다.
+     - 전체 목록(renderNotes)·네 탭(renderAll)은 건드리지 않는다(v1.8.32 성능 유지).
+     - prev보다 뒤·at 이하인 내 쪽지 = 이번에 '1'이 지워지는 쪽지뿐이다. */
+  function paintReadNotes(prev, at) {
+    var list = (board.notes || []).slice();
+    var n = 0;
+    for (var i = 0; i < list.length; i++) {
+      var it = list[i];
+      if (!it || it.deleted || it.author !== cfg.user) continue;
+      var t = Number(it.createdAt) || 0;
+      if (t > at) continue;
+      if (t <= prev) continue; // 이미 읽힘으로 보이던 쪽지는 그대로
+      if (paintNoteMeta(it.id)) n++;
+    }
+    return n;
+  }
+
+  /* 상대가 보낸 '읽었다' 신호 → 내 쪽지의 '1'을 즉시 지운다.
+     - 같은 이름·모르는 이름의 신호는 무시하고, 옛 값(이미 더 멀리 읽음)은 후퇴시키지 않는다.
+     - 받은 값을 폰에도 남기고, 다음 동기화 때 서버 값과 큰 쪽으로 합쳐진다. */
+  function rtOnPeerRead(data) {
+    if (!data || typeof data !== 'object') return false;
+    var who = String(data.user || '');
+    if (who !== '모고도리' && who !== '도리') return false; // 아는 사용자만
+    if (who === cfg.user) return false;                    // 내 신호(다른 기기)는 무시
+    var at = Math.floor(Number(data.at) || 0);
+    if (!(at > 0)) return false;
+    var prev = C.chatReadAt(board, who);
+    if (!(at > prev)) return false; // 옛 값 — 뒤로 되돌리지 않는다
+    board.chatRead = C.nextChatRead(board.chatRead, who, at);
+    saveDataSoon();
+    paintReadNotes(prev, at);
+    renderBadges();
+    return true;
+  }
+
   /* ---- 상대방 '입력 중(...)' ---- */
   function peerNoteCount() {
     return visible(board.notes).filter(function (it) { return it.author !== cfg.user; }).length;
@@ -5790,6 +5899,8 @@
     var who = String((data && data.user) || '');
     if (who !== '모고도리' && who !== '도리') return false; // 아는 사용자만
     if (who === cfg.user) return false;                    // 내 신호(다른 기기)는 무시
+    /* v1.8.37: 타이핑 신호에 함께 실린 읽음 시각도 반영한다(읽음 신호를 놓쳐도 여기서 지워진다). */
+    if (data.readAt) rtOnPeerRead({ user: who, at: data.readAt });
     if (data.typing) { rtShowPeerTyping(who); return true; }
     rtHidePeerTyping();
     return true;
@@ -5808,7 +5919,12 @@
       if (rt.typing.on && now - rt.typing.last < RT_TYPING_THROTTLE) return false;
       rt.typing.on = true;
       rt.typing.last = now;
-      return rtBroadcast('typing', { user: cfg.user, typing: true });
+      /* v1.8.37: 답장을 치기 전에 이미 읽은 경우 — 읽음 시각도 함께 실어 보낸다.
+         (보낼 값이 있을 때만 싣는다: 예전 앱·보드도 그대로 이해한다) */
+      var payload = { user: cfg.user, typing: true };
+      var at = C.chatReadAt(board, cfg.user);
+      if (at) payload.readAt = at;
+      return rtBroadcast('typing', payload);
     }
     var was = rt.typing.on;
     rt.typing.on = false;
@@ -7040,7 +7156,7 @@
         // 사진이 준비되기를 기다리지 않고 내 화면에 먼저 띄운다(보드에는 아직 넣지 않는다).
         detachNoteSlots();
         if (reply) { ui.replyTo = null; renderReplyBar(); }
-        markChatReadIfVisible({ defer: true });
+        markChatReadIfVisible({ defer: true, noPush: true });
         el.value = '';
         resetNoteText();
         rtSendTyping(false);
@@ -7057,7 +7173,7 @@
          저장은 화면을 그린 다음 차례로 미룬다. 아래에서 곧바로 브로드캐스트·대기열로 넘긴다. */
       var item = addNoteOptimistic(data);
       if (reply) { ui.replyTo = null; renderReplyBar(); }
-      markChatReadIfVisible({ defer: true }); // 내가 보낸 쪽지까지는 읽은 것으로 쳐서 내 쪽지 '1'이 엉키지 않게
+      markChatReadIfVisible({ defer: true, noPush: true }); // 내가 보낸 쪽지까지는 읽은 것으로 쳐서 내 쪽지 '1'이 엉키지 않게(이 쪽지의 저장이 읽음 시각도 함께 올린다)
       el.value = '';
       resetNoteText(); // 늘어난 높이를 한 줄로 되돌린다
       rtSendTyping(false); // v1.8.23: 보냈으니 상대의 '...'는 지운다
@@ -7779,7 +7895,8 @@
         /* v1.8.32: 가벼운 확인·힌트 점검용 */
         dirty: function () { return !!sync.dirty; },
         sigs: function () { return sync.sigs; },
-        covered: peerSyncCovered
+        covered: peerSyncCovered,
+        readPending: function () { return !!sync.readPending; }
       },
       /* v1.8.32: 채팅 전송·수신 성능(A~E) 점검용 */
       perf: {
@@ -7856,6 +7973,15 @@
       chat: {
         readAt: function (u) { return C.chatReadAt(board, u); },
         mark: markChatReadIfVisible,
+        /* v1.8.37: 읽음 시각의 서버 저장 대기 여부·내 쪽지의 '1' 유무 점검용 */
+        readPending: function () { return !!sync.readPending; },
+        unreadMine: hasUnreadMine,
+        unreadCount: function () {
+          var other = OTHER[cfg.user] || '';
+          return (board.notes || []).filter(function (it) {
+            return it && !it.deleted && it.author === cfg.user && C.unreadBy(board.chatRead, other, it.createdAt);
+          }).length;
+        },
         unread: function (id) {
           var it = findItem('notes', id);
           return !!it && C.unreadBy(board.chatRead, OTHER[cfg.user], it.createdAt);
@@ -8159,6 +8285,9 @@
         sendNote: rtSendNote,   // v1.8.29: 쪽지 즉시 송신 점검용
         peerNote: rtOnPeerNote, // v1.8.29: 쪽지 즉시 수신 점검용
         peerReact: rtOnPeerReact, // v1.8.29: 반응 즉시 수신 점검용
+        sendRead: rtSendRead,   // v1.8.37: 읽음 즉시 송신 점검용
+        peerRead: rtOnPeerRead, // v1.8.37: 읽음 즉시 수신 점검용
+        announce: rtAnnounceRead, // v1.8.37: 붙을 때 읽은 위치 알림
         pendingPhoto: noteHasPendingPhoto,
         beat: rtHeartbeat,
         msg: rtOnMessage,
