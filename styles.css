@@ -852,17 +852,39 @@ main {
   line-height: 15px;
   box-shadow: 0 1px 3px rgba(0, 0, 0, .18);
 }
-.msg-meta .icon-btn.msg-more {
-  width: 24px;
-  height: 24px;
-  font-size: 15px;
-  font-weight: 700;
-  letter-spacing: 0;
+/* v1.8.30: 말풍선 옆 ↩·⋯ 버튼은 없어졌다 — 답장은 좌우 스와이프, 수정·삭제는 꾹 누르기 통합 메뉴.
+   말풍선은 .bubble-wrap 안에 들어가고, 뒤에 ↩ 힌트가 깔린다(미는 동안 말풍선이 손가락을 따라 움직임). */
+.bubble-wrap { position: relative; display: flex; min-width: 0; max-width: 100%; }
+.msg-swipe-hint {
+  position: absolute;
+  top: 50%;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin-top: -15px;
+  border-radius: 999px;
+  background: var(--surface-2);
   color: var(--muted);
-  opacity: .6;
+  font-size: 15px;
+  line-height: 1;
+  opacity: 0;
+  transform: scale(.9);
+  transition: opacity .12s ease, transform .12s ease;
+  pointer-events: none;
+  z-index: 0;
 }
-.msg-meta .icon-btn.msg-more:active { opacity: 1; color: var(--accent); background: var(--surface-2); }
+.msg-swipe-hint.left { left: 6px; }
+.msg-swipe-hint.right { right: 6px; }
+.msg-swipe-hint.show { opacity: .85; }
+.msg-swipe-hint.ready { opacity: 1; color: #fff; background: var(--accent); transform: scale(1); }
 .bubble {
+  position: relative;
+  z-index: 1;
+  /* v1.8.30: 세로 스크롤은 그대로 두고 가로 이동만 받아서 좌우 스와이프 답장에 쓴다 */
+  touch-action: pan-y;
+  /* v1.8.30: 손을 뗐을 때 제자리로 부드럽게 돌아간다(미는 동안은 .dragging이 전환을 끔) */
+  transition: transform .18s ease;
   min-width: 0;
   padding: 9px 12px;
   border-radius: 16px;
@@ -883,6 +905,7 @@ main {
   border-color: var(--bubble-mine-line);
   color: var(--bubble-mine-text);
 }
+.bubble.dragging { transition: none; }
 .bubble .body { white-space: pre-wrap; overflow-wrap: anywhere; }
 .bubble.photo { padding: 6px; }
 .bubble.photo .body { padding: 4px 6px 2px; }
@@ -1079,7 +1102,15 @@ body.chat-typing main { padding-bottom: calc(var(--sab) + 8px); }
 .react-chip.mine { border-color: var(--accent-2); background: var(--accent-soft); }
 .react-chip.mine .n { color: var(--accent); }
 .react-chip:active { transform: scale(.96); }
-/* 고르개: 말풍선을 꾹 누르거나 ⋯ 메뉴의 '😊 반응 달기'로 연다. 칩 줄 자리에 펼쳐진다. */
+/* 고르개: 말풍선을 꾹 누르거나 수정 시트의 '😊 반응 달기'로 연다. 칩 줄 자리에 펼쳐진다.
+   v1.8.30: 고르개 아래에 ✏️ 수정 · 🗑️ 삭제를 붙여 한 메뉴(.msg-menu)로 묶었다. */
+.msg-menu {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+}
 .react-picker {
   display: inline-flex;
   align-items: center;
@@ -1103,15 +1134,26 @@ body.chat-typing main { padding-bottom: calc(var(--sab) + 8px); }
 .react-pick.on { background: var(--accent-soft); }
 .react-pick:active { transform: scale(1.15); }
 
-/* 말풍선의 ↩(답장) 버튼 — ⋯와 같은 크기의 조용한 아이콘 */
-.msg-meta .icon-btn.msg-reply {
-  width: 24px;
-  height: 24px;
-  font-size: 13px;
-  color: var(--muted);
-  opacity: .6;
+/* v1.8.30: 고르개 옆 작은 액션 칩 — ✏️ 수정 · 🗑️ 삭제 (테마 색만 사용) */
+.msg-actions { display: inline-flex; align-items: center; gap: 4px; }
+.msg-act {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 32px;
+  padding: 3px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1;
+  box-shadow: var(--shadow);
 }
-.msg-meta .icon-btn.msg-reply:active { opacity: 1; color: var(--accent); background: var(--surface-2); }
+.msg-act:active { transform: scale(.96); background: var(--surface-2); }
+.msg-act.act-delete { color: var(--danger, #d33); }
+/* 내 말풍선 쪽(오른쪽)에 붙는 메뉴는 오른쪽으로 맞춘다 — .msg.mine .msg-react가 이미 정렬을 맞춘다 */
 
 /* 원본 쪽지로 이동했을 때 잠깐 강조 */
 .msg.flash .bubble { animation: note-flash 1.4s ease-out; }

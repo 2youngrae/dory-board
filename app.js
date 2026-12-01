@@ -2295,16 +2295,9 @@
           h('span', { text: chatDayLabel(it.createdAt) })
         ]));
       }
-      var reply = h('button', {
-        className: 'icon-btn msg-reply', text: '↩',
-        attrs: { type: 'button', 'aria-label': '이 채팅에 답장' },
-        on: { click: function () { startReply(it.id); } }
-      });
-      var more = h('button', {
-        className: 'icon-btn msg-more', text: '⋯',
-        attrs: { type: 'button', 'aria-label': '채팅 수정·삭제' },
-        on: { click: function () { openEdit('notes', it.id); } }
-      });
+      /* v1.8.30: 말풍선 옆 ↩(답장)·⋯(수정·삭제) 버튼은 없앴다.
+         답장은 말풍선을 좌우로 밀어서, 수정·삭제는 꾹 눌러 열리는 통합 메뉴에서 한다.
+         남는 것은 시간·안 읽음 1·전송 상태뿐이다. */
       var meta = h('div', { className: 'msg-meta' }, [
         // v1.8.12: 상대가 아직 안 읽은 내 쪽지에 카톡처럼 노란 '1'
         (mine && C.unreadBy(board.chatRead, other, it.createdAt))
@@ -2318,9 +2311,7 @@
             attrs: { 'data-pending': '1', title: '연결되면 자동으로 보내요' }
           })
           : null,
-        h('span', { className: 'time', text: chatTime(it.createdAt) }),
-        reply,
-        more
+        h('span', { className: 'time', text: chatTime(it.createdAt) })
       ]);
       var photos = C.notePhotos(it);
       var bubbleKids = [];
@@ -2348,9 +2339,14 @@
       }
       if (it.text) bubbleKids.push(h('div', { className: 'body', text: it.text }));
       var bubble = h('div', { className: 'bubble' + (photos.length ? ' photo' : '') }, bubbleKids);
-      // v1.8.20: 꾹 누르면(0.45초) 이 쪽지의 이모지 고르개가 열린다.
+      /* v1.8.20: 꾹 누르면(0.45초) 이 쪽지의 이모지 고르개가 열린다.
+         v1.8.30: 좌우로 밀면 답장 — 미는 동안 뒤에 ↩ 힌트가 보이도록 말풍선을 감싼다. */
       bindBubbleLongPress(bubble, it.id);
-      var row = h('div', { className: 'msg-row' }, mine ? [meta, bubble] : [bubble, meta]);
+      var bubbleWrap = h('div', { className: 'bubble-wrap' }, [
+        h('span', { className: 'msg-swipe-hint', text: '↩', attrs: { 'aria-hidden': 'true' } }),
+        bubble
+      ]);
+      var row = h('div', { className: 'msg-row' }, mine ? [meta, bubbleWrap] : [bubbleWrap, meta]);
       var kids = [];
       if (!mine) kids.push(h('div', { className: 'msg-who', text: it.author }));
       kids.push(row);
@@ -2488,18 +2484,52 @@
       ]));
     });
     if (open) {
+      /* v1.8.30: 꾹 누르면 이모지 고르개와 함께 수정·삭제가 한 메뉴로 뜬다.
+         바깥(같은 줄 빈 공간 포함)을 누르면 닫히고, 고르개 높이가 아니라
+         이 메뉴 전체(.msg-menu) 높이로 스크롤을 맞춘다. */
       var mineNow = C.reactionOf(it, cfg.user);
-      wrap.appendChild(h('div', { className: 'react-picker', attrs: { role: 'group', 'aria-label': '이모지 고르기' } },
-        REACTIONS.map(function (e) {
-          var on = mineNow === e;
-          return h('button', {
-            className: 'react-pick' + (on ? ' on' : ''), text: e,
-            attrs: { type: 'button', 'data-pick': e, 'aria-pressed': on ? 'true' : 'false', 'aria-label': e + ' 반응' },
-            on: { click: function () { setNoteReaction(it.id, e); } }
-          });
-        })));
+      wrap.appendChild(h('div', {
+        className: 'msg-menu',
+        attrs: { 'data-menu-for': it.id, role: 'group', 'aria-label': '채팅 메뉴' }
+      }, [
+        h('div', { className: 'react-picker', attrs: { role: 'group', 'aria-label': '이모지 고르기' } },
+          REACTIONS.map(function (e) {
+            var on = mineNow === e;
+            return h('button', {
+              className: 'react-pick' + (on ? ' on' : ''), text: e,
+              attrs: { type: 'button', 'data-pick': e, 'aria-pressed': on ? 'true' : 'false', 'aria-label': e + ' 반응' },
+              on: { click: function () { setNoteReaction(it.id, e); } }
+            });
+          })),
+        h('div', { className: 'msg-actions' }, [
+          h('button', {
+            className: 'msg-act act-edit', text: '✏️ 수정',
+            attrs: { type: 'button', 'data-act': 'edit', 'aria-label': '채팅 수정' },
+            on: { click: function () { editNoteFromMenu(it.id); } }
+          }),
+          h('button', {
+            className: 'msg-act act-delete', text: '🗑️ 삭제',
+            attrs: { type: 'button', 'data-act': 'delete', 'aria-label': '채팅 삭제' },
+            on: { click: function () { deleteNoteFromMenu(it.id); } }
+          })
+        ])
+      ]));
     }
     return wrap;
+  }
+
+  /* 통합 메뉴의 ✏️ 수정 — 메뉴를 닫고 그 쪽지의 수정 시트를 연다. */
+  function editNoteFromMenu(id) {
+    if (ui.reactOpen) closeReactPicker();
+    openEdit('notes', id);
+    return true;
+  }
+
+  /* 통합 메뉴의 🗑️ 삭제 — 메뉴를 닫고 확인창(커스텀 모달)을 띄운다. */
+  function deleteNoteFromMenu(id) {
+    if (ui.reactOpen) closeReactPicker();
+    deleteItem('notes', id, '채팅');
+    return true;
   }
 
   function openReactPicker(id) {
@@ -2526,14 +2556,15 @@
      잘린 만큼만 스크롤을 옮긴다(보이던 자리는 그대로, 필요한 만큼만). */
   var PICKER_MARGIN = 12;   // 고르개와 목록 위/아래 가장자리 사이에 두는 여유(px)
 
-  /* 그 쪽지에 달린 고르개 DOM */
+  /* 그 쪽지에 달린 고르개 DOM (v1.8.30: 수정·삭제까지 포함한 통합 메뉴) */
   function reactPickerNode(id) {
     var node = noteNode(id);
     if (!node || !node.querySelector) return null;
-    return node.querySelector('.react-picker');
+    return node.querySelector('.msg-menu') || node.querySelector('.react-picker');
   }
 
-  /* 고르개가 목록의 보이는 영역 안에 다 들어오도록 스크롤을 맞춘다.
+  /* 그 쪽지에 달린 고르개가 목록의 보이는 영역 안에 다 들어오도록 스크롤을 맞춘다.
+     v1.8.30: 고르개만이 아니라 수정·삭제 버튼까지 묶은 .msg-menu 전체 높이를 본다.
      반환값: 스크롤을 움직였으면 true. (측정이 안 되는 환경에서는 조용히 false) */
   function ensureReactPickerVisible(id) {
     var box = $id('noteList');
@@ -2585,23 +2616,65 @@
     return openReactPicker(id);
   }
 
-  /* ================= 말풍선 꾹 누르기 (v1.8.20) =================
-     말풍선을 0.45초 꾹 누르면 그 쪽지의 이모지 고르개가 열린다.
-     · 손가락이 10px 넘게 움직이면 스크롤로 보고 취소한다.
+  /* ================= 말풍선 꾹 누르기 (v1.8.20) · 좌우 스와이프 답장 (v1.8.30) =================
+     · 0.45초 꾹 누르면 그 쪽지의 통합 메뉴(이모지 고르개 + 수정·삭제)가 열린다.
+     · 좌우로 밀면 답장 — 가로로만(|dx| > 12 && |dx| > |dy| * 1.4) 움직일 때만 시작하고,
+       52px 넘게 밀고 놓으면 답장(입력창 포커스), 그 전에 놓으면 제자리로 돌아간다.
+     · 스와이프가 시작되면 진행 중이던 꾹 누르기 타이머는 바로 취소한다.
+     · 손가락이 10px 넘게 움직이면(스크롤) 꾹 누르기는 취소한다.
      · 화면에서는 CSS(-webkit-touch-callout·user-select)로 OS의 글자 선택을 막고,
        꾹 누르기가 발동한 직후의 contextmenu(안드로이드 길게 누르기 메뉴)만 막는다. */
   var LONGPRESS_MS = 450;
   var LONGPRESS_MOVE = 10;
   var LONGPRESS_GUARD = 1200; // 발동 직후 이만큼은 contextmenu를 막는다
   var longPressAt = 0;
+  /* v1.8.30: 좌우 스와이프 답장의 기준값 */
+  var SWIPE_MIN_X = 12;     // 가로 이동을 시작하는 최소 거리(px)
+  var SWIPE_RATIO = 1.4;    // 세로 이동의 이 배보다 더 가로로 움직여야 스와이프
+  var SWIPE_REPLY_AT = 52;  // 이만큼 밀고 놓으면 답장(px)
+  var SWIPE_MAX = 64;       // 말풍선이 손가락을 따라가는 최대 거리(px)
   /* v1.8.26: 꾹 누르기로 고르개를 연 뒤 손가락을 떼면 .bubble(또는 그 줄) 위에서 click이 한 번 생긴다.
      그 click을 바깥 누름으로 오해해 열자마자 닫히지 않도록, 꾹 누르기가 발동한 gesture의 click
      한 번만 건너뛴다(다음 pointerdown에서 다시 켜 둔다 — 진짜 바깥 누름은 그대로 닫힌다). */
   var swallowClick = false;
+  /* v1.8.30: 스와이프로 손을 뗀 직후의 click(사진 크게 보기 등)도 한 번은 무시한다. */
+  var swipeAteClick = false;
+
+  /* 말풍선을 감싼 .bubble-wrap 안의 ↩ 힌트 */
+  function swipeHintOf(el) {
+    var wrap = el && el.parentNode;
+    return (wrap && wrap.querySelector) ? wrap.querySelector('.msg-swipe-hint') : null;
+  }
+
+  /* 미는 동안: 말풍선을 손가락 쪽으로(최대 ±64px) 옮기고 뒤에 ↩ 힌트를 보인다. */
+  function paintSwipe(el, dx) {
+    var amount = Math.abs(dx);
+    if (amount > SWIPE_MAX) amount = SWIPE_MAX;
+    if (el.style) el.style.transform = amount ? 'translateX(' + (dx < 0 ? -amount : amount) + 'px)' : '';
+    var hint = swipeHintOf(el);
+    if (!hint || !hint.classList) return;
+    hint.classList.toggle('show', amount > 4);
+    hint.classList.toggle('left', dx > 0);
+    hint.classList.toggle('right', dx < 0);
+    hint.classList.toggle('ready', Math.abs(dx) >= SWIPE_REPLY_AT);
+  }
+
+  /* 손을 떼거나 끊기면 말풍선을 제자리로 돌리고 힌트를 감춘다(미는 중 클래스를 떼면 CSS 전환으로 부드럽게 돌아감). */
+  function resetSwipe(el) {
+    if (el.style) el.style.transform = '';
+    if (el.classList) el.classList.remove('dragging');
+    var hint = swipeHintOf(el);
+    if (!hint || !hint.classList) return;
+    hint.classList.remove('show');
+    hint.classList.remove('left');
+    hint.classList.remove('right');
+    hint.classList.remove('ready');
+  }
 
   function bindBubbleLongPress(el, id) {
     if (!el || !el.addEventListener) return;
     var timer = 0, sx = 0, sy = 0, held = false;
+    var dragging = false, dx = 0;
     function stop() {
       if (timer) { clearTimeout(timer); timer = 0; }
       held = false;
@@ -2611,6 +2684,9 @@
       // 마우스는 왼쪽 버튼만(오른쪽 버튼은 브라우저 메뉴 그대로)
       if (ev.pointerType === 'mouse' && ev.button !== undefined && ev.button !== 0) return;
       stop();
+      dragging = false;
+      dx = 0;
+      resetSwipe(el);
       held = true;
       sx = Number(ev.clientX) || 0;
       sy = Number(ev.clientY) || 0;
@@ -2624,15 +2700,46 @@
       }, LONGPRESS_MS);
     });
     el.addEventListener('pointermove', function (e) {
-      if (!timer) return;
       var ev = e || {};
-      var dx = (Number(ev.clientX) || 0) - sx;
-      var dy = (Number(ev.clientY) || 0) - sy;
-      if (dx * dx + dy * dy > LONGPRESS_MOVE * LONGPRESS_MOVE) stop(); // 스크롤: 취소
+      var mx = (Number(ev.clientX) || 0) - sx;
+      var my = (Number(ev.clientY) || 0) - sy;
+      if (!dragging) {
+        if (Math.abs(mx) > SWIPE_MIN_X && Math.abs(mx) > Math.abs(my) * SWIPE_RATIO) {
+          stop();          // 스와이프가 시작되면 꾹 누르기 타이머는 바로 취소
+          longPressAt = 0;
+          dragging = true;
+          if (el.classList) el.classList.add('dragging');
+        } else if (timer && (mx * mx + my * my) > LONGPRESS_MOVE * LONGPRESS_MOVE) {
+          stop();          // 세로 스크롤: 꾹 누르기 취소
+        }
+        if (!dragging) return;
+      }
+      dx = mx;
+      paintSwipe(el, dx);
     });
-    el.addEventListener('pointerup', stop);
-    el.addEventListener('pointercancel', stop);
-    el.addEventListener('pointerleave', stop);
+    el.addEventListener('pointerup', function () {
+      if (dragging) {
+        // 임계값 넘게 밀고 놓으면 답장 + 입력창 포커스(키보드 열림)
+        var fire = Math.abs(dx) >= SWIPE_REPLY_AT;
+        swipeAteClick = true; // 손을 뗸 뒤 오는 click(사진 크게 보기 등) 한 번은 무시
+        dragging = false;
+        dx = 0;
+        resetSwipe(el);
+        stop();
+        if (fire) startReply(id);
+        return;
+      }
+      stop();
+    });
+    el.addEventListener('pointercancel', function () {
+      dragging = false;
+      dx = 0;
+      resetSwipe(el);
+      stop();
+    });
+    el.addEventListener('pointerleave', function () {
+      if (!dragging) stop();
+    });
     el.addEventListener('contextmenu', function (e) {
       if (!longPressAt || Date.now() - longPressAt > LONGPRESS_GUARD) return;
       if (e && e.preventDefault) e.preventDefault();
@@ -2649,7 +2756,7 @@
     var n = node;
     while (n && n !== document) {
       if (n.classList && typeof n.classList.contains === 'function') {
-        if (n.classList.contains('react-picker') || n.classList.contains('react-chip')) return true;
+        if (n.classList.contains('msg-menu') || n.classList.contains('react-picker') || n.classList.contains('react-chip')) return true;
         if (n.classList.contains('bubble')) {
           // 말풍선은 고르개가 열린 그 쪽지일 때만 안쪽(꾹 누른 뒤 손을 뗄 때 오는 click 대비)
           var owner = n.parentNode;
@@ -6010,11 +6117,19 @@
     // v1.8.20: 이모지 고르개가 열려 있으면 바깥을 누를 때 바로 닫는다.
     document.addEventListener('pointerdown', function (e) {
       swallowClick = false; // v1.8.26: 새로 누르는 gesture면 꾹 누르기 click 무시는 끝
+      swipeAteClick = false; // v1.8.30: 같은 식으로 스와이프 click 무시도 새 누름에서 끝
       if (!ui.reactOpen) return;
       if (!outsideReactPicker(e && e.target)) return;
       closeReactPicker();
     }, true);
     document.addEventListener('click', function (e) {
+      // v1.8.30: 스와이프로 손을 뗀 직후의 click(사진 크게 보기 등)은 한 번은 누른 곳으로 치지 않는다.
+      if (swipeAteClick) {
+        swipeAteClick = false;
+        if (e && e.stopPropagation) e.stopPropagation();
+        if (e && e.preventDefault) e.preventDefault();
+        return;
+      }
       // v1.8.26: 꾹 누른 손가락을 떼며 생긴 click 한 번은 누른 곳으로 치지 않는다.
       if (swallowClick) { swallowClick = false; return; }
       if (!ui.reactOpen) return;
@@ -6396,6 +6511,19 @@
         pickerMargin: PICKER_MARGIN,
         longPressMs: LONGPRESS_MS,
         longPressMove: LONGPRESS_MOVE,
+        /* v1.8.30: 좌우 스와이프 답장 점검용 */
+        swipe: {
+          minX: SWIPE_MIN_X, ratio: SWIPE_RATIO, replyAt: SWIPE_REPLY_AT, max: SWIPE_MAX
+        },
+        swipeHint: function (id) {
+          var n = noteNode(id);
+          return n && n.querySelector ? n.querySelector('.msg-swipe-hint') : null;
+        },
+        swipeAte: function () { return swipeAteClick; },
+        menu: function (id) {
+          var n = noteNode(id);
+          return n && n.querySelector ? n.querySelector('.msg-menu') : null;
+        },
         emojis: function () { return REACTIONS.slice(); },
         reactionOf: function (id, u) { return C.reactionOf(findItem('notes', id), u || cfg.user); },
         reactions: function (id) { return C.normReactions((findItem('notes', id) || {}).reactions); },
