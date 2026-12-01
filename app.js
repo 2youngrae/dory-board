@@ -2659,6 +2659,15 @@
     hint.classList.toggle('ready', Math.abs(dx) >= SWIPE_REPLY_AT);
   }
 
+  /* 다시 그려져 말풍선 DOM이 갈렸을 때(예: 다른 쪽지 메뉴가 닫히며 다시 그림) 지금 화면의 그 말풍선.
+     스와이프 도중 pointer 이벤트는 처음 누른 요소로 계속 오므로, 움직임은 새 요소에 그린다. */
+  function liveBubble(el, id) {
+    if (!el || el.isConnected !== false) return el;
+    var node = noteNode(id);
+    var fresh = (node && node.querySelector) ? node.querySelector('.bubble') : null;
+    return fresh || el;
+  }
+
   /* 손을 떼거나 끊기면 말풍선을 제자리로 돌리고 힌트를 감춘다(미는 중 클래스를 떼면 CSS 전환으로 부드럽게 돌아감). */
   function resetSwipe(el) {
     if (el.style) el.style.transform = '';
@@ -2715,7 +2724,7 @@
         if (!dragging) return;
       }
       dx = mx;
-      paintSwipe(el, dx);
+      paintSwipe(liveBubble(el, id), dx);
     });
     el.addEventListener('pointerup', function () {
       if (dragging) {
@@ -2724,7 +2733,7 @@
         swipeAteClick = true; // 손을 뗸 뒤 오는 click(사진 크게 보기 등) 한 번은 무시
         dragging = false;
         dx = 0;
-        resetSwipe(el);
+        resetSwipe(liveBubble(el, id));
         stop();
         if (fire) startReply(id);
         return;
@@ -2734,7 +2743,7 @@
     el.addEventListener('pointercancel', function () {
       dragging = false;
       dx = 0;
-      resetSwipe(el);
+      resetSwipe(liveBubble(el, id));
       stop();
     });
     el.addEventListener('pointerleave', function () {
