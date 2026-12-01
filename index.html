@@ -15,12 +15,15 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="도리 보드">
-<link rel="stylesheet" href="styles.css?v=55">
+<link rel="stylesheet" href="styles.css?v=56">
 </head>
 <body>
 <script>
-/* v1.8.12: 첫 화면을 그리기 전에 화면 테마를 맞춘다(고른 테마가 깜빡이지 않도록) */
+/* v1.8.12: 첫 화면을 그리기 전에 화면 테마를 맞춘다(고른 테마가 깜빡이지 않도록)
+   v1.8.34: 키보드가 올라올 때 웹뷰 뒤로 비치는 배경(html)과 theme-color도 함께 맞춘다
+            — 다크에서 흰(크림색) 번쩍임이 생기지 않도록. */
 (function () {
+  var DARK_BG = '#161214', LIGHT_BG = '#fdf6f3';
   try {
     var m = localStorage.getItem('couple-board:theme:v1') || 'system';
     if (m !== 'light' && m !== 'dark') m = 'system';
@@ -32,6 +35,12 @@
       el.setAttribute('data-theme', m);
       el.style.colorScheme = m;
     }
+    var dark = m === 'dark' || (m === 'system' && !!(window.matchMedia &&
+      window.matchMedia('(prefers-color-scheme: dark)').matches));
+    var bg = dark ? DARK_BG : LIGHT_BG;
+    el.style.background = bg;
+    var meta = document.querySelector('meta[name="theme-color"]');
+    if (meta) meta.setAttribute('content', bg);
   } catch (e) { /* 저장소를 못 쓰면 기기 설정 그대로 */ }
 })();
 </script>
@@ -301,14 +310,145 @@
         </div>
       </form>
     </section>
+
+    <!-- ============ 설정 (v1.8.34: 바텀시트 → 다섯 번째 탭) ============ -->
+    <section class="view" id="view-settings" role="tabpanel" aria-labelledby="h-settings">
+      <div class="view-head">
+        <h2 id="h-settings">⚙️ 설정</h2>
+      </div>
+
+      <div class="section">
+        <h3>👤 현재 사용자</h3>
+        <div class="card">
+          <div class="seg" id="userSwitch" role="group" aria-label="현재 사용자">
+            <button type="button" data-user="모고도리" aria-pressed="true">모고도리</button>
+            <button type="button" data-user="도리" aria-pressed="false">도리</button>
+          </div>
+          <p class="note-text" id="userHint">기기(안드로이드=모고도리 · 아이폰=도리)로 자동 선택됨</p>
+        </div>
+      </div>
+
+      <div class="section">
+        <h3>🌓 화면 테마</h3>
+        <div class="card">
+          <div class="seg" id="themeSwitch" role="group" aria-label="화면 테마">
+            <button type="button" data-theme-opt="system" aria-pressed="true">시스템</button>
+            <button type="button" data-theme-opt="light" aria-pressed="false">라이트</button>
+            <button type="button" data-theme-opt="dark" aria-pressed="false">다크</button>
+          </div>
+          <p class="note-text" id="themeHint">기기 설정(밝은 화면·어두운 화면)을 따라가요</p>
+        </div>
+      </div>
+
+      <div class="section">
+        <h3>🔔 푸시 알림</h3>
+        <div class="card">
+          <div class="status-line">
+            <span class="sync-badge" id="pushBadge" data-state="local"><span class="dot" aria-hidden="true"></span><span id="pushText">꺼짐</span></span>
+            <span id="pushDetail">이 기기에서는 아직 알림을 받지 않아요</span>
+          </div>
+          <div class="btn-row">
+            <button type="button" class="btn primary" id="pushEnable">🔔 이 기기에서 푸시 알림 받기</button>
+            <button type="button" class="btn small" id="pushDisable" hidden>이 기기 알림 끄기</button>
+            <button type="button" class="btn small ghost" id="pushTest" hidden>🔔 내 폰 알림 테스트</button>
+          </div>
+          <p class="note-text" id="pushIosHelp" hidden>아이폰·아이패드는 <b>홈 화면에 추가한 앱</b>에서 켜야 알림이 옵니다.</p>
+        </div>
+      </div>
+
+      <div class="section">
+        <h3>실시간 동기화 (Supabase)</h3>
+        <div class="card">
+          <div class="status-line">
+            <span class="sync-badge" id="syncBadge2" data-state="local"><span class="dot" aria-hidden="true"></span><span id="syncText2">로컬 모드</span></span>
+            <span id="syncDetail">이 폰에만 저장 중</span>
+          </div>
+          <div class="btn-row" id="syncQuickRow" hidden>
+            <button type="button" class="btn small" id="sbNow">지금 동기화</button>
+          </div>
+          <button type="button" class="acc-toggle" id="syncMoreToggle" aria-expanded="false" aria-controls="syncMore">연결 설정 ▾</button>
+          <div id="syncMore" hidden>
+            <div class="field">
+              <label for="sbUrl">Project URL</label>
+              <input type="url" id="sbUrl" placeholder="https://abcdefgh.supabase.co" inputmode="url" autocomplete="off" spellcheck="false">
+            </div>
+            <div class="field">
+              <label for="sbKey">Anon (public) Key</label>
+              <input type="password" id="sbKey" placeholder="eyJhbGciOiJIUzI1NiIs..." autocomplete="off" spellcheck="false">
+            </div>
+            <div class="field">
+              <label for="sbRoom">방 코드</label>
+              <input type="text" id="sbRoom" placeholder="mogo-dori" autocomplete="off" spellcheck="false" maxlength="40">
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn primary" id="sbSave">저장하고 동기화</button>
+              <button type="button" class="btn" id="sbTest">연결 테스트</button>
+            </div>
+            <div class="btn-row" style="margin-top:8px">
+              <button type="button" class="btn small danger" id="sbOff">동기화 끄기</button>
+            </div>
+            <p class="note-text">두 분이 같은 URL·키·방 코드를 넣으면 5초 안에 서로 맞춰집니다. Supabase에서 <code>schema.sql</code>을 먼저 실행해 주세요. 준비 방법은 README.md의 5분 가이드에 있어요.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="section">
+        <h3>데이터</h3>
+        <div class="card">
+          <button type="button" class="acc-toggle" id="dataMoreToggle" aria-expanded="false" aria-controls="dataMore">📦 데이터 백업·초기화 ▾</button>
+          <div id="dataMore" hidden>
+            <div class="btn-row">
+              <button type="button" class="btn" id="dataExport">JSON 내보내기</button>
+              <button type="button" class="btn" id="dataImport">JSON 가져오기</button>
+            </div>
+            <div class="btn-row" style="margin-top:8px">
+              <button type="button" class="btn" id="dataShare">공유 링크 복사</button>
+              <button type="button" class="btn small danger" id="dataClear">전체 비우기</button>
+            </div>
+            <p class="note-text">내보낸 JSON 파일이나 공유 링크로 지금 보드를 그대로 옮길 수 있어요. 가져오기는 기존 항목을 지우지 않고 합칩니다.</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="section">
+        <h3>앱 설치</h3>
+        <div class="card">
+          <div class="btn-row">
+            <button type="button" class="btn primary" id="installBtn" hidden>홈 화면에 추가</button>
+          </div>
+          <p class="note-text" id="installHelp">
+            <b>아이폰(사파리)</b>: 아래 공유 버튼 → <b>홈 화면에 추가</b><br>
+            <b>안드로이드(크롬)</b>: 오른쪽 위 ⋮ → <b>앱 설치</b> 또는 <b>홈 화면에 추가</b><br>
+            <b>삼성 인터넷</b>: ≡ 메뉴 → <b>현재 페이지 추가</b> → <b>홈 화면</b>
+          </p>
+          <p class="note-text">도리 보드 v1.8.34 · 오프라인에서도 열립니다.</p>
+        </div>
+      </div>
+
+      <!-- v1.8.34: 설정 탭 맨 아래 — 내 버전과 상대(상대 역할 이름)의 마지막 버전 -->
+      <div class="section version-section" id="versionSection">
+        <h3>버전</h3>
+        <div class="card">
+          <div class="version-line">
+            <span class="version-who" id="myVersionLabel">내 버전 (모고도리):</span>
+            <span class="version-val" id="myVersionValue">v1.8.34</span>
+          </div>
+          <div class="version-line">
+            <span class="version-who" id="peerVersionLabel">상대 버전 (도리):</span>
+            <span class="version-val" id="peerVersionValue">확인 전</span>
+          </div>
+        </div>
+      </div>
+    </section>
+
   </main>
 
   <nav class="tabbar" aria-label="메뉴">
-    <button type="button" data-tab="shopping" class="active" aria-current="page"><span class="ico">✅</span><span class="lbl">할 일</span><span class="badge" id="tabBadgeShopping" hidden></span></button>
-    <button type="button" data-tab="plans"><span class="ico">🗓️</span><span class="lbl">데이트</span><span class="badge" id="tabBadgePlans" hidden></span></button>
-    <button type="button" data-tab="ann"><span class="ico">🎉</span><span class="lbl">기념일</span><span class="badge" id="tabBadgeAnn" hidden></span></button>
-    <button type="button" data-tab="notes"><span class="ico">💬</span><span class="lbl">채팅</span><span class="badge" id="tabBadgeNotes" hidden></span></button>
-    <button type="button" data-tab="settings"><span class="ico">⚙️</span><span class="lbl">설정</span></button>
+    <button type="button" data-tab="shopping" class="active" aria-current="page" aria-selected="true"><span class="ico">✅</span><span class="lbl">할 일</span><span class="badge" id="tabBadgeShopping" hidden></span></button>
+    <button type="button" data-tab="plans" aria-selected="false"><span class="ico">🗓️</span><span class="lbl">데이트</span><span class="badge" id="tabBadgePlans" hidden></span></button>
+    <button type="button" data-tab="ann" aria-selected="false"><span class="ico">🎉</span><span class="lbl">기념일</span><span class="badge" id="tabBadgeAnn" hidden></span></button>
+    <button type="button" data-tab="notes" aria-selected="false"><span class="ico">💬</span><span class="lbl">채팅</span><span class="badge" id="tabBadgeNotes" hidden></span></button>
+    <button type="button" data-tab="settings" aria-selected="false"><span class="ico">⚙️</span><span class="lbl">설정</span></button>
   </nav>
 </div>
 
@@ -323,128 +463,6 @@
     </div>
   </div>
   <div class="body" id="editBody"></div>
-</div>
-
-<!-- ============ 설정 시트 ============ -->
-<div class="sheet-backdrop" id="sheetBackdrop"></div>
-<div class="sheet" id="settingsSheet" role="dialog" aria-modal="true" aria-labelledby="h-settings" aria-hidden="true">
-  <div class="handle">
-    <div class="bar" aria-hidden="true"></div>
-    <div class="sheet-head">
-      <h2 id="h-settings">⚙️ 설정</h2>
-      <button type="button" class="icon-btn" id="sheetClose" aria-label="닫기">✕</button>
-    </div>
-  </div>
-
-  <div class="body">
-    <div class="section">
-      <h3>👤 현재 사용자</h3>
-      <div class="card">
-        <div class="seg" id="userSwitch" role="group" aria-label="현재 사용자">
-          <button type="button" data-user="모고도리" aria-pressed="true">모고도리</button>
-          <button type="button" data-user="도리" aria-pressed="false">도리</button>
-        </div>
-        <p class="note-text" id="userHint">기기(안드로이드=모고도리 · 아이폰=도리)로 자동 선택됨</p>
-      </div>
-    </div>
-
-    <div class="section">
-      <h3>🌓 화면 테마</h3>
-      <div class="card">
-        <div class="seg" id="themeSwitch" role="group" aria-label="화면 테마">
-          <button type="button" data-theme-opt="system" aria-pressed="true">시스템</button>
-          <button type="button" data-theme-opt="light" aria-pressed="false">라이트</button>
-          <button type="button" data-theme-opt="dark" aria-pressed="false">다크</button>
-        </div>
-        <p class="note-text" id="themeHint">기기 설정(밝은 화면·어두운 화면)을 따라가요</p>
-      </div>
-    </div>
-
-    <div class="section">
-      <h3>🔔 푸시 알림</h3>
-      <div class="card">
-        <div class="status-line">
-          <span class="sync-badge" id="pushBadge" data-state="local"><span class="dot" aria-hidden="true"></span><span id="pushText">꺼짐</span></span>
-          <span id="pushDetail">이 기기에서는 아직 알림을 받지 않아요</span>
-        </div>
-        <div class="btn-row">
-          <button type="button" class="btn primary" id="pushEnable">🔔 이 기기에서 푸시 알림 받기</button>
-          <button type="button" class="btn small" id="pushDisable" hidden>이 기기 알림 끄기</button>
-          <button type="button" class="btn small ghost" id="pushTest" hidden>🔔 내 폰 알림 테스트</button>
-        </div>
-        <p class="note-text" id="pushIosHelp" hidden>아이폰·아이패드는 <b>홈 화면에 추가한 앱</b>에서 켜야 알림이 옵니다.</p>
-      </div>
-    </div>
-
-    <div class="section">
-      <h3>실시간 동기화 (Supabase)</h3>
-      <div class="card">
-        <div class="status-line">
-          <span class="sync-badge" id="syncBadge2" data-state="local"><span class="dot" aria-hidden="true"></span><span id="syncText2">로컬 모드</span></span>
-          <span id="syncDetail">이 폰에만 저장 중</span>
-        </div>
-        <div class="btn-row" id="syncQuickRow" hidden>
-          <button type="button" class="btn small" id="sbNow">지금 동기화</button>
-        </div>
-        <button type="button" class="acc-toggle" id="syncMoreToggle" aria-expanded="false" aria-controls="syncMore">연결 설정 ▾</button>
-        <div id="syncMore" hidden>
-          <div class="field">
-            <label for="sbUrl">Project URL</label>
-            <input type="url" id="sbUrl" placeholder="https://abcdefgh.supabase.co" inputmode="url" autocomplete="off" spellcheck="false">
-          </div>
-          <div class="field">
-            <label for="sbKey">Anon (public) Key</label>
-            <input type="password" id="sbKey" placeholder="eyJhbGciOiJIUzI1NiIs..." autocomplete="off" spellcheck="false">
-          </div>
-          <div class="field">
-            <label for="sbRoom">방 코드</label>
-            <input type="text" id="sbRoom" placeholder="mogo-dori" autocomplete="off" spellcheck="false" maxlength="40">
-          </div>
-          <div class="btn-row">
-            <button type="button" class="btn primary" id="sbSave">저장하고 동기화</button>
-            <button type="button" class="btn" id="sbTest">연결 테스트</button>
-          </div>
-          <div class="btn-row" style="margin-top:8px">
-            <button type="button" class="btn small danger" id="sbOff">동기화 끄기</button>
-          </div>
-          <p class="note-text">두 분이 같은 URL·키·방 코드를 넣으면 5초 안에 서로 맞춰집니다. Supabase에서 <code>schema.sql</code>을 먼저 실행해 주세요. 준비 방법은 README.md의 5분 가이드에 있어요.</p>
-        </div>
-      </div>
-    </div>
-
-    <div class="section">
-      <h3>데이터</h3>
-      <div class="card">
-        <button type="button" class="acc-toggle" id="dataMoreToggle" aria-expanded="false" aria-controls="dataMore">📦 데이터 백업·초기화 ▾</button>
-        <div id="dataMore" hidden>
-          <div class="btn-row">
-            <button type="button" class="btn" id="dataExport">JSON 내보내기</button>
-            <button type="button" class="btn" id="dataImport">JSON 가져오기</button>
-          </div>
-          <div class="btn-row" style="margin-top:8px">
-            <button type="button" class="btn" id="dataShare">공유 링크 복사</button>
-            <button type="button" class="btn small danger" id="dataClear">전체 비우기</button>
-          </div>
-          <p class="note-text">내보낸 JSON 파일이나 공유 링크로 지금 보드를 그대로 옮길 수 있어요. 가져오기는 기존 항목을 지우지 않고 합칩니다.</p>
-        </div>
-      </div>
-    </div>
-
-    <div class="section">
-      <h3>앱 설치</h3>
-      <div class="card">
-        <div class="btn-row">
-          <button type="button" class="btn primary" id="installBtn" hidden>홈 화면에 추가</button>
-        </div>
-        <p class="note-text" id="installHelp">
-          <b>아이폰(사파리)</b>: 아래 공유 버튼 → <b>홈 화면에 추가</b><br>
-          <b>안드로이드(크롬)</b>: 오른쪽 위 ⋮ → <b>앱 설치</b> 또는 <b>홈 화면에 추가</b><br>
-          <b>삼성 인터넷</b>: ≡ 메뉴 → <b>현재 페이지 추가</b> → <b>홈 화면</b>
-        </p>
-        <p class="note-text">도리 보드 v1.8.33 · 오프라인에서도 열립니다.</p>
-      </div>
-    </div>
-  </div>
 </div>
 
 <!-- ============ 확인 모달 (v1.8.8) ============ -->
@@ -493,7 +511,7 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="core.js?v=55"></script>
-<script src="app.js?v=55"></script>
+<script src="core.js?v=56"></script>
+<script src="app.js?v=56"></script>
 </body>
 </html>

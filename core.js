@@ -126,7 +126,49 @@
 
   /* ---------- 보드 구조 ---------- */
   function emptyBoard() {
-    return { shopping: [], plans: [], anniversaries: [], notes: [] };
+    return { shopping: [], plans: [], anniversaries: [], notes: [], versions: {} };
+  }
+
+  /* ---------- 역할별 앱 버전(v1.8.34) ----------
+     설정 탭 맨 아래에 '내 버전 · 상대 버전'을 보여 주려고, 각 사람이 앱을 켤 때
+     자기 역할의 버전만 board.versions 에 적어 둔다. 값은 'v1.8.34' 같은 짧은 문자열뿐이라
+     Supabase JSONB·공유 링크·내보내기 어디에도 그대로 실려 예전 형식과 호환된다.
+     - unknown 키·문자열 아닌 값·이상한 모양은 버린다(XSS·용량 걱정 없음).
+     - boardFingerprint 와 mergeBoards 의 '바뀌었나' 판단에는 넣지 않는다(아래 설명). */
+  var VERSION_RE = /^v?\d{1,3}(?:\.\d{1,3}){0,3}$/;
+  function normVersion(v) {
+    if (typeof v !== 'string') return '';
+    var s = v.trim().slice(0, 20);
+    return VERSION_RE.test(s) ? s : '';
+  }
+  function normVersions(raw) {
+    var out = {};
+    if (!raw || typeof raw !== 'object') return out;
+    USERS.forEach(function (u) {
+      var s = normVersion(raw[u]);
+      if (s) out[u] = s;
+    });
+    return out;
+  }
+  /* v1.8.34 > v1.8.33 처럼 자리별 숫자로 크기를 비교한다(비교용 점수). */
+  function versionScore(v) {
+    var s = normVersion(v).replace(/^v/i, '');
+    if (!s) return -1;
+    var parts = s.split('.');
+    var n = 0;
+    for (var i = 0; i < 3; i++) n = n * 1000 + (Number(parts[i]) || 0);
+    return n;
+  }
+  /* 두 기기가 가진 역할별 버전을 합친다 — 역할마다 더 높은 버전을 남긴다(되돌아가지 않음). */
+  function mergeVersions(a, b) {
+    var A = normVersions(a), B = normVersions(b), out = {};
+    USERS.forEach(function (u) {
+      if (!A[u] && !B[u]) return;
+      if (!A[u]) { out[u] = B[u]; return; }
+      if (!B[u]) { out[u] = A[u]; return; }
+      out[u] = versionScore(B[u]) > versionScore(A[u]) ? B[u] : A[u];
+    });
+    return out;
   }
 
   function normOwner(v) { return OWNERS.indexOf(v) >= 0 ? v : '아무나'; }
@@ -777,6 +819,8 @@
       }
       out[sec] = list;
     });
+    // 역할별 앱 버전(v1.8.34) — 문자열만 통과시키고, 없으면 빈 객체.
+    out.versions = normVersions(raw.versions);
     // 쪽지 읽음 시각(사용자별). 없거나 깨진 값은 빈 값으로 두고 나머지는 살린다.
     out.chatRead = normChatRead(raw.chatRead);
     return out;
@@ -836,6 +880,8 @@
       });
       merged[sec] = out;
     });
+    // 역할별 앱 버전: 역할마다 더 높은 값을 남긴다(낮은 버전 기기가 되돌리지 못하게).
+    merged.versions = mergeVersions(base && base.versions, incoming && incoming.versions);
     // 쪽지 읽음 시각: 사용자별로 더 늦은 값을 남긴다(오래된 기기가 되돌리지 못하게).
     merged.chatRead = mergeChatRead(base && base.chatRead, incoming && incoming.chatRead);
     return merged;
@@ -847,6 +893,11 @@
     ['shopping', 'plans', 'anniversaries', 'notes'].forEach(function (sec) {
       b[sec].sort(function (x, y) { return x.id < y.id ? -1 : x.id > y.id ? 1 : 0; });
     });
+    /* v1.8.34: 역할별 앱 버전(versions)은 '무엇이 바뀌었나' 지문에서 뺀다.
+       넣으면 버전을 모르는 예전 앱(v1.8.33 이하)이 정규화하며 versions를 버리고,
+       그 차이 때문에 두 기기가 서로 자기 보드를 다시 올리는 되풀이가 생긴다.
+       버전은 각자 앱을 켤 때 한 번만 올리고(stampMyVersion), 나머지는 그 값을 읽어 쓴다. */
+    delete b.versions;
     return JSON.stringify(b);
   }
 
@@ -980,10 +1031,12 @@
   /* ---------- 탭 기억(새로고침·앱 재실행 시 마지막 탭 복원) ----------
      URL  #tab=plans  또는  ?tab=plans  → 저장된 마지막 탭 → 기본(할 일) 순서로 고른다.
      '설정'은 탭이 아니라 시트라서 여기 들어오지 않는다(앱이 따로 처리). */
-  var TABS = ['shopping', 'plans', 'ann', 'notes'];
+  var TABS = ['shopping', 'plans', 'ann', 'notes', 'settings'];
   var DEFAULT_TAB = 'shopping';
   /* 첫 탭은 v1.8에서 화면 이름이 '할 일'로 바뀌었지만 내부 id는 'shopping' 그대로다
      (Supabase JSONB 키·localStorage·기존 링크 호환). 새 이름의 주소도 받아 준다. */
+  /* v1.8.34: '설정'도 바텀시트가 아니라 다섯 번째 탭이 됐다 → TABS에 넣어
+     #tab=settings 주소·마지막 탭 기억·앱 바로가기가 다른 탭과 똑같이 동작한다. */
   /* v1.8.9: 알림에서 바로 넘길 짧은 이름도 받아 준다(date→데이트, note→쪽지). */
   var TAB_ALIASES = {
     todos: 'shopping', todo: 'shopping',
@@ -1308,6 +1361,10 @@
     normalizeBoard: normalizeBoard,
     mergeBoards: mergeBoards,
     boardFingerprint: boardFingerprint,
+    normVersion: normVersion,
+    normVersions: normVersions,
+    mergeVersions: mergeVersions,
+    versionScore: versionScore,
     encodeShare: encodeShare,
     decodeShare: decodeShare,
     exportObject: exportObject,

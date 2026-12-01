@@ -18,6 +18,9 @@
   var LS_PUSH_USER = 'couple-board:push-user:v1'; // 알림 구독에 마지막으로 적어 둔 사용자 이름
   var LS_OUTBOX = 'couple-board:outbox:v1'; // v1.8.24: 오프라인에서 보낸 쪽지의 전송 대기열
   var POLL_MS = 5000;
+  /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
+     보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
+  var APP_VERSION = 'v1.8.34';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -72,10 +75,12 @@
     shopFilter: 'all', planFilter: 'all', doneOpen: false, // v1.7: 필터 · 완료 접기 상태
     reactOpen: '', replyTo: null, // v1.8.19: 이모지 고르개를 연 쪽지 id · 답장 중인 원본 인용 스냅샷
     shopRepeat: { freq: 'none', days: [], day: 1 }, // v1.8.22: 추가 폼의 반복 초안
-    noteQuery: '', searchOpen: false, galleryOpen: false // v1.8.24: 쪽지 검색·사진 모아보기
+    noteQuery: '', searchOpen: false, galleryOpen: false, // v1.8.24: 쪽지 검색·사진 모아보기
+    lastTab: 'shopping' // v1.8.34: 설정 탭에서 Escape로 돌아갈 직전 탭
   };
   var editState = null; // v1.7: 수정 중인 항목 { sec, id, owner, yearly, place, results, seq }
   var sync = { timer: null, pushTimer: null, inFlight: false, state: 'local', detail: '', lastError: '',
+    stampPending: false, // v1.8.34: 방금 내 버전을 적었다(다음 확인 때 서버에 올릴지 판단)
     lastRemoteAt: '', lastRemoteRoom: '', knownFp: '', epoch: 0,
     inFlightPromise: null, // v1.8.28: 지금 도는 동기화의 약속(끝나면 기다리던 요청을 이어서 실행)
     pendingChain: null,    // v1.8.28: 끝나기를 기다렸다가 한 번 더 맞추는 후속 동기화
@@ -202,7 +207,34 @@
         if (el.style) el.style.colorScheme = m;
       }
     } catch (e) { /* 무시 */ }
+    paintThemeChrome(m); // v1.8.34: 웹뷰 배경·theme-color도 같은 테마로
     return m;
+  }
+
+  /* v1.8.34: 안드로이드 standalone 웹앱은 키보드가 올라올 때 웹뷰를 먼저 줄이면서
+     그 뒤쪽(html 배경·manifest background_color)을 잠깐 보여 준다. 다크인데 그 자리가
+     크림색이면 번쩍임 → html 배경과 theme-color를 지금 테마의 배경색으로 맞춘다.
+     이 색 값은 index.html의 첫 페인트 스크립트·manifest.json의 background_color(다크 #161214)와
+     반드시 같아야 한다(check_static.py가 세 곳을 함께 검사한다). */
+  var THEME_BG = { dark: '#161214', light: '#fdf6f3' };
+  function themeIsDark(mode) {
+    var m = normTheme(mode);
+    if (m === 'dark') return true;
+    if (m === 'light') return false;
+    try {
+      return !!(root.matchMedia && root.matchMedia('(prefers-color-scheme: dark)').matches);
+    } catch (e) { return false; }
+  }
+  function paintThemeChrome(mode) {
+    var bg = themeIsDark(mode) ? THEME_BG.dark : THEME_BG.light;
+    var el = themeRoot();
+    if (el && el.style) { try { el.style.background = bg; } catch (e) { /* 무시 */ } }
+    try {
+      var meta = (typeof document !== 'undefined' && document && document.querySelector)
+        ? document.querySelector('meta[name="theme-color"]') : null;
+      if (meta && meta.setAttribute) meta.setAttribute('content', bg);
+    } catch (e2) { /* 메타를 못 찾아도 앱은 그대로 */ }
+    return bg;
   }
   function setTheme(mode) {
     var m = normTheme(mode);
@@ -377,9 +409,10 @@
     p.layer.setAttribute('aria-hidden', 'true');
     // 시트를 띄운 채 확인한 경우(삭제) 시트가 아직 열려 있으면 배경 스크롤을 계속 막는다.
     try {
+      // v1.8.34: 설정은 탭이므로 패널 판단에서 빠진다(수정 시트·크게 보기·사진 모아보기만).
       var stillOpen = ($id('editSheet') && $id('editSheet').classList.contains('open'))
-        || ($id('settingsSheet') && $id('settingsSheet').classList.contains('open'))
-        || ($id('lightbox') && $id('lightbox').classList.contains('open'));
+        || ($id('lightbox') && $id('lightbox').classList.contains('open'))
+        || ($id('gallerySheet') && $id('gallerySheet').classList.contains('open'));
       document.body.style.overflow = stillOpen ? 'hidden' : '';
     } catch (e) { /* 무시 */ }
     // 열기 전에 포커스가 있던 곳으로 돌려준다(사라졌으면 조용히 넘어간다).
@@ -1463,8 +1496,9 @@
     if (count) { count.hidden = true; count.textContent = ''; }
     if ($id('lightboxPrev')) $id('lightboxPrev').hidden = true;
     if ($id('lightboxNext')) $id('lightboxNext').hidden = true;
-    var sheet = $id('settingsSheet');
-    if (!sheet || !sheet.classList.contains('open')) document.body.style.overflow = '';
+    // v1.8.34: 설정은 탭이라 배경 스크롤을 잠그지 않는다(수정 시트만 확인한다).
+    var edit = $id('editSheet');
+    if (!edit || !edit.classList.contains('open')) document.body.style.overflow = '';
   }
 
   /* ================= 카카오맵: 장소 검색 · 지도 보기 ================= */
@@ -1947,6 +1981,7 @@
     renderBadges();
     renderSyncStatus();
     renderPresence(); // v1.8.24: 상대 접속 중 표시
+    renderSettingsVersions(); // v1.8.34: 내 버전·상대 버전
     if (ui.galleryOpen) renderGallery(); // v1.8.24: 갤러리를 열어 둔 채 새 사진이 오면 맞춘다
     syncSettingsInputs();
   }
@@ -3930,9 +3965,9 @@
     if (back) back.classList.remove('open');
     editState = null;
     editPhotos = [];
-    var settings = $id('settingsSheet');
     var light = $id('lightbox');
-    var otherOpen = (settings && settings.classList.contains('open')) || (light && light.classList.contains('open'));
+    var gallery = $id('gallerySheet');
+    var otherOpen = (light && light.classList.contains('open')) || (gallery && gallery.classList.contains('open'));
     if (!otherOpen) document.body.style.overflow = '';
   }
 
@@ -4256,29 +4291,71 @@
     if (r && document.activeElement !== r) r.value = cfg.supa.room || DEFAULT_ROOM;
   }
 
-  function openSettings() {
-    var sheet = $id('settingsSheet');
-    var back = $id('sheetBackdrop');
-    if (!sheet) return;
+  /* 설정은 v1.8.34부터 바텀시트가 아니라 다섯 번째 탭(#view-settings)이다.
+     탭에 들어올 때마다 아래 값들을 지금 상태로 맞춰 두고, 나가는 것은 switchTab이 맡는다. */
+  function showSettings() {
     syncSettingsInputs();
     renderSyncStatus();
     loadPushState();
     // 연결돼 있으면 '연결 설정'은 접어 두고, 아직이면 펼쳐 둔다.
     setAccordion('syncMoreToggle', 'syncMore', !syncConfigured(), '연결 설정 ▾', '연결 설정 ▴');
     setAccordion('dataMoreToggle', 'dataMore', false, '📦 데이터 백업·초기화 ▾', '📦 데이터 백업·초기화 ▴');
-    sheet.classList.add('open');
-    sheet.setAttribute('aria-hidden', 'false');
-    if (back) back.classList.add('open');
-    document.body.style.overflow = 'hidden';
+    renderSettingsVersions();
+    return true;
   }
+  /* 설정 화면에서 다른 곳으로 돌아간다(Escape). 바로 전에 보던 탭으로 — 없으면 첫 탭. */
   function closeSettings() {
-    var sheet = $id('settingsSheet');
-    var back = $id('sheetBackdrop');
-    if (!sheet) return;
-    sheet.classList.remove('open');
-    sheet.setAttribute('aria-hidden', 'true');
-    if (back) back.classList.remove('open');
-    document.body.style.overflow = '';
+    if (ui.tab !== 'settings') return false;
+    var back = (ui.lastTab && ui.lastTab !== 'settings' && C.TABS.indexOf(ui.lastTab) >= 0)
+      ? ui.lastTab : C.DEFAULT_TAB;
+    switchTab(back);
+    return true;
+  }
+
+  /* ---------- 설정 맨 아래: 내 버전 · 상대 버전 (v1.8.34) ----------
+     - 내 버전: 이 앱의 APP_VERSION(보드에 적힌 값과 다르면 stampMyVersion이 곧 맞춘다).
+     - 상대 버전: 지금 접속 중이면 presence가 실어 보낸 값, 아니면 board.versions에 남은
+       그 사람이 마지막으로 켠 버전, 아직 없으면 '확인 전'. */
+  function peerVersionNow() {
+    var other = OTHER[cfg.user] || '';
+    if (!other) return { text: '', live: false };
+    var live = C.normVersion(rtPresenceVersion(other));
+    if (live) return { text: live, live: true };
+    var saved = C.normVersion((board.versions || {})[other]);
+    return { text: saved, live: false };
+  }
+  function renderSettingsVersions() {
+    var other = OTHER[cfg.user] || '';
+    var mine = $id('myVersionLabel'), myVal = $id('myVersionValue');
+    if (mine) mine.textContent = '내 버전 (' + cfg.user + '):';
+    if (myVal) { myVal.textContent = APP_VERSION; myVal.removeAttribute('data-unknown'); }
+    var peer = $id('peerVersionLabel'), peerVal = $id('peerVersionValue');
+    if (peer) peer.textContent = '상대 버전 (' + (other || '상대') + '):';
+    if (peerVal) {
+      var v = peerVersionNow();
+      peerVal.textContent = v.text || '확인 전';
+      if (v.text) peerVal.removeAttribute('data-unknown'); else peerVal.setAttribute('data-unknown', '1');
+      if (v.live) peerVal.setAttribute('data-live', '1'); else peerVal.removeAttribute('data-live');
+    }
+    return true;
+  }
+
+  /* 내 역할의 버전을 보드에 적는다 — 이미 같으면 아무것도 하지 않는다(불필요한 push 방지).
+     앱을 켤 때·역할을 바꿀 때·동기화로 남의 보드를 받은 뒤에 부른다. */
+  function stampMyVersion(opts) {
+    var cur = (board.versions || {})[cfg.user];
+    if (cur === APP_VERSION) return false;
+    board.versions = C.normVersions(board.versions);
+    board.versions[cfg.user] = APP_VERSION;
+    saveData();
+    renderSettingsVersions();
+    if (syncConfigured()) {
+      sync.dirty = true;
+      sync.stampPending = true; // v1.8.34: 서버에 아직 내 버전이 없으면 다음 확인 때 함께 올린다
+      if (opts && opts.immediate) syncNow({ silent: true, force: true, immediate: true });
+      else schedulePush();
+    }
+    return true;
   }
 
   /* 아코디언을 코드에서 열고 닫는다(버튼 글자·aria-expanded 도 함께). */
@@ -4408,6 +4485,7 @@
     sync.knownFp = C.boardFingerprint(board);
     sync.dirty = false;              // v1.8.32: 서버와 같은 상태라는 표시
     sync.sigs = boardSigs(board);    // v1.8.32: 구간별 지문도 지금 상태로
+    sync.stampPending = false;       // v1.8.34: 내 버전은 올렸거나 서버에 이미 있다
   }
   function forgetRemote() {
     sync.lastRemoteAt = '';
@@ -4611,9 +4689,18 @@
         saveData();
         renderAll();
       }
+      // v1.8.34: 새 기기·방에서 처음 받았거나 예전 앱이 버전을 지웠다면 내 버전을 다시 적는다
+      //   (이미 같으면 아무 일도 하지 않는다 → 매번 push하지 않는다).
+      stampMyVersion();
+      // v1.8.34: 내 버전은 있는데 서버에 아직 없으면 이번에 함께 올린다.
+      //   (지문에서는 버전을 빼 두었으므로 이 조건이 없으면 영영 안 올라간다.
+      //    내 역할의 버전 하나만 보므로 두 기기가 서로 올리는 되풀이는 생기지 않는다)
+      var mineHere = C.normVersion((board.versions || {})[cfg.user]);
+      var mineThere = C.normVersion(((remote && remote.versions) || {})[cfg.user]);
+      var needStampPush = !!sync.stampPending && mineHere === APP_VERSION && mineThere !== APP_VERSION;
       // v1.8.12: 쪽지를 보고 있는 중이면 지금 읽음으로 표시(상대의 '1'이 다음 동기화에 사라짐)
       var markedRead = markChatReadIfVisible();
-      if (mergedFp !== remoteFp || markedRead) {
+      if (mergedFp !== remoteFp || markedRead || needStampPush) {
         return pushRemote().then(function (pr) {
           if (epoch !== sync.epoch) return false;
           if (!pr.ok) throw new SyncError(friendlyError(pr.status, pr.data));
@@ -5055,7 +5142,8 @@
           key: String(key),
           user: String(m.user || ''),
           at: Number(m.at) || 0,
-          ref: String(m.phx_ref || m.presence_ref || '')
+          ref: String(m.phx_ref || m.presence_ref || ''),
+          ver: C.normVersion(m.ver) // v1.8.34: 상대가 켜 둔 앱 버전
         });
       }
     });
@@ -5092,7 +5180,7 @@
     joins.forEach(function (j) {
       var list = map[j.key] || [];
       for (var i = 0; i < list.length; i++) if (presenceRefOf(list[i]) === j.ref) return;
-      list.push({ user: j.user, at: j.at, phx_ref: j.ref });
+      list.push({ user: j.user, at: j.at, phx_ref: j.ref, ver: j.ver }); // v1.8.34: 버전도 함께
       map[j.key] = list;
     });
     rt.presence.map = map;
@@ -5114,10 +5202,32 @@
     });
   }
 
+  /* v1.8.34: 지금 접속 중인 상대가 알려 온 앱 버전(presence track의 ver). 없으면 ''. */
+  function rtPresenceVersion(user) {
+    var who = String(user || '');
+    if (!who) return '';
+    var map = rt.presence.map || {};
+    var best = '', bestAt = -1;
+    Object.keys(map).forEach(function (k) {
+      var metas = map[k] || [];
+      for (var i = 0; i < metas.length; i++) {
+        var m = metas[i];
+        if (String(m.user || '') !== who) continue;
+        var v = C.normVersion(m.ver);
+        if (!v) continue;
+        var at = Number(m.at) || 0;
+        if (at > bestAt) { best = v; bestAt = at; }
+      }
+    });
+    return best;
+  }
+
   function rtPresenceChanged() {
     var on = rt.state === 'joined' && rtPeerOnline();
     rt.presence.on = on;
     renderPresence();
+    // v1.8.34: 상대가 붙거나 떠나면 설정 탭의 '상대 버전'도 바로 맞춘다.
+    renderSettingsVersions();
     return on;
   }
 
@@ -5139,6 +5249,7 @@
     rt.presence.tracked = false;
     rt.presence.user = '';
     renderPresence();
+    renderSettingsVersions(); // v1.8.34: 접속이 끊기면 저장된 마지막 버전으로 돌아간다
     return true;
   }
 
@@ -5149,7 +5260,7 @@
     var ok = rtSendMsg({
       topic: rtTopic(),
       event: 'presence',
-      payload: { type: 'presence', event: 'track', payload: { user: cfg.user, at: Date.now() } },
+      payload: { type: 'presence', event: 'track', payload: { user: cfg.user, at: Date.now(), ver: APP_VERSION } },
       ref: String(rt.ref),
       join_ref: rt.joinRef
     });
@@ -5701,7 +5812,7 @@
 
   function enablePush() {
     if (push.busy) return;
-    if (!syncConfigured()) { toast('먼저 실시간 동기화를 저장해 주세요'); openSettings(); return; }
+    if (!syncConfigured()) { toast('먼저 실시간 동기화를 저장해 주세요'); switchTab('settings'); return; }
     if (!pushSupported()) { toast('이 브라우저에서는 푸시 알림을 쓸 수 없어요'); setPushUI('unsupported'); return; }
     if (isIos() && !isStandalone()) {
       setPushUI('ios');
@@ -6326,8 +6437,9 @@
 
   function switchTab(tab) {
     if (!tab) return;
-    if (tab === 'settings') { openSettings(); return; }
     if (C.TABS.indexOf(tab) < 0) return;
+    // v1.8.34: 설정도 다른 탭과 똑같이 다룬다(시트를 여는 게 아니라 화면을 바꾸는 것).
+    if (tab !== ui.tab) ui.lastTab = ui.tab; // 설정에서 Escape로 돌아갈 곳
     // v1.8.31: 채팅을 떠나면 미니 수정창은 접는다(저장하지 않은 글은 버린다).
     if (tab !== 'notes' && noteEditOpen()) closeNoteEdit();
     ui.tab = tab;
@@ -6340,10 +6452,13 @@
       var on = b.getAttribute('data-tab') === tab;
       b.classList.toggle('active', on);
       if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+      // v1.8.34: 탭패널의 활성 표시도 함께 맞춘다(설정 포함 모든 탭).
+      if (on) b.setAttribute('aria-selected', 'true'); else b.setAttribute('aria-selected', 'false');
     });
     rememberTab(tab);
     // v1.8.20: 탭에 들어오면 그때까지 남아 있던 알림은 지운다(이미 본 것).
     clearBoardNotifications();
+    if (tab === 'settings') showSettings(); // v1.8.34: 설정 상태·버전을 지금 값으로
     if (tab === 'notes') {
       markNotesSeen();
       // v1.8.12: 쪽지를 열면 그 자리에서 읽음으로 남기고(상대 기기의 '1' 제거) 바로 동기화
@@ -6426,6 +6541,7 @@
         if (push.sub) savePushSubscription(push.sub).then(null, function () { /* 구독이 없으면 그만 */ });
         // ‘내 담당’ 필터·배지도 지금 사용자를 따라가므로 목록까지 다시 그린다.
         renderAll();
+        stampMyVersion(); // v1.8.34: 바꾼 역할의 버전도 보드에 남긴다
         toast('지금 사용자: ' + cfg.user);
       });
     });
@@ -6818,9 +6934,7 @@
       });
     }
 
-    // 설정 시트
-    $id('sheetClose').addEventListener('click', closeSettings);
-    $id('sheetBackdrop').addEventListener('click', closeSettings);
+    // v1.8.34: 설정은 탭이라 닫기(×)·배경 클릭 없이 탭바로만 오간다.
 
     // 항목 수정 시트
     if ($id('editClose')) $id('editClose').addEventListener('click', closeEditSheet);
@@ -7028,6 +7142,7 @@
         board = C.emptyBoard();
         saveData();
         renderAll();
+        stampMyVersion(); // v1.8.34: 새 방에도 내 버전을 적어 둔다
       }
       newSyncEpoch(); // 방을 바꾸기 전에 시작한 동기화 응답은 버린다
       sync.state = 'syncing';
@@ -7253,8 +7368,11 @@
     // v1.8.31: 채팅 미니 수정창이 떠 있거나 고친 글이 남아 있으면 아직 입력 중이다.
     if (noteEditOpen()) return true;
     // v1.8.33: 고른 사진이 변환 중이거나, 사진이 준비되기 전에 보낸 쪽지가 있으면 아직 작업 중이다.
-    if (notePicker.length > 0 || pendingSends.length > 0) return true;    if (isPanelOpen('editSheet') || isPanelOpen('editDialog')
-      || isPanelOpen('settingsSheet') || isPanelOpen('lightbox') || isPanelOpen('gallerySheet')) return true;
+    if (notePicker.length > 0 || pendingSends.length > 0) return true;
+    if (isPanelOpen('editSheet') || isPanelOpen('editDialog')
+      || isPanelOpen('lightbox') || isPanelOpen('gallerySheet')) return true;
+    // v1.8.34: 설정 탭(연결 설정·방 코드 입력 중일 수 있음)에서는 자동 새로 고침을 미룬다.
+    if (ui.tab === 'settings') return true;
     var confirmBox = $id('confirmDialog');
     if (confirmBox && confirmBox.hidden === false) return true;
     /* 할 일·데이트·기념일의 한 줄 추가 입력칸에 쓰던 글이 있으면 아직 입력 중이다. */
@@ -7335,6 +7453,14 @@
     outboxLoad(); // v1.8.24: 지난번에 못 보낸 쪽지가 있으면 이어서 보낸다
     renderAll();
     bind();
+    // v1.8.34: 앱을 켤 때 내 역할의 버전을 보드에 적는다(이미 같으면 아무 일도 없음).
+    stampMyVersion();
+    // v1.8.34: 시스템 테마를 쓰는 중에 기기 화면이 바뀌면 웹뷰 배경·theme-color도 따라간다.
+    try {
+      var mqDark = root.matchMedia && root.matchMedia('(prefers-color-scheme: dark)');
+      if (mqDark && mqDark.addEventListener) mqDark.addEventListener('change', function () { applyTheme(themeMode()); });
+      else if (mqDark && mqDark.addListener) mqDark.addListener(function () { applyTheme(themeMode()); });
+    } catch (eMq) { /* 무시 */ }
     renderThemeButtons();
     handleShareLink();
 
@@ -7348,7 +7474,8 @@
       saved: readLS(LS_TAB)
     });
     // 앱 바로가기(manifest shortcuts)에서 ?tab=settings 로 들어오는 경우
-    if (wanted === 'settings' && !C.parseTabHash(location.hash)) openSettings();
+    // v1.8.34: 설정도 탭이므로 resolveInitialTab이 ?tab=settings·#tab=settings를 그대로 고른다.
+    //   (예전에는 시트를 여는 특별 처리였는데, 이제 switchTab이 화면을 바꾼다)
     // v1.8.19: 반응·답장 알림은 그 쪽지로 바로 연다(#tab=notes&n=<id>).
     //   switchTab이 주소를 #tab=notes로 정리하므로 id는 미리 잡아 둔다.
     var anchorId = noteAnchorId(location.hash);
@@ -7804,7 +7931,31 @@
           var el = $id('notePresence');
           var dot = el && el.querySelector ? el.querySelector('.dot') : null;
           return dot ? 1 : 0;
-        }
+        },
+        /* v1.8.34: presence가 실어 보낸 상대 앱 버전 */
+        version: rtPresenceVersion
+      },
+      /* v1.8.34: 설정 탭 · 버전 표시 점검용 */
+      version: {
+        app: function () { return APP_VERSION; },
+        mine: function () { return APP_VERSION; },
+        stamp: stampMyVersion,
+        peer: function () { return peerVersionNow(); },
+        stored: function (u) { return (board.versions || {})[u || OTHER[cfg.user]] || ''; },
+        all: function () { return C.normVersions(board.versions); },
+        render: renderSettingsVersions,
+        myText: function () { var e = $id('myVersionValue'); return e ? e.textContent : ''; },
+        peerText: function () { var e = $id('peerVersionValue'); return e ? e.textContent : ''; },
+        peerLabel: function () { var e = $id('peerVersionLabel'); return e ? e.textContent : ''; },
+        myLabel: function () { var e = $id('myVersionLabel'); return e ? e.textContent : ''; }
+      },
+      /* v1.8.34: 설정 탭 전환 점검용 */
+      settings: {
+        show: showSettings,
+        close: closeSettings,
+        tab: function () { var v = $id('view-settings'); return !!(v && v.classList.contains('active')); },
+        btnActive: function () { var b = document.querySelector('[data-tab="settings"]'); return !!(b && b.classList.contains('active')); },
+        btnSelected: function () { var b = document.querySelector('[data-tab="settings"]'); return b ? b.getAttribute('aria-selected') : null; }
       },
       /* v1.8.24: 고화질 사진 · Storage 업로드 점검용 */
       photo: {
