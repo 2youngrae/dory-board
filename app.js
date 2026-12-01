@@ -27,6 +27,9 @@
   var PHOTO_MAX_SIDE = 1600;
   var PHOTO_QUALITY = 0.82;
   var PHOTO_TARGET = 450000;
+  /* v1.8.28: 여러 장을 붙일 때 한 장씩 줄 세우지 않고 동시에 준비하는 장수.
+     (6장을 순서대로 처리하면 6배가 걸리고, 그동안 다른 장은 시작도 못 했다) */
+  var PHOTO_PARALLEL = 3;
   /* 목표에 못 미치면 한 단계씩 낮춰 다시 뽑는다(느린 회선·큰 원본 대비). */
   var PHOTO_TRIES = [
     [PHOTO_MAX_SIDE, PHOTO_QUALITY],
@@ -74,6 +77,9 @@
   var editState = null; // v1.7: 수정 중인 항목 { sec, id, owner, yearly, place, results, seq }
   var sync = { timer: null, pushTimer: null, inFlight: false, state: 'local', detail: '', lastError: '',
     lastRemoteAt: '', lastRemoteRoom: '', knownFp: '', epoch: 0,
+    inFlightPromise: null, // v1.8.28: 지금 도는 동기화의 약속(끝나면 기다리던 요청을 이어서 실행)
+    pendingChain: null,    // v1.8.28: 끝나기를 기다렸다가 한 번 더 맞추는 후속 동기화
+    pendingSync: false,    // v1.8.28: 그 후속 동기화가 대기 중인지
     pollMs: 0 }; // v1.8.23: 지금 도는 확인 주기(Realtime 연결 상태에 따라 30초/5초)
 
   /* ================= 저장 ================= */
@@ -581,7 +587,26 @@
     });
   }
 
+  /* 파일을 가리키는 blob 주소(URL.createObjectURL). 못 만들면 빈 값 → 예전 길로 간다. */
+  function objectUrlOf(file) {
+    try {
+      var U = root.URL;
+      if (U && typeof U.createObjectURL === 'function') return String(U.createObjectURL(file) || '');
+    } catch (e) { /* createObjectURL 미지원·실패 */ }
+    return '';
+  }
+
+  function revokeObjectUrl(url) {
+    try {
+      var U = root.URL;
+      if (url && U && typeof U.revokeObjectURL === 'function') U.revokeObjectURL(url);
+    } catch (e) { /* 무시 */ }
+  }
+
   /* 사진 한 장을 1600px 이하 WebP/JPEG data URL로 만든다.
+     0) v1.8.28: HEIC가 아닌 일반 사진은 파일을 base64 문자열로 읽지 않고
+        URL.createObjectURL로 바로 디코딩한다(원본의 약 1.33배 문자열을 만들지 않아
+        큰 사진에서 메모리·시간이 크게 줄어든다).
      1) 브라우저가 직접 읽으면(아이폰 사파리 등) 그대로 줄인다.
      2) HEIC/HEIF를 못 읽으면 변환 라이브러리를 그때 불러 JPEG로 바꾼 뒤 줄인다.
      저장 형식은 항상 WebP/JPEG라 core의 safePhoto 정책(래스터만 허용)은 그대로다. */
@@ -592,6 +617,26 @@
     var heic = isHeicFile(file);
     if (type && type.indexOf('image/') !== 0 && !heic) return Promise.resolve('');
     var onConvert = (opts && opts.onConvert) || function () {};
+    // HEIC는 브라우저가 못 읽는 경우가 많아 변환 라이브러리 길(파일 읽기)을 그대로 쓴다.
+    if (!heic) {
+      var blobUrl = objectUrlOf(file);
+      if (blobUrl) {
+        return shrinkPhoto(blobUrl, 0).then(function (shrunk) {
+          revokeObjectUrl(blobUrl);
+          var kept = C.safePhoto(shrunk);
+          if (kept) return kept;
+          return preparePhotoData(file, false, onConvert); // 못 줄였으면 예전 길로 한 번 더
+        }, function () {
+          revokeObjectUrl(blobUrl);
+          return preparePhotoData(file, false, onConvert);
+        });
+      }
+    }
+    return preparePhotoData(file, heic, onConvert);
+  }
+
+  /* 파일 → data URL → 축소 (createObjectURL을 못 쓰는 환경·HEIC 폴백) */
+  function preparePhotoData(file, heic, onConvert) {
     var original = '';
     return readAsDataURL(file).then(function (dataUrl) {
       original = dataUrl;
@@ -607,6 +652,45 @@
         });
       });
     }).then(null, function () { return ''; });
+  }
+
+  /* 사진 여러 장을 동시에(최대 PHOTO_PARALLEL장) 준비한다(v1.8.28).
+     한 장이 끝날 때마다 onDone(고른 순서 번호, url)을 부르고, 모두 끝나면 onAll()을 부른다.
+     준비가 끝난 장은 부르는 쪽이 곧바로 미리보기에 그려, 다 끝나기를 기다리지 않는다. */
+  function preparePhotoList(list, onDone, onAll, optsFor) {
+    return new Promise(function (resolve) {
+      var next = 0, live = 0, left = list.length, ended = false;
+      function land(i, url) {
+        live--;
+        left--;
+        try { onDone(i, url); } catch (e) { /* 무시 */ }
+        pump();
+        if (!left && !ended) {
+          ended = true;
+          if (onAll) onAll();
+          resolve(true);
+        }
+      }
+      function pump() {
+        while (live < PHOTO_PARALLEL && next < list.length) {
+          var idx = next;
+          next++;
+          live++;
+          (function (i) {
+            preparePhoto(list[i], optsFor ? optsFor(i) : undefined).then(function (url) {
+              land(i, url);
+            }, function () { land(i, ''); });
+          })(idx);
+        }
+      }
+      if (!left) {
+        ended = true;
+        if (onAll) onAll();
+        resolve(true);
+        return;
+      }
+      pump();
+    });
   }
 
   /* ================= 고화질 사진 → Supabase Storage (v1.8.24) =================
@@ -796,17 +880,14 @@
     }
     var added = 0;
     if (btn) btn.disabled = true;
-    function step(i) {
-      if (i >= list.length) {
-        if (btn) btn.disabled = false;
-        renderNotePhotoStrip();
-        if (added) toast(added === 1 ? '사진 1장을 붙였어요' : '사진 ' + added + '장을 붙였어요');
-        else toast('사진을 넣지 못했어요. 다른 사진으로 해 보세요');
-        return;
-      }
-      preparePhoto(list[i], {
-        onConvert: function () { if (btn) btn.setAttribute('aria-label', '사진 변환 중…'); }
-      }).then(function (url) {
+    /* v1.8.28: 여러 장을 동시에 준비하되, 미리보기에는 고른 순서대로 채운다.
+       (예전에는 한 장씩 끝나기를 기다려 6장이면 6배가 걸렸다) */
+    var ready = new Array(list.length);
+    var head = 0;
+    function drawReady() {
+      while (head < ready.length && ready[head] !== undefined) {
+        var url = ready[head];
+        head++;
         if (url && notePicker.length < C.NOTE_PHOTOS_MAX) {
           notePicker.push(url);
           added++;
@@ -814,10 +895,19 @@
           // v1.8.24: 원격 방이면 고화질 원본을 Storage로 올려 주소로 바꾼다(실패하면 data URL 유지).
           upgradePhotoInList(notePicker, url, renderNotePhotoStrip);
         }
-        step(i + 1);
-      });
+      }
     }
-    step(0);
+    preparePhotoList(list, function (i, url) {
+      ready[i] = url;
+      drawReady();
+    }, function () {
+      if (btn) btn.disabled = false;
+      renderNotePhotoStrip();
+      if (added) toast(added === 1 ? '사진 1장을 붙였어요' : '사진 ' + added + '장을 붙였어요');
+      else toast('사진을 넣지 못했어요. 다른 사진으로 해 보세요');
+    }, function () {
+      return { onConvert: function () { if (btn) btn.setAttribute('aria-label', '사진 변환 중…'); } };
+    });
   }
 
   function takeNotePhotos() {
@@ -863,18 +953,26 @@
       toast('사진은 ' + C.NOTE_PHOTOS_MAX + '장까지라 ' + room + '장만 붙였어요');
       list = list.slice(0, room);
     }
-    function step(i) {
-      if (i >= list.length) { renderEditPhotoStrip(); return; }
-      preparePhoto(list[i]).then(function (url) {
+    /* v1.8.28: 쪽지와 같은 방식 — 동시에 준비하고 고른 순서대로 미리보기에 채운다. */
+    var ready = new Array(list.length);
+    var head = 0;
+    function drawReady() {
+      while (head < ready.length && ready[head] !== undefined) {
+        var url = ready[head];
+        head++;
         if (url && editPhotos.length < C.NOTE_PHOTOS_MAX) {
           editPhotos.push(url);
           renderEditPhotoStrip();
           upgradePhotoInList(editPhotos, url, renderEditPhotoStrip);
         }
-        step(i + 1);
-      });
+      }
     }
-    step(0);
+    preparePhotoList(list, function (i, url) {
+      ready[i] = url;
+      drawReady();
+    }, function () {
+      renderEditPhotoStrip();
+    });
   }
 
   /* 목록 카드의 작은 썸네일 (누르면 크게 보기)
@@ -2590,7 +2688,8 @@
     ui.reactOpen = '';
     board = C.updateItem(board, 'notes', id, { reactions: reactions }, Date.now());
     chatKeepScroll = true;
-    try { commit(); } finally { chatKeepScroll = false; }
+    // v1.8.28: 반응은 상대가 바로 보아야 하는 변경 — 900ms를 기다리지 않고 바로 올린다.
+    try { commit({ immediate: true }); } finally { chatKeepScroll = false; }
     if (after && after !== before) notifyReaction(it, after);
     return true;
   }
@@ -2644,7 +2743,17 @@
     board = C.normalizeBoard(board);
     saveData();
     renderAll();
-    if (!(opts && opts.silent) && syncConfigured()) schedulePush();
+    if (opts && opts.silent) return;
+    if (!syncConfigured()) return;
+    /* v1.8.28: immediate — 쪽지·반응처럼 상대가 곧 보아야 하는 변경은 900ms 디바운스를
+       기다리지 않고 바로 올린다(도는 동기화가 있으면 끝나자마자 이어서). */
+    if (opts && opts.immediate) {
+      clearTimeout(sync.pushTimer);
+      sync.pushTimer = 0;
+      syncNow({ silent: true, force: true, immediate: true });
+      return;
+    }
+    schedulePush();
   }
   function addItem(sec, data, opts) {
     var now = Date.now();
@@ -3494,6 +3603,9 @@
   function newSyncEpoch() {
     sync.epoch = (sync.epoch || 0) + 1;
     sync.inFlight = false;
+    sync.inFlightPromise = null;
+    sync.pendingChain = null;
+    sync.pendingSync = false;
     return sync.epoch;
   }
 
@@ -3527,11 +3639,20 @@
       if (!opts.silent) toast('먼저 Supabase 정보를 저장해 주세요');
       return Promise.resolve(false);
     }
-    if (sync.inFlight) return Promise.resolve(false);
+    if (sync.inFlight) {
+      /* v1.8.28: 지금 도는 동기화가 있으면
+         - 조용한 확인(폴링)은 그냥 건너뛴다(다음 차례에 한다).
+         - force·immediate(상대 신호, 쪽지 전송, 즉시 반영)는 버리지 않고
+           도는 동기화가 끝마치는 대로 이어서 실행하고 그 실제 결과를 돌려준다.
+         예전에는 false를 돌려줘서, 그 사이 들어온 상대 신호는 사라지고
+         전송 대기열의 쪽지는 '전송 대기 중'에 갇혔다. */
+      if (!(opts.force === true || opts.immediate === true)) return Promise.resolve(false);
+      return syncWhenIdle(opts);
+    }
     sync.inFlight = true;
     var epoch = sync.epoch;
     setSyncState('syncing');
-    return runSync(opts, epoch).then(function (v) {
+    var running = runSync(opts, epoch).then(function (v) {
       if (epoch === sync.epoch) sync.inFlight = false;
       return v;
     }, function (err) {
@@ -3542,6 +3663,23 @@
       if (!opts.silent) toast(sync.lastError);
       return false;
     });
+    sync.inFlightPromise = running;
+    return running;
+  }
+
+  /* 도는 동기화가 끝나기를 기다렸다가 바로 한 번 더 맞추고, 그 실제 결과를 돌려준다.
+     기다리는 요청이 여럿이면 한 번의 후속 동기화로 합친다(결과는 모두 같은 값). */
+  function syncWhenIdle(opts) {
+    if (sync.pendingChain) return sync.pendingChain;
+    sync.pendingSync = true;
+    var wait = sync.inFlightPromise || Promise.resolve(true);
+    function next() {
+      if (sync.pendingChain === chain) { sync.pendingChain = null; sync.pendingSync = false; }
+      return syncNow(opts);
+    }
+    var chain = wait.then(next, next);
+    sync.pendingChain = chain;
+    return chain;
   }
 
   function runSync(opts, epoch) {
@@ -4909,12 +5047,18 @@
     outbox.busy = true;
     if (outbox.timer) { clearTimeout(outbox.timer); outbox.timer = 0; }
     var sent = 0;
+    var stopped = false; // 한 건이라도 실패해 멈췄는지
     var queue = outbox.items.slice();
     function finish() {
       outbox.busy = false;
       outbox.sending = '';
       if (ui.tab === 'notes') renderNotes();
-      if (outbox.items.length) outboxSchedule(OUTBOX_RETRY_MS);
+      if (outbox.items.length) {
+        /* v1.8.28: 보내는 도중에 들어온 쪽지가 있으면 15초를 기다리지 않고 바로 이어서 보낸다.
+           (실패해서 멈춘 것이면 예전처럼 잠시 뒤 다시 해 본다) */
+        if (sent > 0 && !stopped) { outbox.timer = 0; flushOutbox(); }
+        else outboxSchedule(OUTBOX_RETRY_MS);
+      }
       return sent;
     }
     function step(i) {
@@ -4927,7 +5071,7 @@
       outbox.sending = entry.id;
       if (ui.tab === 'notes') renderNotes();
       return pushNoteNow(item, entry).then(function (ok) {
-        if (!ok) return undefined; // 여기서 멈춘다(다음 기회에 앞의 것부터)
+        if (!ok) { stopped = true; return undefined; } // 여기서 멈춘다(다음 기회에 앞의 것부터)
         outboxDrop(entry.id);
         sent++;
         return step(i + 1);
@@ -6054,7 +6198,14 @@
         knownFp: function () { return sync.knownFp; },
         forget: forgetRemote,
         pull: pullRemote,
-        stamp: pullRemoteStamp
+        stamp: pullRemoteStamp,
+        /* v1.8.28: 즉시 반영·대기 후 재동기화 점검용 */
+        commit: commit,
+        schedule: schedulePush,
+        busy: function () { return !!sync.inFlight; },
+        pending: function () { return !!sync.pendingSync; },
+        chain: function () { return !!sync.pendingChain; },
+        promise: function () { return !!sync.inFlightPromise; }
       },
       /* v1.8.11: 헤더 날짜·날씨 */
       dateWeather: {
@@ -6227,6 +6378,7 @@
         return C.safePhotos(notePicker);
       },
       pickNotePhotos: pickNotePhotos,
+      pickEditPhotos: pickEditPhotos,
       preparePhoto: preparePhoto,
       shrinkPhoto: shrinkPhoto,
       isHeicFile: isHeicFile,
@@ -6322,6 +6474,7 @@
         send: rtSendMsg,
         broadcast: rtBroadcast,
         sync: rtSendSync,
+        peerSync: rtOnPeerSync, // v1.8.28: 상대 신호 수신 점검용
         beat: rtHeartbeat,
         msg: rtOnMessage,
         raw: rtOnRaw,
@@ -6395,7 +6548,11 @@
         safe: C.safePhoto,
         entries: function () { return C.photoEntries(board); },
         uploadUrl: function () { return sbBase() + '/functions/v1/' + UPLOAD_FN; },
-        maxUploadLen: UPLOAD_MAX_LEN
+        maxUploadLen: UPLOAD_MAX_LEN,
+        /* v1.8.28: 여러 장 동시 준비(createObjectURL) 점검용 */
+        parallel: PHOTO_PARALLEL,
+        prepareList: preparePhotoList,
+        objectUrl: objectUrlOf
       },
       /* v1.8.24: 오프라인 전송 대기열 점검용 */
       outbox: {
