@@ -53,7 +53,8 @@
   var ui = {
     tab: 'shopping', shopOwner: '아무나', shopRemindTo: '모두', annYearly: true, installPrompt: null, photos: {},
     shopFilter: 'all', planFilter: 'all', doneOpen: false, // v1.7: 필터 · 완료 접기 상태
-    reactOpen: '', replyTo: null // v1.8.19: 이모지 고르개를 연 쪽지 id · 답장 중인 원본 인용 스냅샷
+    reactOpen: '', replyTo: null, // v1.8.19: 이모지 고르개를 연 쪽지 id · 답장 중인 원본 인용 스냅샷
+    shopRepeat: { freq: 'none', days: [], day: 1 } // v1.8.22: 추가 폼의 반복 초안
   };
   var editState = null; // v1.7: 수정 중인 항목 { sec, id, owner, yearly, place, results, seq }
   var sync = { timer: null, pushTimer: null, inFlight: false, state: 'local', detail: '', lastError: '',
@@ -381,6 +382,60 @@
      사파리에서 안전하게, 기기 지역 시각 그대로). */
   function remindFromInput(value) {
     return C.normRemindAt(value);
+  }
+
+  /* ================= 반복 할 일 (v1.8.22) =================
+     추가 폼(＋ 옵션)과 수정 시트가 같은 모양을 쓴다: 안 함 · 매일 · 매주 · 매달
+     매주는 요일 칩(일~토) 다중 선택, 매달은 1~31일 고르기. */
+  var REPEAT_OPTIONS = [['none', '안 함'], ['daily', '매일'], ['weekly', '매주'], ['monthly', '매달']];
+  var DAY_LABELS = ['일', '월', '화', '수', '목', '금', '토'];
+
+  /* 매달 날짜 입력값을 1~31로 다듬는다 */
+  function repeatDayValue(v) {
+    var d = Math.floor(Number(v));
+    if (!isFinite(d)) return 1;
+    return d < 1 ? 1 : (d > 31 ? 31 : d);
+  }
+
+  /* 1~31일 <option> 채우기(폼의 select는 비어 있게 두고 앱이 채운다) */
+  function fillRepeatDaySelect(el) {
+    if (!el || (el.childNodes && el.childNodes.length)) return;
+    for (var i = 1; i <= 31; i++) {
+      var o = document.createElement('option');
+      o.value = String(i);
+      o.textContent = i + '일';
+      el.appendChild(o);
+    }
+  }
+
+  /* 추가 폼의 반복 초안(ui.shopRepeat)을 반복 값으로 */
+  function shopRepeatValue() {
+    var d = ui.shopRepeat;
+    if (!d) return null;
+    if (d.freq === 'daily') return { freq: 'daily' };
+    if (d.freq === 'weekly') return { freq: 'weekly', days: d.days.slice() };
+    if (d.freq === 'monthly') return { freq: 'monthly', day: d.day };
+    return null;
+  }
+
+  /* 추가 폼의 반복 UI를 초안에 맞춰 다시 그린다(숨김·눌림·날짜값) */
+  function renderShopRepeatDraft() {
+    var d = ui.shopRepeat;
+    setPressed('#shopRepeat [data-repeat]', 'data-repeat', d.freq);
+    Array.prototype.forEach.call(document.querySelectorAll('#shopRepeatDays [data-day]'), function (btn) {
+      var day = Number(btn.getAttribute('data-day'));
+      btn.setAttribute('aria-pressed', d.days.indexOf(day) >= 0 ? 'true' : 'false');
+    });
+    var daysRow = $id('shopRepeatDaysRow'), dayRow = $id('shopRepeatDayRow');
+    if (daysRow) daysRow.hidden = d.freq !== 'weekly';
+    if (dayRow) dayRow.hidden = d.freq !== 'monthly';
+    var sel = $id('shopRepeatDay');
+    if (sel) sel.value = String(d.day);
+  }
+
+  function resetShopRepeatDraft() {
+    ui.shopRepeat = { freq: 'none', days: [], day: ui.shopRepeat ? ui.shopRepeat.day : 1 };
+    renderShopRepeatDraft();
   }
 
   /* ================= 사진 1장 첨부 ================= */
@@ -1593,6 +1648,8 @@
     });
     var meta = h('div', { className: 'meta' }, [
       h('span', { className: 'chip owner-' + it.owner, text: it.owner === '아무나' ? '🙋 아무나' : it.owner }),
+      // v1.8.22: 반복 배지 — 🔁 매주 수 · 🔁 매달 15일 · 🔁 매일
+      it.repeat ? h('span', { className: 'chip repeat', text: '🔁 ' + C.formatRepeatLabel(it.repeat) }) : null,
       it.remindAt && !it.done ? h('span', {
         className: 'chip remind',
         text: '⏰ ' + fmtRemind(it.remindAt) + ' · ' + (it.remindTo || '모두')
@@ -1605,7 +1662,7 @@
       attrs: { type: 'button', 'aria-label': (it.name || '항목') + ' 수정·삭제' },
       on: { click: function () { openEdit('shopping', it.id); } }
     });
-    return h('div', { className: 'item' + (it.done ? ' done' : '') }, [
+    return h('div', { className: 'item' + (it.done ? ' done' : ''), attrs: { 'data-item': it.id } }, [
       check,
       photoThumb(it.photo, it.name),
       h('div', { className: 'grow' }, [h('div', { className: 'title', text: it.name }), meta]),
@@ -1660,9 +1717,36 @@
   function toggleShopping(id) {
     var it = findItem('shopping', id);
     if (!it) return;
+    var wasDone = !!it.done;
     it.done = !it.done;
     it.updatedAt = Date.now();
+    // v1.8.22: 반복 항목을 완료하면 같은 내용의 다음 회차를 미완료로 만든다.
+    if (!wasDone && it.done) spawnRepeatNext(it, it.updatedAt);
     commit();
+  }
+
+  /* 지워지지 않은 항목이 있는지 */
+  function hasLiveItem(sec, id) {
+    var arr = board[sec] || [];
+    for (var i = 0; i < arr.length; i++) {
+      if (arr[i].id === id && !arr[i].deleted) return true;
+    }
+    return false;
+  }
+
+  /* 반복 항목의 다음 회차 만들기(v1.8.22).
+     이미 그 회차가 목록에 있으면(두 기기가 동시에 완료·체크 풀었다 다시 체크) 새로 만들지 않는다.
+     다음 회차 id는 부모 id와 날짜로 고정되므로 같은 회차가 두 개 생기지 않는다. */
+  function spawnRepeatNext(it, now) {
+    if (!it || !it.repeat) return null;
+    var child = C.spawnNextRepeatTodo(it, now);
+    if (!child) return null;
+    if (hasLiveItem('shopping', child.id)) return null;
+    board.shopping.push(child);
+    it.repeatSpawned = true;
+    var nextKey = C.nextRepeatDate(it.repeat, C.todayKey(now));
+    if (nextKey) toast('🔁 ' + C.formatRepeatLabel(it.repeat) + ' · 다음 회차 ' + C.formatDateKo(nextKey));
+    return child;
   }
 
   function clearCompletedShopping() {
@@ -2460,6 +2544,86 @@
     return editField('⏰ 알림 (선택)', h('div', {}, [input, toRow]));
   }
 
+  /* 반복(선택, v1.8.22): 안 함 · 매일 · 매주(요일 칩) · 매달(1~31일) */
+  function renderEditRepeat() {
+    var st = editState;
+    var freqBtns = REPEAT_OPTIONS.map(function (o) {
+      return h('button', {
+        text: o[1],
+        attrs: { type: 'button', 'data-repeat': o[0], 'aria-pressed': st.repeatFreq === o[0] ? 'true' : 'false' },
+        on: {
+          click: function () {
+            // 매주로 바꿀 때 요일을 하나도 안 골랐으면 오늘 요일을 켜 둔다(빈 요일이 저장되지 않게).
+            if (o[0] === 'weekly' && !st.repeatDays.length) {
+              var w = C.weekdayOfKey(C.todayKey());
+              st.repeatDays = [w < 0 ? 0 : w];
+            }
+            st.repeatFreq = o[0];
+            sync();
+          }
+        }
+      });
+    });
+    var dayBtns = DAY_LABELS.map(function (label, day) {
+      return h('button', {
+        text: label,
+        attrs: { type: 'button', 'data-day': String(day), 'aria-pressed': st.repeatDays.indexOf(day) >= 0 ? 'true' : 'false' },
+        on: {
+          click: function () {
+            var i = st.repeatDays.indexOf(day);
+            if (i >= 0) {
+              // 요일은 하나 이상 남긴다(모두 끄면 반복 규칙이 사라짐).
+              if (st.repeatDays.length === 1) { toast('요일을 하나 이상 골라 주세요'); return; }
+              st.repeatDays.splice(i, 1);
+            } else {
+              st.repeatDays.push(day);
+            }
+            st.repeatDays.sort(function (a, b) { return a - b; });
+            sync();
+          }
+        }
+      });
+    });
+    var daysRow = h('div', { className: 'repeat-pick', attrs: { id: 'editRepeatDaysRow' } }, [
+      h('span', { className: 'remind-label', text: '요일' }),
+      h('div', { className: 'seg days', attrs: { role: 'group', 'aria-label': '반복 요일', id: 'editRepeatDays' } }, dayBtns)
+    ]);
+    var daySel = h('select', { attrs: { id: 'editRepeatDay', 'aria-label': '매달 반복 날짜' } });
+    fillRepeatDaySelect(daySel);
+    daySel.value = String(st.repeatDay);
+    daySel.addEventListener('change', function () { st.repeatDay = repeatDayValue(daySel.value); });
+    var dayRow = h('div', { className: 'repeat-pick', attrs: { id: 'editRepeatDayRow' } }, [
+      h('span', { className: 'remind-label', text: '날짜' }),
+      daySel
+    ]);
+    function sync() {
+      freqBtns.forEach(function (b) {
+        b.setAttribute('aria-pressed', b.getAttribute('data-repeat') === st.repeatFreq ? 'true' : 'false');
+      });
+      dayBtns.forEach(function (b) {
+        b.setAttribute('aria-pressed', st.repeatDays.indexOf(Number(b.getAttribute('data-day'))) >= 0 ? 'true' : 'false');
+      });
+      daysRow.hidden = st.repeatFreq !== 'weekly';
+      dayRow.hidden = st.repeatFreq !== 'monthly';
+    }
+    sync();
+    return editField('🔁 반복 (선택)', h('div', { className: 'repeat-edit' }, [
+      h('div', { className: 'seg', attrs: { role: 'group', 'aria-label': '반복', id: 'editRepeat' } }, freqBtns),
+      daysRow,
+      dayRow
+    ]));
+  }
+
+  /* 수정 시트의 반복 값을 저장할 모양으로(반복 끄면 null → core가 키를 지운다) */
+  function editRepeatValue() {
+    var st = editState;
+    if (!st) return null;
+    if (st.repeatFreq === 'daily') return { freq: 'daily' };
+    if (st.repeatFreq === 'weekly') return { freq: 'weekly', days: st.repeatDays.slice() };
+    if (st.repeatFreq === 'monthly') return { freq: 'monthly', day: st.repeatDay };
+    return null;
+  }
+
   function renderEditBody() {
     var body = $id('editBody');
     if (!body || !editState) return;
@@ -2473,9 +2637,14 @@
     if (sec === 'shopping') {
       editState.owner = it.owner;
       editState.remindTo = it.remindTo || '모두';
+      var rp = C.normRepeat(it.repeat);
+      editState.repeatFreq = rp ? rp.freq : 'none';
+      editState.repeatDays = (rp && rp.freq === 'weekly') ? rp.days.slice() : [];
+      editState.repeatDay = (rp && rp.freq === 'monthly') ? rp.day : 1;
       body.appendChild(editField('할 일', editInput('editName', { value: it.name, maxlength: 80, placeholder: '할 일', aria: '할 일' })));
       body.appendChild(editField('담당자', renderEditSeg(sec, it)));
       body.appendChild(editField('메모 (선택)', editInput('editMemo', { value: it.memo, maxlength: 120, placeholder: '예: 오늘 밤까지', aria: '메모' })));
+      body.appendChild(renderEditRepeat());
       body.appendChild(renderEditRemind(it));
       body.appendChild(editPhotoField());
     } else if (sec === 'plans') {
@@ -2634,7 +2803,9 @@
         owner: editState.owner,
         memo: val('editMemo').trim(),
         remindAt: remindFromInput(val('editRemind')),
-        remindTo: editState.remindTo || '모두'
+        remindTo: editState.remindTo || '모두',
+        // v1.8.22: 반복을 끄면 null → core.normItem이 repeat 키를 지운다.
+        repeat: editRepeatValue()
       };
     } else if (sec === 'plans') {
       var title = val('editTitle').trim();
@@ -4072,6 +4243,42 @@
       });
     });
 
+    // 반복(v1.8.22): 안 함 · 매일 · 매주 · 매달 → 매주는 요일 칩, 매달은 1~31일
+    Array.prototype.forEach.call(document.querySelectorAll('#shopRepeat [data-repeat]'), function (btn) {
+      btn.addEventListener('click', function () {
+        var f = btn.getAttribute('data-repeat');
+        // 매주로 바꾸면 요일을 하나도 고르지 않았을 때 오늘 요일을 켜 둔다(저장할 때 빈 요일이 되지 않게).
+        if (f === 'weekly' && !ui.shopRepeat.days.length) {
+          var w = C.weekdayOfKey(C.todayKey());
+          ui.shopRepeat.days = [w < 0 ? 0 : w];
+        }
+        ui.shopRepeat.freq = f;
+        renderShopRepeatDraft();
+      });
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('#shopRepeatDays [data-day]'), function (btn) {
+      btn.addEventListener('click', function () {
+        var day = Number(btn.getAttribute('data-day'));
+        var list = ui.shopRepeat.days;
+        var i = list.indexOf(day);
+        if (i >= 0) {
+          if (list.length === 1) { toast('요일을 하나 이상 골라 주세요'); return; }
+          list.splice(i, 1);
+        } else {
+          list.push(day);
+        }
+        list.sort(function (a, b) { return a - b; });
+        renderShopRepeatDraft();
+      });
+    });
+    if ($id('shopRepeatDay')) {
+      fillRepeatDaySelect($id('shopRepeatDay'));
+      $id('shopRepeatDay').addEventListener('change', function () {
+        ui.shopRepeat.day = repeatDayValue($id('shopRepeatDay').value);
+      });
+    }
+    renderShopRepeatDraft();
+
     // 필터 칩
     Array.prototype.forEach.call(document.querySelectorAll('#shopFilter [data-filter]'), function (btn) {
       btn.addEventListener('click', function () {
@@ -4126,12 +4333,16 @@
         data.remindAt = remindAt;
         data.remindTo = open ? ui.shopRemindTo : '모두';
       }
+      // 반복(v1.8.22): 옵션을 접어 두었으면 반복 없음으로 저장한다(보이지 않는 설정이 끼어들지 않게).
+      var repeat = open ? shopRepeatValue() : null;
+      if (repeat) data.repeat = repeat;
       addItem('shopping', data);
       nameEl.value = '';
       memoEl.value = '';
       if (remindEl) remindEl.value = '';
       var toRow = $id('shopRemindToRow');
       if (toRow) toRow.hidden = true;
+      resetShopRepeatDraft();
       nameEl.focus();
       // 예약 알림은 서버가 보낸다: 동기화를 꺼 둔 폰에서는 도착하지 않는다.
       if (remindAt && !syncConfigured()) toast('알림은 ⚙️ 설정의 실시간 동기화를 켜야 도착해요');
@@ -5058,9 +5269,21 @@
         remove: deleteFromEdit,
         current: function () {
           if (!editState) return null;
-          return { sec: editState.sec, id: editState.id, owner: editState.owner, yearly: !!editState.yearly, place: editState.place };
+          return {
+            sec: editState.sec, id: editState.id, owner: editState.owner, yearly: !!editState.yearly, place: editState.place,
+            repeatFreq: editState.repeatFreq, repeatDays: editState.repeatDays, repeatDay: editState.repeatDay
+          };
         },
         isOpen: function () { var s = $id('editSheet'); return !!(s && s.classList.contains('open')); }
+      },
+      /* v1.8.22: 반복 할 일 점검용 */
+      repeat: {
+        draft: function () { return { freq: ui.shopRepeat.freq, days: ui.shopRepeat.days.slice(), day: ui.shopRepeat.day }; },
+        label: function (it) { return C.formatRepeatLabel(it && it.repeat); },
+        next: function (it, key) { return C.nextRepeatDate(it && it.repeat, key || C.todayKey()); },
+        childId: function (id, key) { return C.repeatChildId(id, key); },
+        spawn: spawnRepeatNext,
+        value: shopRepeatValue
       },
       /* 카카오맵: 테스트·점검용 */
       place: {

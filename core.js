@@ -388,6 +388,13 @@
       it.owner = normOwner(raw.owner);
       it.memo = str(raw.memo, 120).trim();
       it.done = !!raw.done;
+      // v1.8.22: 반복(선택). 없으면 키를 만들지 않아 예전 저장본·백업과 모양이 같다.
+      var rp = normRepeat(raw.repeat, todayKey(num(raw.createdAt) || undefined));
+      if (rp) {
+        it.repeat = rp;
+        // 다음 회차를 이미 만든 항목 표시(점검·중복 방지 참고용). 반복이 없으면 함께 버린다.
+        if (raw.repeatSpawned === true) it.repeatSpawned = true;
+      }
       // 예약 알림(선택): 시각이 있을 때만 담고, 받을 사람은 그때 함께 담는다.
       var ra = normRemindAt(raw.remindAt);
       if (ra) {
@@ -437,6 +444,165 @@
     // 지운 항목의 사진은 30일 삭제 기록에 남겨 두지 않는다(동기화 용량만 차지).
     if (it.deleted) { delete it.photo; delete it.photos; }
     return it;
+  }
+
+  /* ---------- 반복 할 일 (v1.8.22) ----------
+     할 일(shopping)에 선택적 repeat 필드를 둔다. 반복을 끄면 키 자체가 없어서
+     예전 저장본·백업·예전 앱과 모양이 같다(하위 호환).
+       { freq: 'daily' }                 매일
+       { freq: 'weekly', days: [0..6] }  매주, 요일 1개 이상 (0=일 … 6=토, 오름차순·중복 없음)
+       { freq: 'monthly', day: 1..31 }   매달 그 날 (그 달에 그 날이 없으면 말일로 보정)
+     반복 항목을 완료하면 같은 내용의 다음 회차를 새 미완료 항목으로 만든다.
+     다음 회차 id는 '부모 id + 다음 날짜'에서 만든 고정값이라, 두 기기가 동시에
+     완료하거나 체크를 풀었다 다시 해도 같은 항목 하나만 생긴다. */
+  var REPEAT_FREQS = ['daily', 'weekly', 'monthly'];
+  var DAY_NAMES = ['일', '월', '화', '수', '목', '금', '토'];
+
+  /* 요일 목록: 0~6 정수만, 중복 없이, 오름차순 */
+  function normRepeatDays(list) {
+    var out = [];
+    if (!Array.isArray(list)) return out;
+    for (var i = 0; i < list.length; i++) {
+      var d = Number(list[i]);
+      if (!isFinite(d)) continue;
+      d = Math.floor(d);
+      if (d < 0 || d > 6) continue;
+      if (out.indexOf(d) < 0) out.push(d);
+    }
+    out.sort(function (a, b) { return a - b; });
+    return out;
+  }
+
+  /* 'YYYY-MM-DD'의 요일(0=일). 읽을 수 없으면 -1 */
+  function weekdayOfKey(key) {
+    var p = parseDateKey(key);
+    if (!p) return -1;
+    return new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay();
+  }
+
+  /* 반복 정규화. 잘못된 값은 null(반복 없음).
+     - 매주에 요일이 하나도 없으면 refKey(만든 날, 없으면 오늘)의 요일로 시작한다.
+     - 매달 날짜는 1~31 밖이면 버린다(0·32는 규칙이 될 수 없음). */
+  function normRepeat(raw, refKey) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    var freq = str(raw.freq, 12).trim();
+    if (REPEAT_FREQS.indexOf(freq) < 0) return null;
+    if (freq === 'daily') return { freq: 'daily' };
+    if (freq === 'weekly') {
+      var days = normRepeatDays(raw.days);
+      if (!days.length) {
+        var w = weekdayOfKey(refKey || todayKey());
+        days = [w < 0 ? 0 : w];
+      }
+      return { freq: 'weekly', days: days };
+    }
+    var day = Math.floor(num(raw.day));
+    if (!isFinite(day) || day < 1 || day > 31) return null;
+    return { freq: 'monthly', day: day };
+  }
+
+  /* 카드 배지 글자: '매일' · '매주 수·토' · '매달 15일' (반복 없으면 '') */
+  function formatRepeatLabel(raw) {
+    var r = normRepeat(raw);
+    if (!r) return '';
+    if (r.freq === 'daily') return '매일';
+    if (r.freq === 'monthly') return '매달 ' + r.day + '일';
+    // 요일을 모두 골랐으면 매일과 같다.
+    if (r.days.length >= 7) return '매일';
+    return '매주 ' + r.days.map(function (d) { return DAY_NAMES[d]; }).join('·');
+  }
+
+  function daysInMonth(y, m) { return new Date(Date.UTC(y, m, 0)).getUTCDate(); }
+
+  /* 매달 반복: 그 달에 날짜가 없으면(31일인데 30일까지 등) 말일로 보정 */
+  function monthlyKey(y, m, day) {
+    var dim = daysInMonth(y, m);
+    var d = day > dim ? dim : day;
+    return y + '-' + pad2(m) + '-' + pad2(d);
+  }
+
+  /* fromKey 다음 회차 날짜(항상 fromKey보다 뒤). 읽을 수 없으면 '' */
+  function nextRepeatDate(raw, fromKey) {
+    var r = normRepeat(raw);
+    var p = parseDateKey(fromKey);
+    if (!r || !p) return '';
+    if (r.freq === 'daily') return addDaysKey(fromKey, 1);
+    if (r.freq === 'weekly') {
+      for (var i = 1; i <= 7; i++) {
+        var k = addDaysKey(fromKey, i);
+        if (r.days.indexOf(weekdayOfKey(k)) >= 0) return k;
+      }
+      return addDaysKey(fromKey, 7); // 요일이 모두 비어 있을 때(정규화로는 생기지 않음)
+    }
+    var thisMonth = monthlyKey(p.y, p.m, r.day);
+    if (thisMonth > fromKey) return thisMonth;
+    var ny = p.m === 12 ? p.y + 1 : p.y;
+    var nm = p.m === 12 ? 1 : p.m + 1;
+    return monthlyKey(ny, nm, r.day);
+  }
+
+  /* 예약 알림 이월: 다음 회차 날짜의 '같은 시·분'(기기 지역 시각)으로 옮긴다.
+     옮긴 시각이 이미 지났으면 하루씩 미뤄 과거 알림이 되지 않게 한다. */
+  function nextRepeatRemindAt(remindAt, nextKey, now) {
+    var t0 = Date.parse(String(remindAt === null || remindAt === undefined ? '' : remindAt));
+    var key = nextKey;
+    if (!isFinite(t0) || !parseDateKey(key)) return '';
+    var src = new Date(t0);
+    var hh = src.getHours(), mm = src.getMinutes();
+    var nowMs = num(now) || Date.now();
+    var t = NaN;
+    for (var i = 0; i < 400; i++) {
+      var p = parseDateKey(key);
+      if (!p) return '';
+      t = new Date(p.y, p.m - 1, p.d, hh, mm, 0, 0).getTime();
+      if (!isFinite(t)) return '';
+      if (t > nowMs) return normRemindAt(new Date(t).toISOString());
+      key = addDaysKey(key, 1);
+    }
+    return normRemindAt(new Date(t).toISOString());
+  }
+
+  function hash36(s) {
+    var h = 5381, x = String(s);
+    for (var i = 0; i < x.length; i++) h = ((h * 33) ^ x.charCodeAt(i)) >>> 0;
+    return h.toString(36);
+  }
+
+  /* 다음 회차 id: 같은 부모·같은 날짜면 언제나 같은 값(중복 생성 방지) */
+  function repeatChildId(parentId, nextKey) {
+    var seed = 'repeat|' + str(parentId, 40) + '|' + str(nextKey, 10);
+    return 'r' + hash36(seed) + hash36(seed + '#');
+  }
+
+  /* 반복 할 일의 다음 회차 항목(정규화된 shopping 항목)을 만든다. 반복이 없으면 null.
+     - 이름·담당자·메모·반복·사진은 그대로, 완료는 풀고 새 id·시각을 준다.
+     - 예약 알림이 있었으면 다음 회차 날짜의 같은 시·분으로 옮기고 받을 사람도 함께 옮긴다. */
+  function spawnNextRepeatTodo(rawItem, now) {
+    if (!rawItem || typeof rawItem !== 'object') return null;
+    var nowMs = num(now) || Date.now();
+    var it = normItem('shopping', rawItem);
+    if (!it.repeat) return null;
+    var nextKey = nextRepeatDate(it.repeat, todayKey(nowMs));
+    if (!nextKey) return null;
+    var out = {
+      id: repeatChildId(it.id, nextKey),
+      name: it.name,
+      owner: it.owner,
+      memo: it.memo || '',
+      repeat: it.repeat,
+      done: false,
+      createdAt: nowMs,
+      updatedAt: nowMs
+    };
+    if (it.photo) out.photo = it.photo;
+    if (it.remindAt) {
+      var ra = nextRepeatRemindAt(it.remindAt, nextKey, nowMs);
+      if (ra) {
+        out.remindAt = ra;
+        out.remindTo = it.remindTo || '모두';
+      }
+    }
+    return normItem('shopping', out);
   }
 
   /* ---------- 쪽지 읽음 시각 (v1.8.12) ----------
@@ -1083,6 +1249,16 @@
     fmtTemp: fmtTemp,
     detectDeviceUser: detectDeviceUser,
     REMIND_TO: REMIND_TO,
+    REPEAT_FREQS: REPEAT_FREQS,
+    DAY_NAMES: DAY_NAMES,
+    normRepeat: normRepeat,
+    normRepeatDays: normRepeatDays,
+    weekdayOfKey: weekdayOfKey,
+    formatRepeatLabel: formatRepeatLabel,
+    nextRepeatDate: nextRepeatDate,
+    nextRepeatRemindAt: nextRepeatRemindAt,
+    repeatChildId: repeatChildId,
+    spawnNextRepeatTodo: spawnNextRepeatTodo,
     normRemindAt: normRemindAt,
     normRemindTo: normRemindTo,
     parseLocalDateTime: parseLocalDateTime,

@@ -15,7 +15,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="도리 보드">
-<link rel="stylesheet" href="styles.css?v=43">
+<link rel="stylesheet" href="styles.css?v=44">
 </head>
 <body>
 <script>
@@ -80,7 +80,7 @@
           <button class="btn primary add" type="submit">추가</button>
         </div>
         <button type="button" class="opt-toggle" id="shopOptToggle" aria-expanded="false" aria-controls="shopOptions">
-          <span class="opt-mark">＋ 옵션</span> <span class="opt-hint">담당자 · 메모 · 알림 · 사진</span>
+          <span class="opt-mark">＋ 옵션</span> <span class="opt-hint">담당자 · 메모 · 반복 · 알림 · 사진</span>
         </button>
         <div class="form-options" id="shopOptions" hidden>
           <div class="row">
@@ -92,6 +92,31 @@
           </div>
           <div class="row">
             <input type="text" id="shopMemo" placeholder="메모 (선택) 예: 오늘 밤까지" maxlength="120" aria-label="메모">
+          </div>
+          <div class="row repeat-row">
+            <span class="remind-label">🔁 반복 (선택)</span>
+            <div class="seg" id="shopRepeat" role="group" aria-label="반복">
+              <button type="button" data-repeat="none" aria-pressed="true">안 함</button>
+              <button type="button" data-repeat="daily" aria-pressed="false">매일</button>
+              <button type="button" data-repeat="weekly" aria-pressed="false">매주</button>
+              <button type="button" data-repeat="monthly" aria-pressed="false">매달</button>
+            </div>
+          </div>
+          <div class="row repeat-pick" id="shopRepeatDaysRow" hidden>
+            <span class="remind-label">요일</span>
+            <div class="seg days" id="shopRepeatDays" role="group" aria-label="반복 요일">
+              <button type="button" data-day="0" aria-pressed="false">일</button>
+              <button type="button" data-day="1" aria-pressed="false">월</button>
+              <button type="button" data-day="2" aria-pressed="false">화</button>
+              <button type="button" data-day="3" aria-pressed="false">수</button>
+              <button type="button" data-day="4" aria-pressed="false">목</button>
+              <button type="button" data-day="5" aria-pressed="false">금</button>
+              <button type="button" data-day="6" aria-pressed="false">토</button>
+            </div>
+          </div>
+          <div class="row repeat-pick" id="shopRepeatDayRow" hidden>
+            <span class="remind-label">날짜</span>
+            <select id="shopRepeatDay" aria-label="매달 반복 날짜"></select>
           </div>
           <div class="row remind-row">
             <label class="remind-label" for="shopRemind">⏰ 알림 (선택)</label>
@@ -386,7 +411,7 @@
           <b>안드로이드(크롬)</b>: 오른쪽 위 ⋮ → <b>앱 설치</b> 또는 <b>홈 화면에 추가</b><br>
           <b>삼성 인터넷</b>: ≡ 메뉴 → <b>현재 페이지 추가</b> → <b>홈 화면</b>
         </p>
-        <p class="note-text">도리 보드 v1.8.21 · 오프라인에서도 열립니다.</p>
+        <p class="note-text">도리 보드 v1.8.22 · 오프라인에서도 열립니다.</p>
       </div>
     </div>
   </div>
@@ -418,7 +443,7 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="core.js?v=43"></script>
-<script src="app.js?v=43"></script>
+<script src="core.js?v=44"></script>
+<script src="app.js?v=44"></script>
 </body>
 </html>

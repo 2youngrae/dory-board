@@ -383,6 +383,20 @@ main {
 .chip.ok { background: var(--ok-soft); color: var(--ok); border-color: transparent; }
 /* 예약 알림 칩(v1.8): ⏰ 11/29 21:00 · 모고도리 */
 .chip.remind { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+/* 반복 배지(v1.8.22): 🔁 매주 수 · 🔁 매달 15일 */
+.chip.repeat { background: #fff4e5; color: #9a6414; border-color: transparent; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .chip.repeat { background: #3a2d18; color: #e7bd72; }
+}
+:root[data-theme="dark"] .chip.repeat { background: #3a2d18; color: #e7bd72; }
+/* 반복 입력(v1.8.22): 🔁 반복 (선택) + 안 함·매일·매주·매달 / 요일 칩 · 매달 날짜 */
+.repeat-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.repeat-row .remind-label { flex: 0 0 auto; }
+.repeat-row .seg { flex: 1 1 auto; }
+.repeat-pick { display: flex; align-items: center; gap: 8px; }
+.repeat-pick select { flex: 0 0 auto; min-width: 88px; }
+.seg.days button { min-width: 34px; padding: 8px 0; }
+.repeat-edit { display: flex; flex-direction: column; gap: 8px; }
 /* 예약 알림 입력줄: ⏰ 알림 (선택) + 날짜·시간 */
 .remind-row { display: flex; align-items: center; gap: 8px; }
 .remind-row .remind-label { flex: 0 0 auto; }
