@@ -15,7 +15,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="도리 보드">
-<link rel="stylesheet" href="styles.css?v=52">
+<link rel="stylesheet" href="styles.css?v=53">
 </head>
 <body>
 <script>
@@ -279,6 +279,18 @@
           </div>
           <button type="button" class="icon-btn reply-bar-close" id="noteReplyCancel" aria-label="답장 취소">×</button>
         </div>
+        <!-- v1.8.31: 채팅 수정 — 카톡처럼 입력줄 자리에 뜨는 미니 수정창 -->
+        <div class="note-edit" id="noteEditBar" hidden>
+          <div class="note-edit-top">
+            <span class="note-edit-title">메시지 수정</span>
+            <span class="note-edit-origin" id="noteEditOrigin"></span>
+            <button type="button" class="icon-btn note-edit-close" id="noteEditCancel" aria-label="수정 취소">×</button>
+          </div>
+          <div class="note-edit-row">
+            <textarea id="noteEditText" rows="1" maxlength="300" autocomplete="off" data-lpignore="true" data-1p-ignore="true" enterkeyhint="done" aria-label="메시지 수정" placeholder="메시지 입력…"></textarea>
+            <button type="button" class="btn primary note-edit-save" id="noteEditSave">저장</button>
+          </div>
+        </div>
         <div class="chat-composer">
           <!-- v1.8.13: 쪽지는 여러 장을 한 번에 고를 수 있다(최대 6장, app.js가 제한) -->
           <input type="file" id="notePhoto" class="photo-input" accept="image/*,.heic,.heif" multiple hidden>
@@ -429,7 +441,7 @@
           <b>안드로이드(크롬)</b>: 오른쪽 위 ⋮ → <b>앱 설치</b> 또는 <b>홈 화면에 추가</b><br>
           <b>삼성 인터넷</b>: ≡ 메뉴 → <b>현재 페이지 추가</b> → <b>홈 화면</b>
         </p>
-        <p class="note-text">도리 보드 v1.8.30 · 오프라인에서도 열립니다.</p>
+        <p class="note-text">도리 보드 v1.8.31 · 오프라인에서도 열립니다.</p>
       </div>
     </div>
   </div>
@@ -481,7 +493,7 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="core.js?v=52"></script>
-<script src="app.js?v=52"></script>
+<script src="core.js?v=53"></script>
+<script src="app.js?v=53"></script>
 </body>
 </html>

@@ -2303,11 +2303,13 @@
         (mine && C.unreadBy(board.chatRead, other, it.createdAt))
           ? h('span', { className: 'chat-unread', text: '1', attrs: { title: other + ' 님이 아직 읽지 않았어요', 'aria-label': other + ' 님이 아직 읽지 않았어요' } })
           : null,
-        // v1.8.24: 오프라인·전송 실패로 대기 중인 내 쪽지 — 연결되면 자동으로 보낸다.
-        (mine && outboxHas(it.id))
+        /* v1.8.24: 오프라인·전송 실패로 대기 중인 내 쪽지 — 연결되면 자동으로 보낸다.
+           v1.8.31: 온라인에서 보내는 중('전송 중…')에는 아무 표시도 하지 않는다(보낼 때마다 깜빡이던 표시 제거).
+           실제로 오프라인이거나 전송이 실패해 재시도로 남아 있을 때만 '전송 대기 중'을 보여 준다. */
+        (mine && outboxHas(it.id) && outbox.sending !== it.id)
           ? h('span', {
-            className: 'msg-pending' + (outbox.sending === it.id ? ' sending' : ''),
-            text: outbox.sending === it.id ? '전송 중…' : '전송 대기 중',
+            className: 'msg-pending',
+            text: '전송 대기 중',
             attrs: { 'data-pending': '1', title: '연결되면 자동으로 보내요' }
           })
           : null,
@@ -2490,7 +2492,9 @@
       var mineNow = C.reactionOf(it, cfg.user);
       wrap.appendChild(h('div', {
         className: 'msg-menu',
-        attrs: { 'data-menu-for': it.id, role: 'group', 'aria-label': '채팅 메뉴' }
+        attrs: { 'data-menu-for': it.id, role: 'group', 'aria-label': '채팅 메뉴' },
+        // v1.8.31: 메뉴 안을 꾹 눌러도 OS 선택·도구창이 뜨지 않게
+        on: { contextmenu: blockContextMenu }
       }, [
         h('div', { className: 'react-picker', attrs: { role: 'group', 'aria-label': '이모지 고르기' } },
           REACTIONS.map(function (e) {
@@ -2518,10 +2522,94 @@
     return wrap;
   }
 
-  /* 통합 메뉴의 ✏️ 수정 — 메뉴를 닫고 그 쪽지의 수정 시트를 연다. */
+  /* ================= 채팅 미니 수정창 (v1.8.31) =================
+     카톡처럼 입력줄 자리에 뜨는 작은 수정창. 전체 수정 시트(사진·반응·삭제) 대신
+     이 쪽지에 필요한 것만 둔다.
+       · 위: '메시지 수정' + 수정 전 원문 한 줄(넘치면 …) + 원형 ×
+       · 아래: 원문이 채워진 입력칸 + 저장 (Enter 저장 · Shift+Enter 줄바꿈 · × / Esc 취소)
+       · 저장하면 board.notes의 그 항목 text·updatedAt만 바꿔 commit({immediate:true})와
+         rtSendNote로 상대 폰에 바로 반영한다(사진·반응·답장 인용은 그대로 둔다). */
+  var noteEditState = { id: '', original: '' };
+
+  function noteEditOpen() { return !!noteEditState.id; }
+  function noteEditTextEl() { return $id('noteEditText'); }
+
+  /* 미리보기는 한 줄로: 줄바꿈·연속 공백은 한 칸으로 줄인다 */
+  function noteEditPreview(text) { return String(text || '').replace(/\s+/g, ' ').trim(); }
+
+  function growNoteEditText() {
+    var el = noteEditTextEl();
+    if (!el || !el.style) return;
+    el.style.height = 'auto';
+    var hgt = Number(el.scrollHeight);
+    if (!isFinite(hgt) || hgt < NOTE_MIN_H) hgt = NOTE_MIN_H;
+    el.style.height = (hgt > NOTE_MAX_H ? NOTE_MAX_H : hgt) + 'px';
+  }
+
+  /* 통합 메뉴의 ✏️ 수정 — 메뉴를 닫고 그 쪽지의 하단 미니 수정창을 연다. */
   function editNoteFromMenu(id) {
     if (ui.reactOpen) closeReactPicker();
-    openEdit('notes', id);
+    startNoteEdit(id);
+    return true;
+  }
+
+  function startNoteEdit(id) {
+    var it = findItem('notes', id);
+    if (!it) return false;
+    if (ui.reactOpen) closeReactPicker();
+    if (editState) closeEditSheet();   // 다른 항목의 수정 시트가 떠 있으면 닫는다
+    if (ui.replyTo) cancelReply();     // 답장 중이었으면 인용 줄은 접고 수정에 집중한다
+    noteEditState.id = String(it.id);
+    noteEditState.original = String(it.text || '');
+    var bar = $id('noteEditBar'), origin = $id('noteEditOrigin'), el = noteEditTextEl();
+    if (origin) origin.textContent = noteEditPreview(noteEditState.original) || '사진만 있는 채팅';
+    if (el) el.value = noteEditState.original;
+    if (bar) bar.hidden = false;
+    if (document.body && document.body.classList) document.body.classList.add('chat-editing');
+    setChatTyping(true);   // 키보드가 올라오는 동안 탭바를 감춰 입력칸 자리를 넓힌다
+    growNoteEditText();
+    if (el && el.focus) { try { el.focus(); } catch (e) { /* 무시 */ } }
+    return true;
+  }
+
+  /* 수정을 그만둔다(저장하지 않은 글은 버리고 원래 입력줄로 돌아간다). */
+  function closeNoteEdit() {
+    var id = noteEditState.id;
+    noteEditState.id = '';
+    noteEditState.original = '';
+    var bar = $id('noteEditBar');
+    if (bar) bar.hidden = true;
+    var el = noteEditTextEl();
+    if (el) {
+      if (el.blur) { try { el.blur(); } catch (e) { /* 무시 */ } }
+      el.value = '';
+      if (el.style) el.style.height = '';
+    }
+    if (document.body && document.body.classList) document.body.classList.remove('chat-editing');
+    setChatTyping(false);
+    return id;
+  }
+
+  /* 저장 — text·updatedAt만 바꿔 곧바로 올린다(사진·반응·답장 인용은 그대로). */
+  function saveNoteEdit() {
+    var id = noteEditState.id;
+    if (!id) return false;
+    var it = findItem('notes', id);
+    if (!it) { closeNoteEdit(); return false; }
+    var el = noteEditTextEl();
+    var text = String((el && el.value) || '').trim();
+    var hasPhotos = C.notePhotos(it).length > 0;
+    if (!text && !hasPhotos) {
+      toast('메시지를 적어 주세요');
+      if (el && el.focus) { try { el.focus(); } catch (e) { /* 무시 */ } }
+      return false;
+    }
+    // 고친 것이 없으면 저장하지 않고 조용히 닫는다(쓸데없는 updatedAt·동기화를 만들지 않는다).
+    if (text === String(it.text || '')) { closeNoteEdit(); return false; }
+    board = C.updateItem(board, 'notes', id, { text: text }, Date.now());
+    closeNoteEdit();
+    commit({ immediate: true });
+    rtSendNote(findItem('notes', id));
     return true;
   }
 
@@ -2623,11 +2711,17 @@
      · 스와이프가 시작되면 진행 중이던 꾹 누르기 타이머는 바로 취소한다.
      · 손가락이 10px 넘게 움직이면(스크롤) 꾹 누르기는 취소한다.
      · 화면에서는 CSS(-webkit-touch-callout·user-select)로 OS의 글자 선택을 막고,
-       꾹 누르기가 발동한 직후의 contextmenu(안드로이드 길게 누르기 메뉴)만 막는다. */
+       v1.8.31부터는 contextmenu(안드로이드 크롬·아이폰 사파리의 길게 누르기 도구창
+       '복사·모두 선택·웹 검색·Gemini')를 시간 조건 없이 항상 막는다. */
   var LONGPRESS_MS = 450;
   var LONGPRESS_MOVE = 10;
-  var LONGPRESS_GUARD = 1200; // 발동 직후 이만큼은 contextmenu를 막는다
-  var longPressAt = 0;
+
+  /* v1.8.31: 꾹 누를 때 OS의 선택·도구창이 끼어들지 않게 contextmenu를 늘 막는다.
+     (.bubble·.msg-menu 등 꾹 누르기 대상에 붙인다) */
+  function blockContextMenu(e) {
+    if (e && e.preventDefault) e.preventDefault();
+    return false;
+  }
   /* v1.8.30: 좌우 스와이프 답장의 기준값 */
   var SWIPE_MIN_X = 12;     // 가로 이동을 시작하는 최소 거리(px)
   var SWIPE_RATIO = 1.4;    // 세로 이동의 이 배보다 더 가로로 움직여야 스와이프
@@ -2703,7 +2797,6 @@
         timer = 0;
         if (!held) return;
         held = false;
-        longPressAt = Date.now();
         swallowClick = true; // v1.8.26: 손을 뗄 때 오는 click 한 번은 무시
         openReactPicker(id);
       }, LONGPRESS_MS);
@@ -2715,7 +2808,6 @@
       if (!dragging) {
         if (Math.abs(mx) > SWIPE_MIN_X && Math.abs(mx) > Math.abs(my) * SWIPE_RATIO) {
           stop();          // 스와이프가 시작되면 꾹 누르기 타이머는 바로 취소
-          longPressAt = 0;
           dragging = true;
           if (el.classList) el.classList.add('dragging');
         } else if (timer && (mx * mx + my * my) > LONGPRESS_MOVE * LONGPRESS_MOVE) {
@@ -2749,10 +2841,7 @@
     el.addEventListener('pointerleave', function () {
       if (!dragging) stop();
     });
-    el.addEventListener('contextmenu', function (e) {
-      if (!longPressAt || Date.now() - longPressAt > LONGPRESS_GUARD) return;
-      if (e && e.preventDefault) e.preventDefault();
-    });
+    el.addEventListener('contextmenu', blockContextMenu);
   }
 
   /* 누른 곳이 어느 쪽지(또는 어느 고르개) 안인지 — 바깥을 눌렀는지 판단한다.
@@ -5404,6 +5493,8 @@
     if (!tab) return;
     if (tab === 'settings') { openSettings(); return; }
     if (C.TABS.indexOf(tab) < 0) return;
+    // v1.8.31: 채팅을 떠나면 미니 수정창은 접는다(저장하지 않은 글은 버린다).
+    if (tab !== 'notes' && noteEditOpen()) closeNoteEdit();
     ui.tab = tab;
     // v1.8.16: 다른 탭으로 가면 쪽지 입력 중(탭바 감춤) 상태를 바로 푼다.
     if (tab !== 'notes') setChatTyping(false);
@@ -5753,7 +5844,7 @@
       if (!noteHasPendingPhoto(item)) rtSendNote(item);
       outboxQueue(item);   // v1.8.24: 대기열에 넣고 바로 보내 본다(실패하면 화면에 대기 표시)
       el.focus();      // 모바일 대화창처럼 키보드는 그대로 둔다(탭바도 숨긴 채)
-      toast(reply ? '답장을 보냈어요 💬' : (!text ? '사진을 보냈어요 📷' : '채팅을 남겼어요 💬'));
+      // v1.8.31: 보내자마자 말풍선이 바로 뜨므로 '채팅을 남겼어요' 토스트는 띄우지 않는다.
       return true;
     }
 
@@ -5829,6 +5920,29 @@
       }, CHAT_TYPING_DELAY);
     });
 
+    // v1.8.31: 채팅 미니 수정창 — Enter 저장(Shift+Enter는 줄바꿈), × / Esc 취소
+    if ($id('noteEditSave')) {
+      $id('noteEditSave').addEventListener('click', function () { saveNoteEdit(); });
+    }
+    if ($id('noteEditCancel')) {
+      $id('noteEditCancel').addEventListener('click', function () { closeNoteEdit(); });
+    }
+    if ($id('noteEditText')) {
+      $id('noteEditText').addEventListener('keydown', function (e) {
+        if (!e) return;
+        if (e.key === 'Escape') {
+          if (e.preventDefault) e.preventDefault();
+          closeNoteEdit();
+          return;
+        }
+        if (e.key !== 'Enter') return;
+        if (e.shiftKey || e.isComposing || e.keyCode === 229) return;
+        if (e.preventDefault) e.preventDefault();
+        saveNoteEdit();
+      });
+      $id('noteEditText').addEventListener('input', growNoteEditText);
+    }
+
     // 키보드가 올라오고 내려갈 때(visualViewport)
     // v1.8.18: 보이는 높이가 줄면 .app 높이도 그만큼 줄여 입력줄이 키보드 위로 내려간다(안드로이드·아이폰 공통).
     var vv = root.visualViewport;
@@ -5868,6 +5982,8 @@
       // 확인 모달이 떠 있는 Escape는 그 모달만 닫는다(위 핸들러).
       // 그대로 두면 삭제 확인을 취소했는데 뒤의 수정 시트까지 닫혀 고친 내용을 잃는다.
       if (confirmUI.open || e.doryConfirmClosed) return;
+      // v1.8.31: 미니 수정창이 떠 있으면 Escape는 그것만 닫는다.
+      if (noteEditOpen()) { closeNoteEdit(); return; }
       closeLightbox();
       closeEditSheet();
       closeSettings();
@@ -6275,6 +6391,8 @@
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
     var note = $id('noteText');
     if (note && String(note.value || '').trim()) return true;
+    // v1.8.31: 채팅 미니 수정창이 떠 있거나 고친 글이 남아 있으면 아직 입력 중이다.
+    if (noteEditOpen()) return true;
     if (C.safePhotos(notePicker).length > 0) return true;
     if (isPanelOpen('editSheet') || isPanelOpen('editDialog')
       || isPanelOpen('settingsSheet') || isPanelOpen('lightbox') || isPanelOpen('gallerySheet')) return true;
@@ -6555,7 +6673,23 @@
         url: noteUrl,
         reactionPush: pushMessageForReaction,
         notifyReaction: notifyReaction,
-        preview: notePreviewText
+        preview: notePreviewText,
+        /* v1.8.31: 채팅 미니 수정창·꾹 누르기 도구창 차단 점검용 */
+        editOpen: noteEditOpen,
+        editStart: startNoteEdit,
+        editSave: saveNoteEdit,
+        editCancel: closeNoteEdit,
+        editId: function () { return noteEditState.id; },
+        editBar: function () { var b = $id('noteEditBar'); return !!b && !b.hidden; },
+        editOrigin: function () { var e = $id('noteEditOrigin'); return e ? e.textContent : ''; },
+        editDraft: function () { var el = noteEditTextEl(); return el ? String(el.value || '') : ''; },
+        editText: function (v) {
+          var el = noteEditTextEl();
+          if (el && v !== undefined) el.value = String(v);
+          return el ? String(el.value || '') : '';
+        },
+        editing: function () { return !!(document.body && document.body.classList && document.body.classList.contains('chat-editing')); },
+        blockMenu: blockContextMenu
       },
       pushState: function () { return push.state; },
       /* v1.8.20: 탭별 알림 분기·알림 정리 점검용 */

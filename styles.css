@@ -977,6 +977,70 @@ main {
 .chat-composer #noteText:focus { outline: none; }
 .chat-composer .btn.send { flex: none; min-height: 40px; padding: 0 16px; border-radius: 12px; }
 
+/* ---------- v1.8.31: 채팅 미니 수정창 (입력줄 자리에 뜨는 카톡식 수정) ----------
+   위: '메시지 수정' + 수정 전 원문 한 줄(넘치면 …) + 원형 ×, 아래: 원문이 채워진 입력칸 + 저장. */
+.note-edit {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 8px 10px 9px;
+  background: var(--surface);
+  border: 1px solid var(--accent-2);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+}
+.note-edit-top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.note-edit-title { flex: none; font-size: 12px; font-weight: 800; color: var(--accent); }
+.note-edit-origin {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--muted);
+}
+.note-edit-close {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 15px;
+  line-height: 1;
+}
+.note-edit-close:active { background: var(--line); }
+.note-edit-row { display: flex; align-items: flex-end; gap: 6px; }
+.note-edit-row #noteEditText {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 40px;   /* 한 줄일 때는 입력줄처럼 40px */
+  max-height: 96px;   /* 세 줄까지 늘고 그 뒤로는 칸 안에서 스크롤 */
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 15px;
+  line-height: 22px;
+  resize: none;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  display: block;
+  /* 수정 중인 글은 골라 고칠 수 있어야 한다(꾹 누르기 차단은 말풍선에만) */
+  -webkit-user-select: text;
+  user-select: text;
+}
+.note-edit-row #noteEditText:focus { outline: none; }
+.note-edit-row .note-edit-save { flex: none; min-height: 40px; padding: 0 16px; border-radius: 12px; }
+/* 수정 중에는 원래 입력줄·사진 미리보기·답장 줄을 감춰 수정창 자리를 낸다 */
+body.chat-editing .chat-composer,
+body.chat-editing .note-photo-preview,
+body.chat-editing .reply-bar { display: none; }
+
 /* v1.8.16: 쪽지 입력 중에는 하단 탭바를 감춰 키보드 위 공간을 입력줄에 내준다.
    (탭바가 차지하던 아래 여백도 같이 걷어 입력줄이 화면 맨 아래에 붙는다) */
 body.chat-typing .tabbar { display: none; }
@@ -1153,6 +1217,20 @@ body.chat-typing main { padding-bottom: calc(var(--sab) + 8px); }
 }
 .msg-act:active { transform: scale(.96); background: var(--surface-2); }
 .msg-act.act-delete { color: var(--danger, #d33); }
+
+/* v1.8.31: 말풍선·메뉴를 꾹 누를 때 OS 글자 선택과 도구창(복사·모두 선택·웹 검색·Gemini)을 막는다.
+   꾹 누르기는 우리 메뉴(이모지+수정·삭제)가 쓰는 동작이므로, 그 안의 글자는 끌어 골라지지 않아야 한다. */
+.bubble,
+.bubble *,
+.msg-menu,
+.msg-menu *,
+.msg-act,
+.react-picker,
+.react-pick {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
 /* 내 말풍선 쪽(오른쪽)에 붙는 메뉴는 오른쪽으로 맞춘다 — .msg.mine .msg-react가 이미 정렬을 맞춘다 */
 
 /* 원본 쪽지로 이동했을 때 잠깐 강조 */
