@@ -655,15 +655,18 @@
     var onConvert = (opts && opts.onConvert) || function () {};
     // HEIC는 브라우저가 못 읽는 경우가 많아 변환 라이브러리 길(파일 읽기)을 그대로 쓴다.
     if (!heic) {
-      var blobUrl = objectUrlOf(file);
+      /* v1.8.33: 미리보기용으로 이미 만든 blob 주소가 있으면 그대로 쓴다(같은 파일을 두 번 열지 않는다).
+         빌려 준 주소는 부르는 쪽이 정리한다. */
+      var borrowed = (opts && opts.blobUrl) ? String(opts.blobUrl) : '';
+      var blobUrl = borrowed || objectUrlOf(file);
       if (blobUrl) {
         return shrinkPhoto(blobUrl, 0).then(function (shrunk) {
-          revokeObjectUrl(blobUrl);
+          if (!borrowed) revokeObjectUrl(blobUrl);
           var kept = C.safePhoto(shrunk);
           if (kept) return kept;
           return preparePhotoData(file, false, onConvert); // 못 줄였으면 예전 길로 한 번 더
         }, function () {
-          revokeObjectUrl(blobUrl);
+          if (!borrowed) revokeObjectUrl(blobUrl);
           return preparePhotoData(file, false, onConvert);
         });
       }
@@ -871,12 +874,96 @@
     return url;
   }
 
-  /* ================= 쪽지 사진 여러 장 (v1.8.13) =================
+  /* ================= 쪽지 사진 여러 장 (v1.8.13 · v1.8.33) =================
      쪽지 입력줄의 📷로 사진을 여러 장(최대 6장) 고를 수 있다.
-     - 고른 사진은 보내기 전까지 입력줄 위에 가로 미리보기로 붙고, 장마다 ×로 뺼 수 있다.
-     - 장마다 기존과 같은 축소(preparePhoto: 800px WebP/JPEG)를 거친다.
-     - 보내면 note.photos 배열이 되고, photo(첫 장)도 함께 남겨 예전 앱·푸시 알림·공유 링크와 호환된다. */
+     - 고른 사진은 보내기 전까지 입력줄 위에 가로 미리보기로 붙고, 장마다 ×로 뺄 수 있다.
+     - 장마다 기존과 같은 축소(preparePhoto: 1600px WebP/JPEG)를 거친다.
+     - 보내면 note.photos 배열이 되고, photo(첫 장)도 함께 남겨 예전 앱·푸시 알림·공유 링크와 호환된다.
+
+     v1.8.33: 고른 즉시(변환 전) 미리보기를 띄우고, 변환·업로드는 뒤에서 이어서 한다.
+     그래서 notePicker는 이제 '주소'가 아니라 '슬롯'(사진 한 칸) 목록이다.
+       { key, file, src, objectUrl, state, failed, broken, dropped, settled, done }
+       - src:      화면에 보여 줄 주소. 고르면 바로 blob: → 변환 끝나면 data: → 업로드 끝나면 https:
+       - objectUrl: 미리보기용 blob: 주소(뺄 때·바꿀 때 revokeObjectURL로 정리)
+       - state:    'converting'(변환 중) · 'ready'(변환 끝) · 'failed'(변환 실패)
+       - done:     이 칸의 '변환 → 업로드'가 모두 끝나면 최종 주소(실패면 '')로 resolve되는 약속
+     blob: 주소는 화면(미리보기·전송 준비 중인 말풍선)에만 쓰고, 저장(localStorage)·DB·broadcast에는
+     절대 넣지 않는다. 보낼 때는 C.safePhotos(data:image/·https:만)로 걸러 낸다. */
   var notePicker = [];
+  var noteSlotSeq = 0;
+
+  function isBlobUrl(v) { return /^blob:/i.test(String(v || '')); }
+
+  /* 슬롯에서 지금 화면에 보여 줄 주소들 — 화면 전용(blob: 포함) */
+  function noteSlotSources(list) {
+    return (list || notePicker).map(function (s) { return (s && s.src) ? s.src : ''; });
+  }
+
+  /* 저장·전송에 넣어도 되는 주소만(data:image/·https:) — blob:은 여기서 빠진다 */
+  function noteSafeSources(list) {
+    return C.safePhotos(noteSlotSources(list));
+  }
+
+  /* 아직 변환·업로드가 끝나지 않은 칸이 있는지 */
+  function noteSlotBusy(list) {
+    return (list || notePicker).some(function (s) { return !!(s && !s.dropped && !s.failed && !s.settled); });
+  }
+
+  function releaseSlotBlob(slot) {
+    if (!slot || !slot.objectUrl) return;
+    revokeObjectUrl(slot.objectUrl);
+    slot.objectUrl = '';
+  }
+
+  function slotSettle(slot, src) {
+    if (!slot || slot.settled) return;
+    slot.settled = true;
+    try { if (slot.resolveDone) slot.resolveDone(src || ''); } catch (e) { /* 무시 */ }
+  }
+
+  /* 고른 사진 한 장의 칸을 만든다. 일반 사진은 브라우저가 바로 그릴 수 있어
+     고른 즉시 blob: 주소로 썸네일을 띄운다(HEIC도 그릴 수 있는 기기에서는 이대로 보인다). */
+  function addNoteSlot(file) {
+    var slot = {
+      key: 'n' + (++noteSlotSeq),
+      file: file,
+      heic: isHeicFile(file),
+      src: '',
+      objectUrl: '',
+      state: 'converting',
+      failed: false,
+      broken: false,
+      dropped: false,
+      settled: false,
+      resolveDone: null,
+      finalSrc: ''
+    };
+    slot.done = new Promise(function (resolve) { slot.resolveDone = resolve; });
+    var blob = objectUrlOf(file);
+    if (blob) { slot.src = blob; slot.objectUrl = blob; }
+    return slot;
+  }
+
+  /* 이미 준비된 주소(data:·https:)로 칸을 만든다(점검용·예전 값 복원용) */
+  function readyNoteSlot(src) {
+    var one = C.safePhoto(src);
+    if (!one) return null;
+    return {
+      key: 'n' + (++noteSlotSeq),
+      file: null,
+      heic: false,
+      src: one,
+      objectUrl: '',
+      state: 'ready',
+      failed: false,
+      broken: false,
+      dropped: false,
+      settled: true,
+      resolveDone: null,
+      finalSrc: one,
+      done: Promise.resolve(one)
+    };
+  }
 
   function renderNotePhotoStrip() {
     var box = $id('notePhotoPreview'), btn = $id('notePhotoBtn');
@@ -885,72 +972,189 @@
       btn.setAttribute('aria-label', notePicker.length
         ? '사진 더 붙이기 (' + notePicker.length + '/' + C.NOTE_PHOTOS_MAX + ')'
         : '사진 붙이기');
+      /* v1.8.33: 변환 중에도 사진 버튼은 잠그지 않는다(최대 6장이 찼을 때만 아래에서 안내). */
+      btn.disabled = false;
     }
     if (!box) return;
     clear(box);
     box.hidden = !notePicker.length;
     if (!notePicker.length) return;
-    notePicker.forEach(function (url, idx) {
-      box.appendChild(h('div', { className: 'strip-item' }, [
-        h('img', { attrs: { src: url, alt: '첨부한 사진 ' + (idx + 1) + ' 미리보기' } }),
-        h('button', {
-          className: 'photo-remove',
-          text: '×',
-          attrs: { type: 'button', 'aria-label': '사진 ' + (idx + 1) + ' 빼기' },
-          on: { click: function () { notePicker.splice(idx, 1); renderNotePhotoStrip(); } }
-        })
-      ]));
+    notePicker.forEach(function (slot, idx) {
+      var converting = !!(slot && slot.state === 'converting' && !slot.dropped);
+      var failed = !!(slot && slot.failed);
+      var kids = [];
+      if (slot && slot.src && !slot.broken) {
+        kids.push(h('img', {
+          attrs: { src: slot.src, alt: '첨부한 사진 ' + (idx + 1) + ' 미리보기' },
+          on: {
+            error: function () {
+              /* 브라우저가 못 그리는 사진(대개 HEIC)은 그림 대신 '변환 중' 칸으로 바꾼다. */
+              slot.broken = true;
+              paintPendingSendOf(slot);
+              renderNotePhotoStrip();
+            }
+          }
+        }));
+      } else if (failed) {
+        kids.push(h('div', { className: 'strip-wait is-failed', attrs: { 'aria-label': '사진을 넣지 못했어요' } }, [
+          h('span', { text: '×' })
+        ]));
+      } else {
+        kids.push(h('div', { className: 'strip-wait', attrs: { 'aria-label': '사진 변환 중' } }, [
+          h('span', { text: '⏳' })
+        ]));
+      }
+      if (converting) kids.push(h('span', { className: 'strip-badge', text: '변환 중' }));
+      kids.push(h('button', {
+        className: 'photo-remove',
+        text: '×',
+        attrs: { type: 'button', 'aria-label': '사진 ' + (idx + 1) + ' 빼기' },
+        on: { click: function () { removeNoteSlot(slot); } }
+      }));
+      box.appendChild(h('div', {
+        className: 'strip-item' + (converting ? ' converting' : '') + (failed ? ' is-failed' : ''),
+        attrs: { 'data-slot': slot ? slot.key : '' }
+      }, kids));
     });
+  }
+
+  /* 미리보기에서 한 장 뺀다. 뒤에서 돌던 변환·업로드가 늦게 끝나도 결과는 무시하고
+     이미 만든 blob: 주소는 지금 정리한다(메모리 누수 방지). */
+  function removeNoteSlot(slot) {
+    var i = notePicker.indexOf(slot);
+    if (i >= 0) notePicker.splice(i, 1);
+    if (!slot) { renderNotePhotoStrip(); return false; }
+    slot.dropped = true;
+    releaseSlotBlob(slot);
+    slotSettle(slot, '');
+    dropSlotFromPendingSends(slot);
+    renderNotePhotoStrip();
+    return i >= 0;
+  }
+
+  /* 고른 칸들을 뒤에서 변환(동시 PHOTO_PARALLEL장)하고, 한 장 끝나면 곧바로 업로드로 잇는다. */
+  function startNoteSlotPrep(slots) {
+    if (!slots || !slots.length) return;
+    var files = slots.map(function (s) { return s.file; });
+    preparePhotoList(files, function (i, url) {
+      slotConverted(slots[i], url);
+    }, function () {
+      var failed = slots.filter(function (s) { return s && s.failed; });
+      renderNotePhotoStrip();
+      if (failed.length) {
+        var heic = failed.some(function (s) { return s.heic; });
+        toast(heic
+          ? 'HEIC 사진을 바꾸지 못했어요. 다른 사진으로 해 보세요'
+          : '사진 ' + failed.length + '장을 넣지 못했어요. 다른 사진으로 해 보세요');
+      }
+    }, function (i) {
+      return {
+        blobUrl: (slots[i] && slots[i].objectUrl) || '',
+        onConvert: function () {
+          var slot = slots[i];
+          if (slot && !slot.dropped) { slot.state = 'converting'; renderNotePhotoStrip(); }
+        }
+      };
+    });
+  }
+
+  /* 변환 한 장이 끝났다 → 미리보기를 data:로 바꾸고 곧바로 Storage 업로드로 이어 간다. */
+  function slotConverted(slot, url) {
+    if (!slot) return;
+    if (slot.dropped) { slotSettle(slot, ''); return; }
+    if (!url) {
+      slot.failed = true;
+      slot.src = '';
+      slot.state = 'failed';
+      releaseSlotBlob(slot);
+      renderNotePhotoStrip();
+      paintPendingSendOf(slot);
+      slotSettle(slot, '');
+      return;
+    }
+    slot.src = url;      // blob: → data: (같은 그림이라 미리보기는 그대로 보인다)
+    slot.broken = false; // 변환된 data:는 그릴 수 있다
+    slot.file = null;    // 원본 File은 더 쓰지 않는다(메모리) — 변환된 주소로 충분
+    slot.state = 'ready';
+    slot.finalSrc = url;
+    renderNotePhotoStrip();
+    paintPendingSendOf(slot);
+    releaseSlotBlob(slot); // 이제 미리보기·말풍선 모두 data:를 쓴다
+    uploadNoteSlot(slot, url).then(function (src) {
+      if (slot.dropped) { slotSettle(slot, ''); return; }
+      if (src && !isBlobUrl(src)) {
+        slot.finalSrc = src;
+        if (slot.src === url && src !== url) {
+          slot.src = src;
+          slot.broken = false;
+          renderNotePhotoStrip();
+          paintPendingSendOf(slot);
+        }
+      }
+      slotSettle(slot, slot.finalSrc || url);
+    });
+  }
+
+  /* 변환 끝난 사진을 Supabase Storage 주소로 바꾼다(로컬·실패·오프라인이면 data: 그대로). */
+  function uploadNoteSlot(slot, dataUrl) {
+    if (!slot || slot.dropped || !photoUploadable(dataUrl)) return Promise.resolve(dataUrl || '');
+    return uploadPhoto(dataUrl).then(function (r) {
+      var src = (r && r.src) ? String(r.src) : '';
+      return (src && !isBlobUrl(src)) ? src : (dataUrl || '');
+    }, function () { return dataUrl || ''; });
   }
 
   function pickNotePhotos(files) {
     var list = [];
     for (var i = 0; i < (files ? files.length : 0); i++) if (files[i]) list.push(files[i]);
     if (!list.length) return;
-    var btn = $id('notePhotoBtn');
     var room = C.NOTE_PHOTOS_MAX - notePicker.length;
     if (room <= 0) { toast('사진은 한 장에 ' + C.NOTE_PHOTOS_MAX + '장까지 붙일 수 있어요'); return; }
     if (list.length > room) {
       toast('사진은 ' + C.NOTE_PHOTOS_MAX + '장까지라 ' + room + '장만 붙였어요');
       list = list.slice(0, room);
     }
-    var added = 0;
-    if (btn) btn.disabled = true;
-    /* v1.8.28: 여러 장을 동시에 준비하되, 미리보기에는 고른 순서대로 채운다.
-       (예전에는 한 장씩 끝나기를 기다려 6장이면 6배가 걸렸다) */
-    var ready = new Array(list.length);
-    var head = 0;
-    function drawReady() {
-      while (head < ready.length && ready[head] !== undefined) {
-        var url = ready[head];
-        head++;
-        if (url && notePicker.length < C.NOTE_PHOTOS_MAX) {
-          notePicker.push(url);
-          added++;
-          renderNotePhotoStrip();
-          // v1.8.24: 원격 방이면 고화질 원본을 Storage로 올려 주소로 바꾼다(실패하면 data URL 유지).
-          upgradePhotoInList(notePicker, url, renderNotePhotoStrip);
-        }
-      }
+    /* 25MB가 넘거나 사진이 아닌 파일은 슬롯을 잡기 전에 뺀다. */
+    var picked = [], tooBig = 0;
+    for (var j = 0; j < list.length; j++) {
+      var f = list[j];
+      if (Number(f.size) > PHOTO_FILE_MAX) { tooBig++; continue; }
+      var type = String(f.type || '');
+      if (type && type.indexOf('image/') !== 0 && !isHeicFile(f)) continue;
+      picked.push(f);
     }
-    preparePhotoList(list, function (i, url) {
-      ready[i] = url;
-      drawReady();
-    }, function () {
-      if (btn) btn.disabled = false;
-      renderNotePhotoStrip();
-      if (added) toast(added === 1 ? '사진 1장을 붙였어요' : '사진 ' + added + '장을 붙였어요');
-      else toast('사진을 넣지 못했어요. 다른 사진으로 해 보세요');
-    }, function () {
-      return { onConvert: function () { if (btn) btn.setAttribute('aria-label', '사진 변환 중…'); } };
-    });
+    if (tooBig) toast('25MB가 넘는 사진은 넣지 못해요');
+    if (!picked.length) {
+      if (!tooBig) toast('사진을 넣지 못했어요. 다른 사진으로 해 보세요');
+      return;
+    }
+    /* v1.8.33: 고른 즉시 슬롯(미리보기 칸)을 고른 순서대로 잡는다 — 변환을 기다리지 않는다. */
+    var slots = [];
+    for (var k = 0; k < picked.length; k++) {
+      var slot = addNoteSlot(picked[k]);
+      notePicker.push(slot);
+      slots.push(slot);
+    }
+    renderNotePhotoStrip();
+    startNoteSlotPrep(slots);  // 변환·업로드는 뒤에서
   }
 
+  /* 보낼 때: 저장·전송에 넣어도 되는 주소만 꺼내고 미리보기 칸은 비운다. */
   function takeNotePhotos() {
-    var list = C.safePhotos(notePicker);
+    var list = noteSafeSources(notePicker);
+    var slots = notePicker.slice();
     notePicker = [];
+    slots.forEach(function (s) { if (s && !pendingSendUsesSlot(s)) releaseSlotBlob(s); });
     renderNotePhotoStrip();
     return list;
+  }
+
+  /* 보낼 때: 칸 목록을 통째로 떼어 낸다(사진이 아직 변환·업로드 중인 쪽지용 — 전송 준비). */
+  function detachNoteSlots() {
+    var slots = notePicker.slice();
+    notePicker = [];
+    renderNotePhotoStrip();
+    return slots;
   }
 
   /* 쪽지 수정 시트의 사진 여러 장(같은 규칙: 최대 6장, 장마다 ×로 뻄) */
@@ -1013,8 +1217,8 @@
 
   /* 목록 카드의 작은 썸네일 (누르면 크게 보기)
      v1.8.14: 한 쪽지의 사진 여러 장을 넘겨 볼 수 있도록 묶음(group)과 순번(index)을 함께 넘긴다. */
-  function photoThumb(url, label, group, index) {
-    var src = C.safePhoto(url);
+  function photoThumb(url, label, group, index, live) {
+    var src = C.safePhoto(url) || (live && isBlobUrl(url) ? String(url) : '');
     if (!src) return null;
     var many = Array.isArray(group) && group.length > 1;
     return h('button', {
@@ -1023,11 +1227,19 @@
       on: {
         click: function (e) {
           if (e && e.stopPropagation) e.stopPropagation();
-          if (many) openLightbox(group, typeof index === 'number' ? index : 0);
-          else openLightbox(src, label || '사진');
+          if (many) openLightbox(group, typeof index === 'number' ? index : 0, !!live);
+          else openLightbox(src, label || '사진', !!live);
         }
       }
     }, [h('img', { attrs: { src: src, alt: '', loading: 'lazy', decoding: 'async' } })]);
+  }
+
+  /* v1.8.33: 사진이 아직 변환 중인 자리(말풍선 안의 빈 칸) */
+  function photoWaitingTile(idx) {
+    return h('div', {
+      className: 'thumb thumb-wait',
+      attrs: { role: 'img', 'aria-label': '사진 ' + (idx + 1) + ' 준비 중' }
+    }, [h('span', { text: '⏳' })]);
   }
 
   /* ================= 사진 크게 보기 (라이트박스) =================
@@ -1054,22 +1266,24 @@
   var lbTouch = null;   // 지금 손가락 제스처 { mode: 'pinch' | 'pan' | 'swipe', ... }
   var lbLastTap = null; // 더블 탭 판정용 { t, x, y }
 
-  function openLightbox(src, alt) {
+  function openLightbox(src, alt, allowLive) {
     var box = $id('lightbox'), img = $id('lightboxImg');
     if (!box || !img) return;
     var list = [], start = 0, label = '사진';
+    /* v1.8.33: 내 화면에만 있는 준비 중 사진(blob:)은 allowLive일 때만 — 저장·전송 값은 늘 safePhoto를 거친다. */
+    function pick(v) { return C.safePhoto(v) || (allowLive && isBlobUrl(v) ? String(v) : ''); }
     if (Array.isArray(src)) {
       /* v1.8.25: 사진 모아보기처럼 여러 항목에서 모은 목록에는 쪽지 1건의 6장 상한을 두지 않는다.
          C.safePhotos는 쪽지 한 건(NOTE_PHOTOS_MAX)의 상한·검증용이므로 그대로 두고,
          여기서는 각 장에만 C.safePhoto를 걸어 유효한 사진을 전부 담는다.
          (예전에는 12장을 넘겨도 앞 6장만 라이트박스에 들어가 7번째부터 잘렸다) */
       for (var n = 0; n < src.length; n++) {
-        var valid = C.safePhoto(src[n]);
+        var valid = pick(src[n]);
         if (valid) list.push(valid);
       }
       start = (typeof alt === 'number' && isFinite(alt)) ? Math.floor(alt) : 0;
     } else {
-      var one = C.safePhoto(src);
+      var one = pick(src);
       if (one) list = [one];
       label = alt || '사진';
     }
@@ -2328,7 +2542,9 @@
     var mine = it.author === cfg.user;
     var other = OTHER[cfg.user] || '';
     var meta = noteMetaNode(it, mine, other);
-    var photos = C.notePhotos(it);
+    /* v1.8.33: 사진이 준비되기 전에 보낸 쪽지는 blob:까지 담은 화면용 목록으로 그린다. */
+    var live = pendingSendOf(it.id);
+    var photos = live ? pendingSendPhotos(live) : C.notePhotos(it);
     var bubbleKids = [];
     // v1.8.19: 답장이면 말풍선 맨 위에 인용 블록(누르면 원본으로 이동)
     if (it.replyTo) {
@@ -2345,18 +2561,23 @@
     if (photos.length > 1) {
       // v1.8.13: 여러 장이면 말풍선 안 격자(2~3열)로, 장마다 누르면 그 사진이 크게 열린다
       // v1.8.14: 크게 보기에서 ‹ ›·손가락 넘김으로 이웃 사진을 이어서 본다(묶음 전체를 넘긴다)
+      // v1.8.33: 아직 변환 중인 칸은 빈 자리(⏳)로 두어 장수·순서를 지킨다.
       bubbleKids.push(h('div', { className: 'msg-photos', attrs: { 'data-count': photos.length } },
         photos.map(function (src, idx) {
-          return photoThumb(src, it.author + ' 님 사진 ' + (idx + 1), photos, idx);
+          if (!src) return photoWaitingTile(idx);
+          return photoThumb(src, it.author + ' 님 사진 ' + (idx + 1), photos, idx, !!live);
         })));
     } else if (photos.length === 1) {
-      bubbleKids.push(photoThumb(photos[0], it.author + ' 님 사진'));
+      bubbleKids.push(photos[0]
+        ? photoThumb(photos[0], it.author + ' 님 사진', undefined, 0, !!live)
+        : photoWaitingTile(0));
     }
     if (it.text) bubbleKids.push(h('div', { className: 'body', text: it.text }));
     var bubble = h('div', { className: 'bubble' + (photos.length ? ' photo' : '') }, bubbleKids);
     /* v1.8.20: 꾹 누르면(0.45초) 이 쪽지의 이모지 고르개가 열린다.
-       v1.8.30: 좌우로 밀면 답장 — 미는 동안 뒤에 ↩ 힌트가 보이도록 말풍선을 감싼다. */
-    bindBubbleLongPress(bubble, it.id);
+       v1.8.30: 좌우로 밀면 답장 — 미는 동안 뒤에 ↩ 힌트가 보이도록 말풍선을 감싼다.
+       v1.8.33: 아직 보드에 없는 전송 준비 중인 말풍선은 메뉴·답장을 달지 않는다. */
+    if (!live) bindBubbleLongPress(bubble, it.id);
     var bubbleWrap = h('div', { className: 'bubble-wrap' }, [
       h('span', { className: 'msg-swipe-hint', text: '↩', attrs: { 'aria-hidden': 'true' } }),
       bubble
@@ -2381,8 +2602,14 @@
     var all = visible(board.notes).slice().sort(function (a, b) {
       return (a.createdAt || 0) - (b.createdAt || 0);
     });
-    // v1.8.24: 검색창이 열려 있으면 검색어에 맞는 쪽지만 그린다(닫으면 전체로 돌아온다).
     var q = String(ui.noteQuery || '').trim();
+    /* v1.8.33: 사진이 아직 변환·업로드 중인 내 쪽지도 같은 목록에 시간 순서대로 그린다.
+       (검색 중에는 보드에 없는 쪽지라 넣지 않는다) */
+    if (!q) {
+      for (var p = 0; p < pendingSends.length; p++) all.push(pendingSendItem(pendingSends[p]));
+      all.sort(function (a, b) { return (a.createdAt || 0) - (b.createdAt || 0); });
+    }
+    // v1.8.24: 검색창이 열려 있으면 검색어에 맞는 쪽지만 그린다(닫으면 전체로 돌아온다).
     var list = C.searchNotes(all, q);
     clear(box);
     // v1.8.21: 고르개가 열려 있으면 목록 아래에 여유를 둬, 맨 아래 쪽지의 고르개도
@@ -2440,7 +2667,7 @@
   function paintNoteCount() {
     var count = $id('noteCount');
     if (!count) return false;
-    var n = visible(board.notes).length;
+    var n = visible(board.notes).length + pendingSends.length; // v1.8.33: 전송 준비 중인 쪽지도 센다
     count.textContent = n ? n + '개' : '';
     return true;
   }
@@ -2448,7 +2675,10 @@
   /* 목록에 그려진 마지막 쪽지의 날짜 구분(새 날짜면 구분선을 먼저 붙인다) */
   function lastDayKeyOf(nodes) {
     if (!nodes || !nodes.length) return '';
-    var it = findItem('notes', nodes[nodes.length - 1].getAttribute('data-note-id'));
+    var id = nodes[nodes.length - 1].getAttribute('data-note-id');
+    var it = findItem('notes', id);
+    // v1.8.33: 아직 보드에 없는 전송 준비 중인 쪽지도 마지막 쪽지가 될 수 있다.
+    if (!it) { var p = pendingSendOf(id); if (p) it = pendingSendItem(p); }
     return it ? chatDayKey(it.createdAt) : '';
   }
 
@@ -2456,9 +2686,15 @@
   function isNewestNote(it) {
     var list = visible(board.notes);
     var mine = Number(it.createdAt) || 0;
-    for (var i = 0; i < list.length; i++) {
+    var i;
+    for (i = 0; i < list.length; i++) {
       if (!list[i] || String(list[i].id) === String(it.id)) continue;
       if ((Number(list[i].createdAt) || 0) > mine) return false;
+    }
+    // v1.8.33: 전송 준비 중인 내 쪽지도 목록에 있으니 함께 본다.
+    for (i = 0; i < pendingSends.length; i++) {
+      if (String(pendingSends[i].id) === String(it.id)) continue;
+      if ((Number(pendingSends[i].createdAt) || 0) > mine) return false;
     }
     return true;
   }
@@ -2519,6 +2755,190 @@
     var fresh = renderNoteReactions(it);
     if (old && old.parentNode) old.parentNode.removeChild(old);
     if (fresh) node.appendChild(fresh);
+    return true;
+  }
+
+  /* ================= 사진이 준비되기 전에 보낸 쪽지 (v1.8.33) =================
+     사진 변환·업로드가 끝나기 전에 전송을 눌러도 사용자를 막지 않는다.
+     - 내 화면에는 고른 사진(blob: 또는 준비된 주소)으로 말풍선을 바로 띄운다.
+     - 보드(board)에는 아직 넣지 않는다: 저장·DB·broadcast에 blob:이나 텅 빈 쪽지가 새지 않게.
+     - 사진이 모두 준비되면 같은 id로 진짜 쪽지를 보드에 넣어 말풍선을 그 자리에서 바꾸고,
+       rtSendNote·pushNoteNow(대기열)로 상대방·DB에 보낸다. */
+  var pendingSends = [];
+
+  function pendingSendOf(id) {
+    var want = String(id || '');
+    if (!want) return null;
+    for (var i = 0; i < pendingSends.length; i++) {
+      if (String(pendingSends[i].id) === want) return pendingSends[i];
+    }
+    return null;
+  }
+
+  /* 전송 준비 중인 쪽지를 화면에 그릴 모양으로 — 사진은 지금 각 칸의 화면용 주소 */
+  function pendingSendItem(entry) {
+    return {
+      id: entry.id,
+      author: cfg.user,
+      text: entry.text,
+      createdAt: entry.createdAt,
+      updatedAt: entry.createdAt,
+      replyTo: entry.reply || null
+    };
+  }
+
+  /* 말풍선 안 사진 칸들 — 아직 변환 중인 칸은 ''자리(자리표시)로 남겨 장수·순서를 지킨다. */
+  function pendingSendPhotos(entry) {
+    var out = [];
+    (entry.slots || []).forEach(function (s) {
+      if (!s || s.failed || s.dropped) return;
+      out.push((s.src && !s.broken) ? s.src : '');
+    });
+    return out.slice(0, C.NOTE_PHOTOS_MAX);
+  }
+
+  function pendingSendUsesSlot(slot) {
+    if (!slot) return false;
+    for (var i = 0; i < pendingSends.length; i++) {
+      if (pendingSends[i].slots.indexOf(slot) >= 0) return true;
+    }
+    return false;
+  }
+
+  /* 미리보기에서 뺀 칸을, 이미 보낸(전송 준비 중인) 쪽지에서도 뺀다. */
+  function dropSlotFromPendingSends(slot) {
+    if (!slot) return false;
+    var hit = false;
+    pendingSends.forEach(function (entry) {
+      var i = entry.slots.indexOf(slot);
+      if (i < 0) return;
+      entry.slots.splice(i, 1);
+      hit = true;
+      paintPendingSend(entry);
+    });
+    return hit;
+  }
+
+  /* 사진이 준비되기 전에 보낸 쪽지를 화면에 붙이고, 모든 칸이 끝나면 실제 전송으로 넘긴다. */
+  function startPendingSend(text, slots, reply) {
+    var entry = {
+      id: C.newId(),
+      text: text,
+      reply: reply || null,
+      createdAt: Date.now(),
+      slots: (slots || []).slice()
+    };
+    pendingSends.push(entry);
+    perfSendStart(entry.id);            // A~E의 0점(전송 버튼을 누른 직후)
+    if (!appendPendingSend(entry)) renderNotes();
+    renderBadges();
+    renderSummary();
+    perfMark(entry.id, 'A');            // A: 버튼 → 내 화면에 말풍선
+    Promise.all(entry.slots.map(function (s) {
+      return (s && s.done) ? s.done : Promise.resolve('');
+    })).then(function () { finishPendingSend(entry); }, function () { finishPendingSend(entry); });
+    return entry;
+  }
+
+  /* 목록 끝에 전송 준비 중인 말풍선 1개를 붙인다(붙였으면 true). */
+  function appendPendingSend(entry) {
+    var box = $id('noteList');
+    if (!box || !box.appendChild || !entry) return false;
+    if (ui.tab !== 'notes') return false;
+    if (String(ui.noteQuery || '').trim() || ui.searchOpen) return false;
+    if (!box.querySelectorAll) return false;
+    var nodes = box.querySelectorAll('.msg[data-note-id]');
+    if (!nodes.length) return false;                  // 빈 목록은 renderNotes가 안내문과 함께 그린다
+    for (var i = 0; i < nodes.length; i++) {
+      if (nodes[i].getAttribute('data-note-id') === String(entry.id)) return false;
+    }
+    var it = pendingSendItem(entry);
+    if (!isNewestNote(it)) return false;              // 순서를 지켜야 하면 전체 다시 그리기
+    if (chatDayKey(it.createdAt) !== lastDayKeyOf(nodes)) box.appendChild(chatDayNode(it));
+    box.appendChild(noteItemNode(it));
+    paintNoteCount();
+    if (!chatKeepScroll) scrollChatToEnd();
+    return true;
+  }
+
+  /* 전송 준비 중인 말풍선을 그 자리에서 새 모양으로 바꾼다. */
+  function paintPendingSend(entry) {
+    if (!entry) return false;
+    var node = noteNode(entry.id);
+    if (!node || !node.parentNode) return false;
+    return replaceNode(node, noteItemNode(pendingSendItem(entry)));
+  }
+
+  /* 칸 하나가 바뀌었을 때, 그 칸을 기다리는 말풍선을 그 자리에서 고친다. */
+  function paintPendingSendOf(slot) {
+    if (!slot) return false;
+    for (var i = 0; i < pendingSends.length; i++) {
+      if (pendingSends[i].slots.indexOf(slot) >= 0) return paintPendingSend(pendingSends[i]);
+    }
+    return false;
+  }
+
+  /* 방을 바꾸면 전송 준비 중이던 쪽지는 새 방의 것이 아니다 — 화면에서 거두고 칸도 정리한다. */
+  function cancelPendingSends() {
+    if (!pendingSends.length) return false;
+    var list = pendingSends.slice();
+    pendingSends.length = 0;
+    list.forEach(function (entry) {
+      var node = noteNode(entry.id);
+      if (node && node.parentNode) node.parentNode.removeChild(node);
+      (entry.slots || []).forEach(function (s) {
+        if (!s) return;
+        s.dropped = true;
+        releaseSlotBlob(s);
+        slotSettle(s, '');
+      });
+    });
+    paintNoteCount();
+    return true;
+  }
+
+  /* 모든 칸의 변환·업로드가 끝났다 → 진짜 쪽지로 바꿔 끼우고 상대방·DB로 보낸다. */
+  function finishPendingSend(entry) {
+    if (!entry) return false;
+    var i = pendingSends.indexOf(entry);
+    if (i < 0) return false;                           // 이미 마무리됨
+    pendingSends.splice(i, 1);
+    var photos = [];
+    (entry.slots || []).forEach(function (s) {
+      if (s && s.finalSrc) photos.push(s.finalSrc);
+    });
+    photos = C.safePhotos(photos);                     // data:image/·https:만(blob:은 여기서 빠진다)
+    (entry.slots || []).forEach(function (s) { releaseSlotBlob(s); });
+    var it = {
+      id: entry.id,
+      author: cfg.user,
+      text: entry.text,
+      createdAt: entry.createdAt,
+      updatedAt: Date.now(),
+      photo: photos[0] || '',
+      photos: photos
+    };
+    if (entry.reply) it.replyTo = entry.reply;
+    if (!it.text && !photos.length) {
+      // 사진을 하나도 살리지 못하고 글이 없으면 텅 빈 쪽지를 만들지 않는다.
+      var dead = noteNode(entry.id);
+      if (dead && dead.parentNode) dead.parentNode.removeChild(dead);
+      paintNoteCount();
+      renderBadges();
+      renderSummary();
+      toast('사진을 넣지 못했어요. 다른 사진으로 해 보세요');
+      return false;
+    }
+    upsertNoteLocal(it);
+    saveDataSoon();                                    // 저장은 화면을 그린 다음 차례로
+    var painted = paintNoteNode(it);                   // 전송 준비 중이던 말풍선을 그 자리에서 교체
+    if (!painted) { if (!appendNoteNode(it)) renderNotes(); }
+    renderBadges();
+    renderSummary();
+    /* v1.8.29처럼 사진이 Storage 주소면 DB 저장을 기다리지 않고 상대 폰으로 바로 보낸다.
+       data:로 남았으면(오프라인·실패) pushNoteNow가 다시 올린 뒤 보낸다. */
+    if (!noteHasPendingPhoto(it)) rtSendNote(it);
+    outboxQueue(it);
     return true;
   }
 
@@ -4779,6 +5199,11 @@
      받는 쪽은 그 신호로 서버에서 다시 내려받아(왕복 두 번) 1초 넘게 기다렸습니다.
      이제 보낸 쪽지·반응 자체를 broadcast로 바로 띄우고, DB 저장은 뒤에서 그대로 돕니다. */
   function noteHasPendingPhoto(item) {
+    /* v1.8.33: blob:(내 화면 표시용 임시 주소)도 아직 Storage·data:로 바뀌지 않은 사진이다.
+       이런 쪽지는 절대 broadcast로 내보내지 않는다(보드에는 들어가지 않지만 안전판). */
+    if (!item) return false;
+    if (isBlobUrl(item.photo)) return true;
+    if (Array.isArray(item.photos) && item.photos.some(isBlobUrl)) return true;
     return C.notePhotos(item).some(function (src) { return photoUploadable(src); });
   }
   /* 쪽지 한 건을 상대 폰으로 바로 보낸다. 아직 data: 사진이면 Storage에 올린 뒤에 보낸다.
@@ -6232,14 +6657,32 @@
     function submitNote() {
       var el = $id('noteText');
       var text = (el.value || '').trim();
+      /* v1.8.33: 고른 사진이 아직 변환·업로드 중이어도 전송을 막지 않는다.
+         - 사진이 모두 준비된 경우: 예전(v1.8.32)과 똑같이 바로 보낸다.
+         - 준비 중인 사진이 있으면: 내 화면에는 지금 고른 사진으로 말풍선을 띄우고,
+           사진이 끝난 뒤에 실제 주소로 갈아 끼우고 상대방·DB에 보낸다(startPendingSend). */
+      var slots = notePicker.slice();
+      var usable = slots.filter(function (s) { return !!(s && !s.failed && !s.dropped); });
       // v1.8.14: 글자 없이 사진만 보내도 된다. 둘 다 비어 있으면 보내지 않고 입력칸으로 안내.
-      var hasPhotos = C.safePhotos(notePicker).length > 0;
-      if (!text && !hasPhotos) { el.focus(); return false; }
+      if (!text && !usable.length) { el.focus(); return false; }
+      // v1.8.19: 답장이면 원본 인용 스냅샷을 함께 저장한다(원본이 나중에 지워져도 맥락 유지).
+      var reply = ui.replyTo;
+      var busy = usable.some(function (s) { return !s.settled; });
+      if (busy) {
+        // 사진이 준비되기를 기다리지 않고 내 화면에 먼저 띄운다(보드에는 아직 넣지 않는다).
+        detachNoteSlots();
+        if (reply) { ui.replyTo = null; renderReplyBar(); }
+        markChatReadIfVisible({ defer: true });
+        el.value = '';
+        resetNoteText();
+        rtSendTyping(false);
+        startPendingSend(text, usable, reply);
+        el.focus();
+        return true;
+      }
       // v1.8.13: 사진은 보낼 때 한 번에 꺼낸다(여러 장이면 photos 배열, 첫 장은 photo로도 남김)
       var picked = takeNotePhotos();
       if (!text && !picked.length) { el.focus(); return false; }
-      // v1.8.19: 답장이면 원본 인용 스냅샷을 함께 저장한다(원본이 나중에 지워져도 맥락 유지).
-      var reply = ui.replyTo;
       var data = { author: cfg.user, text: text, photo: picked[0] || '', photos: picked };
       if (reply) data.replyTo = reply;
       /* v1.8.32: 보낸 쪽지는 내 화면에 그 말풍선 하나만 붙이고(전체 탭 다시 그리기 없음),
@@ -6580,6 +7023,8 @@
          이전 방의 항목을 새 방으로 복사·병합하지 않도록 이 기기 보드를 비운 뒤 서버에서 받는다.
          (로컬 모드에서 처음 연결할 때는 이 폰에서 만든 항목을 잃지 않도록 그대로 둔다) */
       if (wasConfigured && (prevRoom !== roomCode() || prevUrl !== url || prevKey !== key)) {
+        // v1.8.33: 사진이 준비되기 전에 보낸 쪽지는 새 방으로 넘기지 않는다.
+        cancelPendingSends();
         board = C.emptyBoard();
         saveData();
         renderAll();
@@ -6807,8 +7252,8 @@
     if (note && String(note.value || '').trim()) return true;
     // v1.8.31: 채팅 미니 수정창이 떠 있거나 고친 글이 남아 있으면 아직 입력 중이다.
     if (noteEditOpen()) return true;
-    if (C.safePhotos(notePicker).length > 0) return true;
-    if (isPanelOpen('editSheet') || isPanelOpen('editDialog')
+    // v1.8.33: 고른 사진이 변환 중이거나, 사진이 준비되기 전에 보낸 쪽지가 있으면 아직 작업 중이다.
+    if (notePicker.length > 0 || pendingSends.length > 0) return true;    if (isPanelOpen('editSheet') || isPanelOpen('editDialog')
       || isPanelOpen('settingsSheet') || isPanelOpen('lightbox') || isPanelOpen('gallerySheet')) return true;
     var confirmBox = $id('confirmDialog');
     if (confirmBox && confirmBox.hidden === false) return true;
@@ -7166,7 +7611,7 @@
       setPendingPhoto: function (sec, url) {
         if (sec === 'notes') {
           var one = C.safePhoto(url);
-          notePicker = one ? [one] : [];
+          notePicker = one ? [readyNoteSlot(one)] : [];
           renderNotePhotoStrip();
           return one;
         }
@@ -7175,15 +7620,32 @@
         return ui.photos[sec] || '';
       },
       pendingPhoto: function (sec) {
-        if (sec === 'notes') return notePicker[0] || '';
+        if (sec === 'notes') return (notePicker[0] && notePicker[0].src) || '';
         return ui.photos[sec] || '';
       },
-      /* v1.8.13: 쪽지 사진 여러 장 점검용 */
-      notePhotos: function () { return C.safePhotos(notePicker); },
+      /* v1.8.13: 쪽지 사진 여러 장 점검용(v1.8.33: 칸(slot) 목록) */
+      notePhotos: function () { return noteSafeSources(notePicker); },
       setNotePhotos: function (list) {
-        notePicker = C.safePhotos(list);
+        notePicker = C.safePhotos(list).map(readyNoteSlot).filter(function (s) { return !!s; });
         renderNotePhotoStrip();
-        return C.safePhotos(notePicker);
+        return noteSafeSources(notePicker);
+      },
+      /* v1.8.33: 고른 즉시 미리보기·전송 준비 중 쪽지 점검용 */
+      noteStrip: function () {
+        return notePicker.map(function (s) {
+          return { key: s.key, src: s.src, state: s.state, failed: !!s.failed, blob: isBlobUrl(s.src), settled: !!s.settled };
+        });
+      },
+      noteBusy: function () { return noteSlotBusy(notePicker); },
+      removeNoteSlot: removeNoteSlot,
+      pendingSends: function () {
+        return pendingSends.map(function (e) {
+          return {
+            id: e.id, text: e.text, at: e.createdAt,
+            photos: pendingSendPhotos(e), slots: e.slots.length,
+            inBoard: !!findItem('notes', e.id)
+          };
+        });
       },
       pickNotePhotos: pickNotePhotos,
       pickEditPhotos: pickEditPhotos,

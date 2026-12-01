@@ -1115,6 +1115,44 @@ body.chat-typing main { padding-bottom: calc(var(--sab) + 8px); }
   box-shadow: var(--shadow);
 }
 
+/* ---------- 고른 즉시 미리보기 (v1.8.33) ----------
+   사진을 고르면 바로 칸이 잡히고, 1600px WebP 변환·Storage 업로드는 뒤에서 이어진다.
+   변환 중에는 실제 그림(blob:)을 보여 주며 '변환 중' 배지를 띄운다. */
+.strip-item.converting img { opacity: .72; }
+.strip-wait {
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  border: 1px dashed var(--line);
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 16px;
+}
+.strip-wait.is-failed { color: var(--danger); border-style: solid; }
+.strip-badge {
+  position: absolute;
+  left: 3px;
+  bottom: 3px;
+  padding: 1px 5px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, .62);
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: -.2px;
+  pointer-events: none;
+}
+/* 말풍선 안: 아직 변환 중인 사진 자리(⏳) — 장수·순서는 그대로 유지한다 */
+.thumb-wait {
+  display: grid;
+  place-items: center;
+  border-style: dashed;
+  color: var(--muted);
+  font-size: 15px;
+}
+
 /* ---------- 쪽지 반응 · 답장 (v1.8.19) ---------- */
 /* 인용 블록: 말풍선 맨 위, 누르면 원본 쪽지로 이동 */
 .msg-quote {
