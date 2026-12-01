@@ -515,7 +515,71 @@ git push -u origin main
 ### 점검
 - `_debug.note`에 `editOpen`·`editStart`·`editSave`·`editCancel`·`editId`·`editBar`·`editOrigin`·`editDraft`·`editText(v)`·`editing`·`blockMenu` 훅을 더했습니다.
 - `test_app.py`(phaseV1831)·`smoke.py`·`check_static.py`에서 ① 보낼 때 토스트가 뜨지 않음, ② 온라인 전송 중에는 `전송 대기 중`도 뜨지 않음(오프라인 대기는 그대로), ③ `.bubble`·`.msg-menu`의 `contextmenu`가 늘 막히고 `user-select`가 꺼져 있음, ④ 미니 수정창이 열리고 원문 미리보기·Enter 저장·`×`/`Esc` 취소·빈 글 거절·사진만 쪽지 저장·다른 탭/답장 정리·자동 새로고침 보류가 동작함을 확인합니다.
-- **서비스 워커**: `v1.8.31`(캐시 `?v=53`)다.
+- **서비스 워커**: `v1.8.32`(캐시 `?v=54`)다.
+
+
+## 10-27) 채팅이 늦게 보이던 길 줄이기 — 증분 렌더 · 저장 미루기 · 중복 재조회 억제 · 성능 측정 (v1.8.32)
+
+### ① 바뀐 함수와 이유
+| 함수 | 바뀐 것 | 이유 |
+| --- | --- | --- |
+| `noteItemNode`·`noteMetaNode`·`chatDayNode` (신설) | `renderNotes`의 말풍선 한 개 만들기를 함수로 분리 | 목록 전체를 그릴 때와 **1건만 붙일 때**가 같은 모양을 쓰게 |
+| `appendNoteNode`·`paintNoteNode`·`paintNoteMeta`·`paintNoteReactions` (신설) | 말풍선 1개 추가·교체, 시간 줄만 교체, 반응 칸만 교체 | 받은 채팅·반응 한 건에 네 탭 전체를 다시 그리지 않게 |
+| `upsertNoteLocal` (신설, `boardWithNote` 대체) | `C.normalizeBoard(보드 전체)` 대신 그 항목만 갈아끼움 | 보드가 커질수록 비싼 전체 재정규화를 표시 경로에서 뺌 |
+| `saveDataSoon`·`flushSaveData` (신설) | `localStorage` 통째 쓰기를 다음 그림 뒤로 미룸 | `JSON.stringify(보드)`(사진 포함 600KB대)가 다음 화면을 막지 않게 |
+| `addNoteOptimistic` (신설) + `submitNote` | `addItem` → `commit(silent)`의 재정규화·저장·`renderAll` 대신 그 말풍선만 | 보내자마자 보이는 시간을 네 탭 다시 그리기에서 떼어 냄 |
+| `setNoteReaction` | `commit({immediate:true, light:true})` + `paintNoteReactions` | 반응 한 번에 목록 전체를 다시 그리지 않게 |
+| `commit({light:true})` | 재정규화·전체 렌더를 건너뛰고 저장만 미룸 | 위 두 곳이 쓰는 가벼운 저장 통로 |
+| `flushOutbox` | `renderNotes()` 대신 `paintNoteMeta(id)` | 보내는 중/끝의 표시 변화에 목록 전체를 다시 그리지 않게 |
+| `rtOnPeerNote`·`rtOnPeerReact` | 증분 그리기 + `saveDataSoon` + 성능 표시 | 수신 경로의 핫패스 |
+| `rtSendSync(hint)`·`pushRemote`·`rtOnPeerSync`·`peerSyncCovered`·`boardSigs`·`sectionSig` (신설) | 저장 신호에 바뀐 구간·쪽지 요약·서버 시각을 실어 보내고, 이미 받은 쪽지뿐이면 전체 재조회를 건너뜀 | 쪽지 한 건마다 600KB대 보드를 다시 내려받던 왕복을 없앰 |
+| `canPollLight` | `C.boardFingerprint(board) === sync.knownFp` 대신 `sync.dirty`·`sync.pushTimer` | 받은 쪽지를 넣으면 지문이 어긋나 늘 전체를 받아야 했던 문제를 없앰(가벼운 확인은 그대로) |
+| `rtJoin` | `rt.joinPending` 가드 | 같은 소켓에서 같은 방을 두 번 구독하지 않게 |
+
+### ② 중복 방지
+- 같은 id의 쪽지는 **`updatedAt`이 더 새로울 때만** 반영합니다(`rtOnPeerNote`의 기존 규칙 그대로).
+- 붙이기 전에 목록에 그 id가 있는지 한 번 훑어 보고(`appendNoteNode`), 있으면 DOM을 만들지 않습니다.
+- 새 쪽지가 목록의 **맨 끝(가장 최근)일 때만** 1개를 붙입니다. 시계가 어긋나 중간에 끼는 쪽지면 순서를 지키기 위해 `renderNotes`로 돌아갑니다(`isNewestNote`).
+- 반응은 `C.mergeReactions` + `updatedAt` 비교로 두 사람 반응을 합치고, 늦게 도착한 옛 반응은 버립니다.
+
+### ③ DB 저장 실패 처리
+- 서버 저장은 예전 그대로 전송 대기열(`outboxQueue`→`flushOutbox`→`pushNoteNow`)이 맡습니다. 실패하면 그 쪽지에만 `전송 대기 중`이 붙고 15초 간격으로 순서대로 다시 시도하며, 성공하면 대기 표시를 그 쪽지의 시간 줄만 다시 그려 지웁니다.
+- `pushRemote`가 실패하면 `sync.dirty`가 남아 다음 확인이 반드시 전체 동기화로 돌아갑니다(가벼운 확인으로 건너뛰지 않음).
+- `localStorage` 저장을 미룬 경우는 화면이 가려지거나(visibilitychange) 앱을 닫을 때(pagehide) `flushSaveData()`로 반드시 씁니다. 저장 공간을 못 쓰면 예전처럼 한 번만 알립니다.
+
+### ④ Realtime 재연결 처리
+- 끊기면 3초 → 6초 → … → 30초 간격으로 다시 붙습니다(`rtScheduleRetry`).
+- 새 소켓을 만들기 전에 이전 소켓을 닫고, 늦게 도착한 옛 소켓의 이벤트는 `rt.sock === sock` 검사로 모두 버립니다. heartbeat 타이머·`joinRef`·`joinPending`·presence는 새 연결에서 다시 시작합니다.
+- 다시 붙으면(`joined`) 대기열을 바로 보내고(`flushOutbox`), 놓친 쪽지는 다음 가벼운 확인(30초) 뒤 전체 동기화에서 채워집니다. 쪽지 개수(`noteCount`)가 다르면 힌트를 믿지 않고 전체를 받습니다.
+
+### ⑤ subscription 점검 결과
+- 소켓 1개 · 채널 1개 · `phx_join` 1회. 붙은 뒤 `rtStart()`를 여러 번 불러도, 같은 소켓에 `onopen`이 늦게 한 번 더 와도 다시 입장하지 않습니다(`rt.joinPending`).
+- 끊김 뒤에는 새 소켓 하나에서만 입장하고, 옛 소켓으로는 heartbeat·broadcast가 나가지 않습니다.
+- 방을 바꾸거나 설정을 끄면 `rtStop`이 소켓·heartbeat·재연결 타이머·'입력 중' 타이머·presence를 모두 정리합니다.
+
+### ⑥ 성능 측정(A~E)
+- `_debug.perf`에 A~E 훅을 넣었습니다.
+  - **A**: 보내기(버튼·Enter) → 내 화면에 말풍선
+  - **B**: 보내기 → 브로드캐스트(WebSocket) 호출
+  - **C**: 상대가 보낸 시각(`sentAt`) → 이 기기 수신 — **벽시계 차이**라 두 폰 시계가 어긋난 만큼 섞입니다(음수면 이 폰이 앞섬)
+  - **D**: 수신 → 상대 화면에 말풍선
+  - **E**: 보내기 → DB 저장(서버 응답) 완료
+- 쪽지 broadcast에 `sentAt`·`clickAt`을 함께 실어 보내므로 C를 잴 수 있습니다.
+- 로컬 측정(quickjs, 사진 붙은 채팅 400건 약 447KB 보드, 0.6초 안의 반복 평균):
+
+| 항목 | v1.8.31 | v1.8.32 |
+| --- | --- | --- |
+| 받은 채팅 1건(수신→화면) | 118.7ms | 45.3ms |
+| 받은 반응 1건 | 93.5ms | 21.3ms |
+| 내가 보내기 1건(버튼→화면) | 100.6ms | 22.6ms |
+| 기존 말풍선(400개) 중 그대로 살아 있는 수 | 0 | 400 |
+
+  이 값에는 테스트용 DOM 스텁의 느린 선택자(약 21ms)가 섞여 있고, 화면 밖 저장(`JSON.stringify` 약 4~8ms)은 새 버전에서 그림 뒤로 미뤄 뺐습니다.
+- `smoke.py`·`test_app.py`에서는 A·B·C·D·E가 실제로 찍히는지, E가 서버 저장(가짜 서버)까지 걸쳐 찍히는지 확인합니다.
+
+### 점검
+- `_debug.perf`(`last`·`recv`·`log`·`marks(id)`·`start`·`mark`·`on/off`·`reset`·`keep`), `_debug.save`(`soon`·`flush`·`queued`), `_debug.sync`(`dirty`·`sigs`·`covered`), `_debug.note`(`paint`·`paintMeta`·`append`·`paintNode`·`newest`) 훅을 더했습니다.
+- `test_app.py`·`smoke.py`·`check_static.py`에서 ① 받은 쪽지 1건이 말풍선 1개만 늘리고 기존 말풍선 DOM이 그대로인지, ② 받은 반응이 그 쪽지의 반응 칸만 바꾸는지, ③ 같은 id·옛 updatedAt 중복 방지와 두 사람 동시 반응 병합, ④ 저장이 미뤄졌다가 flush로 남는지, ⑤ sync 힌트로 전체 재조회를 건너뛰되 놓친 쪽지·지움·다른 탭 변경은 전체 동기화로 돌아가는지, ⑥ 붙은 뒤·재연결 뒤에도 구독이 하나인지, ⑦ A~E 측정값이 찍히는지를 확인합니다.
 
 - 외부 라이브러리·CDN·빌드 도구를 쓰지 않습니다(오프라인·속도·수명). 예외는 HEIC 변환기 `vendor/heic2any.min.js`(MIT, 약 1.4MB) 하나이며, HEIC 사진을 고를 때만 동적으로 받아 씁니다.
 - 날짜 계산은 UTC 자정 기준으로 일수를 세어 서머타임·시간대 영향을 받지 않습니다. 2월 29일 기념일은 평년에 3월 1일로 계산합니다.
@@ -527,13 +591,13 @@ git push -u origin main
 - 검증: quickjs(Python 바인딩)로 `core.js` 단위 테스트 + DOM 스텁으로 화면 조작 테스트를 돌렸습니다. Realtime은 가짜 `WebSocket`으로 `phx_join`·`phx_reply`·`broadcast` 메시지를 직접 주고받아 점검합니다(`test_app.py`).
 - **상단 날씨 미리보기(v1.8.11)**: 위치 권한 없이 화면을 확인할 때는 주소에 `?wx=37.5665,126.978`처럼 좌표를 넣으면 그 자리 날씨를 보여 줍니다(사진·화면 점검용). 날씨는 `core.headerDateKo/weatherEmoji/weatherText/fmtTemp`가 순수 함수로 맡고, 앱은 `api.open-meteo.com`만 호출합니다(키·가입 없음).
 - v1.7 필터/배지/요약 계산도 `core.js`에 있습니다: `filterShopping(list, filter, user)`, `filterPlans(list, filter)`, `upcomingPlans`, `nearestPlan`, `nearestAnniversary`, `anniversariesWithin`, `unreadNotes`, `tabCounts(board, today, {user, notesSeenAt})`, `summary(board, {today})`.
-- **동기화 확인(v1.8.12)**: `canPollLight()`가 조용한 자동 확인인지·방이 같은지·이 기기에 안 올린 변경이 없는지(`C.boardFingerprint(board) === sync.knownFp`)를 보고, 가능할 때만 `pullRemoteStamp()`(`?select=updated_at`)로 확인합니다. `updated_at`은 표기가 달라도(`+00:00`, Z) `stampKey()`가 시각(ms)으로 맞춰 비교합니다. 푸시는 `Prefer: return=representation&select=updated_at`로 바꾼 행의 시각만 돌려받습니다.
+- **동기화 확인(v1.8.12)**: `canPollLight()`가 조용한 자동 확인인지·방이 같은지·이 기기에 아직 못 올린 변경이 없는지(`sync.dirty`·`sync.pushTimer`, v1.8.32)를 보고, 가능할 때만 `pullRemoteStamp()`로 확인합니다. `updated_at`은 표기가 달라도(`+00:00`, Z) `stampKey()`가 시각(ms)으로 맞춰 비교합니다. 푸시는 `Prefer: return=representation&select=updated_at`로 바꾼 행의 시각만 돌려받습니다.
 - **쪽지 반응·답장(v1.8.19)**: `core.normReactions/mergeReactions/reactionOf/reactionSummary/nextReactions`가 반응의 유일한 통로이고, `normReplyTo/replySnapshot`이 인용 스냅샷을 만듭니다. `mergeBoards`는 쪽지에서만 반응을 사용자별로 합치고(`t` 비교, 같은 시각이면 취소 우선), 쪽지의 필수 값 판정은 예전대로 글 또는 사진입니다. 앱은 반응·답장을 다시 그릴 때 `chatKeepScroll`로 대화 위치를 유지합니다.
 - **반복 할 일(v1.8.22)**: `core.normRepeat(raw, refKey)`가 유일한 통로로, `{freq:'daily'}` · `{freq:'weekly', days:[0..6]}`(0=일, 오름차순·중복 없음, 비었으면 기준일 요일) · `{freq:'monthly', day:1..31}`만 통과시킵니다. `nextRepeatDate`·`nextRepeatRemindAt`·`repeatChildId`·`spawnNextRepeatTodo`가 다음 회차(항목·알림·id)를 만들고, 앱은 `toggleShopping`에서 완료로 바뀔 때만 `spawnRepeatNext`를 부릅니다. 다음 회차도 `repeat`를 그대로 가지므로 끝없이 이어집니다. 자동으로 생긴 항목은 푸시를 따로 보내지 않고(완료 자체가 알림을 보내지 않는 기존 규칙), 5초 동기화로 두 폰에 함께 보입니다.
 - **고화질 사진·Storage(v1.8.24)**: `upload-photo`(Edge Function, `verify_jwt = false`)가 방 코드 SHA-256 앞 16자 폴더에 `crypto.randomUUID()` 이름으로 올리고 공개 주소를 돌려줍니다. service_role로만 쓰고, 래스터 3종·매직 바이트·1MB·본문 1.5MB를 넘으면 거절합니다. 앱은 `uploadPhoto(dataUrl)` → `remotePhoto()` → `uploadPhotos(list)` 순서로 쓰고, 실패는 `offline/network`(다시 시도)와 `size/server`(그대로 진행)로 나눕니다. `core.safePhoto`가 data URL과 board-photos 공개 주소만 통과시키며, `core.photoEntries(board)`가 갤러리 목록(최신순)을, `core.searchNotes(list, q)`가 검색 결과를 만듭니다.
 - **전송 대기열(v1.8.24)**: `outboxQueue(item)` → `flushOutbox()` → `pushNoteNow(item)` → `syncNow({force:true})` + `notifyOthers`. `commit({silent:true})`·`addItem(sec, data, {deferNotify:true})`로 대기열을 거치는 쪽지는 900ms 자동 저장·즉시 알림을 건너뜁니다(대기열이 사진 업로드·저장·알림을 한 번에 처리). 대기 표시는 `outboxHas(id)`로 그리고, 방이 바뀐 항목·지워진 쪽지는 자동으로 대기열에서 뺍니다.
-- **Realtime(v1.8.23)**: `sha256Hex(방 코드)`의 앞 16자로 채널 이름을 만들고(`rtChannelName`), `rtStart` → `phx_join` → `phx_reply(ok)`에서 `joined`가 됩니다. `pushRemote`가 성공하면 `rtSendSync()`가 `{user, at}`만 브로드캐스트하고, 받은 쪽은 `rtOnPeerSync`가 `syncNow({force:true})`를 부릅니다(내 이름의 신호는 무시). `typing`은 `rtNoteInput`(1.2초 스로틀·3초 유휴)이 보내고 `rtOnPeerTyping`이 받아 `renderTypingBubble`이 목록 맨 끝에 붙이며, 상대 쪽지 수(`peerNoteCount`)가 늘거나 3.5초가 지나면 `rtHidePeerTyping`이 지웁니다. 확인 주기는 `currentPollMs()`가 정하고 `restPollTimer()`가 타이머만 교체합니다.
+- **Realtime(v1.8.23)**: `sha256Hex(방 코드)`의 앞 16자로 채널 이름을 만들고(`rtChannelName`), `rtStart` → `phx_join` → `phx_reply(ok)`에서 `joined`가 됩니다. `pushRemote`가 성공하면 `rtSendSync(hint)`가 `{user, at}`에 **바뀐 구간·쪽지 요약·서버 시각**(v1.8.32)을 더해 브로드캐스트하고, 받은 쪽은 `rtOnPeerSync`가 `peerSyncCovered`로 이미 받은 쪽지뿐인지 보고 아니면 `syncNow({force:true})`를 부릅니다(내 이름의 신호는 무시). `typing`은 `rtNoteInput`(1.2초 스로틀·3초 유휴)이 보내고 `rtOnPeerTyping`이 받아 `renderTypingBubble`이 목록 맨 끝에 붙이며, 상대 쪽지 수(`peerNoteCount`)가 늘거나 3.5초가 지나면 `rtHidePeerTyping`이 지웁니다. 확인 주기는 `currentPollMs()`가 정하고 `restPollTimer()`가 타이머만 교체합니다.
 - **Presence(v1.8.24)**: `phx_join`의 `config.presence.enabled = true`로 켜고, `presence` 이벤트(`{type:'presence', event:'track'|'untrack', payload:{user, at}}`)를 보냅니다. 받은 `presence_state`는 `{키: {metas: [{user, at, phx_ref}]}}`, `presence_diff`는 `{joins, leaves}`이며 `rtOnPresenceState`·`rtOnPresenceDiff`가 키별 metas를 합쳐 `rtPeerOnline()`이 상대 이름을 찾습니다.
 - v1.8 예약 알림: 시각은 `core.normRemindAt()`이 UTC ISO 하나로 고정하고, 받을 사람은 `core.normRemindTo()`(모두/모고도리/도리)만 통과합니다. 탭 주소는 `core.normTab()`이 `todos`를 `shopping`으로 받아 줍니다.
 
-버전 1.8.31 · 만든 날 2026-11-27 · 푸시 알림 2026-11-28 · 사진 1장 첨부 2026-11-28 · HEIC/HEIF 사진 지원 2026-11-28 · 보던 탭 기억 2026-11-28 · 이름·고슴도치 아이콘 2026-11-28 · 카카오맵 장소 검색·지도 2026-11-28 · UI/UX 개편(슬림 입력·수정·필터·배지·요약) 2026-11-28 · 지도 링크 입력 제거 2026-11-28 · 장보기→할 일 전환 및 예약 알림 2026-11-28 · 푸시 준비 멈춤 수정 2026-11-28 · 삼성 인터넷 알림 권한 폴백 2026-11-28 · 기기 알림 테스트 버튼 2026-11-28 · manifest id 복구 테스트 2026-11-29 · 알림 배너·탭 바로가기·사진 미리보기 2026-11-30 · 전체 소스 점검·호환성 안정화 2026-11-30 · 상단 날짜·위치 날씨·기기별 사용자·쪽지 대화창 2026-11-30 · 화면 테마(시스템·라이트·다크)·쪽지 안 읽음 1 표시 2026-11-30 · 방 코드 변경 시 빈 보드로 시작 2026-11-30 · 쪽지 사진 여러 장 2026-11-30 · 사진 압축률·핀치/더블 탭 확대 2026-11-30 · 키보드 공간·입력창 개선 2026-11-30 · 새 버전 자동 적용(안전 새로 고침) 2026-11-30 · 쪽지 입력창·하단 탭바 겹침 수정 2026-11-30 · 쪽지 이모지 반응·답장(인용)·반응 알림 2026-11-30 · 꾹 눌러 반응·탭별 알림·알림 정리 2026-12-01 · 반응 고르개 입력줄 가림 수정 2026-12-01 · 할 일 반복(매일·매주·매달) 다음 회차 자동 생성 2026-12-01 · Realtime 즉시 동기화·입력 중 말풍선 2026-12-01 · 고화질 사진(Storage)·오프라인 전송 대기·접속 중 표시·사진 모아보기·검색 2026-12-01 · 사진 모아보기 6장 제한 해제(라이트박스 전체 넘김) 2026-12-01 · 반응 고르개 같은 줄 가로 빈 공간 닫힘 2026-12-01 · 상단 헤더 슬림화 2026-12-01 · 사진 첨부 속도(동시 준비·createObjectURL)·쪽지·반응 즉시 반영 2026-12-01 · 채팅·반응 즉시 수신(WebSocket 직행)·화면 문구 쪽지→채팅 2026-12-01 · 채팅 말풍선 좌우 스와이프 답장·꾹 누르기 통합 메뉴 2026-12-01 · 채팅 보내기 토스트·전송 중 표시 제거·꾹 누르기 도구창 차단·카톡식 미니 수정창 2026-12-01
+버전 1.8.32 · 만든 날 2026-11-27 · 푸시 알림 2026-11-28 · 사진 1장 첨부 2026-11-28 · HEIC/HEIF 사진 지원 2026-11-28 · 보던 탭 기억 2026-11-28 · 이름·고슴도치 아이콘 2026-11-28 · 카카오맵 장소 검색·지도 2026-11-28 · UI/UX 개편(슬림 입력·수정·필터·배지·요약) 2026-11-28 · 지도 링크 입력 제거 2026-11-28 · 장보기→할 일 전환 및 예약 알림 2026-11-28 · 푸시 준비 멈춤 수정 2026-11-28 · 삼성 인터넷 알림 권한 폴백 2026-11-28 · 기기 알림 테스트 버튼 2026-11-28 · manifest id 복구 테스트 2026-11-29 · 알림 배너·탭 바로가기·사진 미리보기 2026-11-30 · 전체 소스 점검·호환성 안정화 2026-11-30 · 상단 날짜·위치 날씨·기기별 사용자·쪽지 대화창 2026-11-30 · 화면 테마(시스템·라이트·다크)·쪽지 안 읽음 1 표시 2026-11-30 · 방 코드 변경 시 빈 보드로 시작 2026-11-30 · 쪽지 사진 여러 장 2026-11-30 · 사진 압축률·핀치/더블 탭 확대 2026-11-30 · 키보드 공간·입력창 개선 2026-11-30 · 새 버전 자동 적용(안전 새로 고침) 2026-11-30 · 쪽지 입력창·하단 탭바 겹침 수정 2026-11-30 · 쪽지 이모지 반응·답장(인용)·반응 알림 2026-11-30 · 꾹 눌러 반응·탭별 알림·알림 정리 2026-12-01 · 반응 고르개 입력줄 가림 수정 2026-12-01 · 할 일 반복(매일·매주·매달) 다음 회차 자동 생성 2026-12-01 · Realtime 즉시 동기화·입력 중 말풍선 2026-12-01 · 고화질 사진(Storage)·오프라인 전송 대기·접속 중 표시·사진 모아보기·검색 2026-12-01 · 사진 모아보기 6장 제한 해제(라이트박스 전체 넘김) 2026-12-01 · 반응 고르개 같은 줄 가로 빈 공간 닫힘 2026-12-01 · 상단 헤더 슬림화 2026-12-01 · 사진 첨부 속도(동시 준비·createObjectURL)·쪽지·반응 즉시 반영 2026-12-01 · 채팅·반응 즉시 수신(WebSocket 직행)·화면 문구 쪽지→채팅 2026-12-01 · 채팅 말풍선 좌우 스와이프 답장·꾹 누르기 통합 메뉴 2026-12-01 · 채팅 보내기 토스트·전송 중 표시 제거·꾹 누르기 도구창 차단·카톡식 미니 수정창 2026-12-01 · 채팅 증분 렌더·저장 미루기·sync 힌트로 중복 재조회 억제·성능 측정 A~E 2026-12-02

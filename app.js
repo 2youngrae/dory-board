@@ -80,6 +80,8 @@
     inFlightPromise: null, // v1.8.28: 지금 도는 동기화의 약속(끝나면 기다리던 요청을 이어서 실행)
     pendingChain: null,    // v1.8.28: 끝나기를 기다렸다가 한 번 더 맞추는 후속 동기화
     pendingSync: false,    // v1.8.28: 그 후속 동기화가 대기 중인지
+    dirty: false,          // v1.8.32: 아직 서버에 못 올린 변경이 있는지(가벼운 확인 판단)
+    sigs: null,            // v1.8.32: 마지막으로 올린 보드의 구간별 가벼운 지문(전체 지문 대신)
     pollMs: 0 }; // v1.8.23: 지금 도는 확인 주기(Realtime 연결 상태에 따라 30초/5초)
 
   /* ================= 저장 ================= */
@@ -127,6 +129,40 @@
 
   function saveData() {
     if (!writeLS(LS_DATA, JSON.stringify(board))) warnOnceStorage();
+  }
+
+  /* v1.8.32: 화면을 먼저 그리고 저장은 그 다음 차례로 미룬다.
+     JSON.stringify(board)는 보드가 커지면(사진 포함 600KB대) 그 자체로 한 프레임을 넘기므로,
+     받은 채팅·반응을 화면에 붙인 뒤에 저장해 다음 화면 표시를 막지 않게 한다.
+     곧바로 써야 할 때(백그라운드로 내려가기 직전 등)는 flushSaveData()를 쓴다. */
+  var saveDefer = { queued: false, run: null };
+  function saveDataSoon() {
+    if (saveDefer.queued) return false;
+    saveDefer.queued = true;
+    var run = function () {
+      if (!saveDefer.queued) return false;
+      saveDefer.queued = false;
+      saveDefer.run = null;
+      saveData();
+      return true;
+    };
+    saveDefer.run = run;
+    if (typeof root.requestAnimationFrame === 'function') {
+      try {
+        // 다음 그림 뒤(그린 다음 차례)에 쓴다.
+        root.requestAnimationFrame(function () { setTimeout(run, 0); });
+        return true;
+      } catch (e) { /* 아래 setTimeout으로 넘어간다 */ }
+    }
+    setTimeout(run, 0);
+    return true;
+  }
+  function flushSaveData() {
+    if (!saveDefer.queued) return false;
+    saveDefer.queued = false;
+    saveDefer.run = null;
+    saveData();
+    return true;
   }
   var warnedStorage = false;
   function warnOnceStorage() {
@@ -1802,14 +1838,15 @@
      - 시각은 '가장 최근 쪽지의 작성 시각'에 맞춘다. 두 폰의 시계가 조금 어긋나도
        상대 화면에 보이는 내 쪽지의 시각과 똑같은 값이라 '1'이 확실히 사라진다.
      - 앞으로만 간다(이미 더 늦은 값이면 건드리지 않아 푸시가 되풀이되지 않는다). */
-  function markChatReadIfVisible() {
+  function markChatReadIfVisible(opts) {
     if (ui.tab !== 'notes' || !chatOnScreen()) return false;
     var latest = C.latestNoteTs(board.notes);
     if (!latest) return false;
     var prev = C.chatReadAt(board, cfg.user);
     if (latest <= prev) return false;
     board.chatRead = C.nextChatRead(board.chatRead, cfg.user, latest);
-    saveData();
+    // v1.8.32: 받은 쪽지를 화면에 붙이는 길에서는 저장을 다음 차례로 미룬다(표시가 먼저).
+    if (opts && opts.defer) saveDataSoon(); else saveData();
     renderBadges();
     return true;
   }
@@ -2255,10 +2292,89 @@
     el.style.height = ''; // CSS의 min-height(40px)로 돌아간다
   }
 
+  /* ================= 채팅 말풍선 한 개 (v1.8.32) =================
+     목록 전체를 그릴 때(renderNotes)와 실시간으로 받은 쪽지 1개만 붙일 때
+     (appendNoteNode·paintNoteNode)가 같은 모양을 쓰도록, 말풍선 한 개를 만드는 곳을 모았다.
+     → 받은 쪽지 한 건에 화면 전체를 다시 그리지 않는다. */
+  function chatDayNode(it) {
+    return h('div', { className: 'chat-day' }, [
+      h('span', { text: chatDayLabel(it.createdAt) })
+    ]);
+  }
+
+  /* 시간·안 읽음 1·전송 대기 표시 — 배지만 바뀔 때는 이 부분만 다시 만든다. */
+  function noteMetaNode(it, mine, other) {
+    return h('div', { className: 'msg-meta' }, [
+      // v1.8.12: 상대가 아직 안 읽은 내 쪽지에 카톡처럼 노란 '1'
+      (mine && C.unreadBy(board.chatRead, other, it.createdAt))
+        ? h('span', { className: 'chat-unread', text: '1', attrs: { title: other + ' 님이 아직 읽지 않았어요', 'aria-label': other + ' 님이 아직 읽지 않았어요' } })
+        : null,
+      /* v1.8.24: 오프라인·전송 실패로 대기 중인 내 쪽지 — 연결되면 자동으로 보낸다.
+         v1.8.31: 온라인에서 보내는 중('전송 중…')에는 아무 표시도 하지 않는다.
+         실제로 오프라인이거나 전송이 실패해 재시도로 남아 있을 때만 '전송 대기 중'을 보여 준다. */
+      (mine && outboxHas(it.id) && outbox.sending !== it.id)
+        ? h('span', {
+          className: 'msg-pending',
+          text: '전송 대기 중',
+          attrs: { 'data-pending': '1', title: '연결되면 자동으로 보내요' }
+        })
+        : null,
+      h('span', { className: 'time', text: chatTime(it.createdAt) })
+    ]);
+  }
+
+  /* 쪽지 한 개의 DOM(.msg). renderNotes와 증분 추가·교체가 함께 쓴다. */
+  function noteItemNode(it) {
+    var mine = it.author === cfg.user;
+    var other = OTHER[cfg.user] || '';
+    var meta = noteMetaNode(it, mine, other);
+    var photos = C.notePhotos(it);
+    var bubbleKids = [];
+    // v1.8.19: 답장이면 말풍선 맨 위에 인용 블록(누르면 원본으로 이동)
+    if (it.replyTo) {
+      var rx = it.replyTo;
+      bubbleKids.push(h('button', {
+        className: 'msg-quote',
+        attrs: { type: 'button', 'data-quote': rx.id, 'aria-label': rx.author + ' 님의 채팅으로 이동' },
+        on: { click: function () { scrollToNote(rx.id); } }
+      }, [
+        h('span', { className: 'q-who', text: rx.author }),
+        h('span', { className: 'q-text', text: quotePreview(rx) })
+      ]));
+    }
+    if (photos.length > 1) {
+      // v1.8.13: 여러 장이면 말풍선 안 격자(2~3열)로, 장마다 누르면 그 사진이 크게 열린다
+      // v1.8.14: 크게 보기에서 ‹ ›·손가락 넘김으로 이웃 사진을 이어서 본다(묶음 전체를 넘긴다)
+      bubbleKids.push(h('div', { className: 'msg-photos', attrs: { 'data-count': photos.length } },
+        photos.map(function (src, idx) {
+          return photoThumb(src, it.author + ' 님 사진 ' + (idx + 1), photos, idx);
+        })));
+    } else if (photos.length === 1) {
+      bubbleKids.push(photoThumb(photos[0], it.author + ' 님 사진'));
+    }
+    if (it.text) bubbleKids.push(h('div', { className: 'body', text: it.text }));
+    var bubble = h('div', { className: 'bubble' + (photos.length ? ' photo' : '') }, bubbleKids);
+    /* v1.8.20: 꾹 누르면(0.45초) 이 쪽지의 이모지 고르개가 열린다.
+       v1.8.30: 좌우로 밀면 답장 — 미는 동안 뒤에 ↩ 힌트가 보이도록 말풍선을 감싼다. */
+    bindBubbleLongPress(bubble, it.id);
+    var bubbleWrap = h('div', { className: 'bubble-wrap' }, [
+      h('span', { className: 'msg-swipe-hint', text: '↩', attrs: { 'aria-hidden': 'true' } }),
+      bubble
+    ]);
+    var row = h('div', { className: 'msg-row' }, mine ? [meta, bubbleWrap] : [bubbleWrap, meta]);
+    var kids = [];
+    if (!mine) kids.push(h('div', { className: 'msg-who', text: it.author }));
+    kids.push(row);
+    kids.push(renderNoteReactions(it));
+    return h('div', {
+      className: 'msg ' + (mine ? 'mine' : 'theirs'),
+      attrs: { 'data-note-id': it.id }
+    }, kids);
+  }
+
   function renderNotes() {
     var box = $id('noteList');
     if (!box) return;
-    var other = OTHER[cfg.user] || '';
     // 답장 인용 미리보기는 보드가 바뀔 때마다 같이 맞춘다(원본이 지워져도 막대는 그대로).
     renderReplyBar();
     // 오래된 것부터 아래로 쌓는다(맨 아래가 최신).
@@ -2287,80 +2403,123 @@
     }
     var lastDay = '';
     list.forEach(function (it) {
-      var mine = it.author === cfg.user;
       var key = chatDayKey(it.createdAt);
       if (key !== lastDay) {
         lastDay = key;
-        box.appendChild(h('div', { className: 'chat-day' }, [
-          h('span', { text: chatDayLabel(it.createdAt) })
-        ]));
+        box.appendChild(chatDayNode(it));
       }
-      /* v1.8.30: 말풍선 옆 ↩(답장)·⋯(수정·삭제) 버튼은 없앴다.
-         답장은 말풍선을 좌우로 밀어서, 수정·삭제는 꾹 눌러 열리는 통합 메뉴에서 한다.
-         남는 것은 시간·안 읽음 1·전송 상태뿐이다. */
-      var meta = h('div', { className: 'msg-meta' }, [
-        // v1.8.12: 상대가 아직 안 읽은 내 쪽지에 카톡처럼 노란 '1'
-        (mine && C.unreadBy(board.chatRead, other, it.createdAt))
-          ? h('span', { className: 'chat-unread', text: '1', attrs: { title: other + ' 님이 아직 읽지 않았어요', 'aria-label': other + ' 님이 아직 읽지 않았어요' } })
-          : null,
-        /* v1.8.24: 오프라인·전송 실패로 대기 중인 내 쪽지 — 연결되면 자동으로 보낸다.
-           v1.8.31: 온라인에서 보내는 중('전송 중…')에는 아무 표시도 하지 않는다(보낼 때마다 깜빡이던 표시 제거).
-           실제로 오프라인이거나 전송이 실패해 재시도로 남아 있을 때만 '전송 대기 중'을 보여 준다. */
-        (mine && outboxHas(it.id) && outbox.sending !== it.id)
-          ? h('span', {
-            className: 'msg-pending',
-            text: '전송 대기 중',
-            attrs: { 'data-pending': '1', title: '연결되면 자동으로 보내요' }
-          })
-          : null,
-        h('span', { className: 'time', text: chatTime(it.createdAt) })
-      ]);
-      var photos = C.notePhotos(it);
-      var bubbleKids = [];
-      // v1.8.19: 답장이면 말풍선 맨 위에 인용 블록(누르면 원본으로 이동)
-      if (it.replyTo) {
-        var rx = it.replyTo;
-        bubbleKids.push(h('button', {
-          className: 'msg-quote',
-          attrs: { type: 'button', 'data-quote': rx.id, 'aria-label': rx.author + ' 님의 채팅으로 이동' },
-          on: { click: function () { scrollToNote(rx.id); } }
-        }, [
-          h('span', { className: 'q-who', text: rx.author }),
-          h('span', { className: 'q-text', text: quotePreview(rx) })
-        ]));
-      }
-      if (photos.length > 1) {
-        // v1.8.13: 여러 장이면 말풍선 안 격자(2~3열)로, 장마다 누르면 그 사진이 크게 열린다
-        // v1.8.14: 크게 보기에서 ‹ ›·손가락 넘김으로 이웃 사진을 이어서 본다(묶음 전체를 넘긴다)
-        bubbleKids.push(h('div', { className: 'msg-photos', attrs: { 'data-count': photos.length } },
-          photos.map(function (src, idx) {
-            return photoThumb(src, it.author + ' 님 사진 ' + (idx + 1), photos, idx);
-          })));
-      } else if (photos.length === 1) {
-        bubbleKids.push(photoThumb(photos[0], it.author + ' 님 사진'));
-      }
-      if (it.text) bubbleKids.push(h('div', { className: 'body', text: it.text }));
-      var bubble = h('div', { className: 'bubble' + (photos.length ? ' photo' : '') }, bubbleKids);
-      /* v1.8.20: 꾹 누르면(0.45초) 이 쪽지의 이모지 고르개가 열린다.
-         v1.8.30: 좌우로 밀면 답장 — 미는 동안 뒤에 ↩ 힌트가 보이도록 말풍선을 감싼다. */
-      bindBubbleLongPress(bubble, it.id);
-      var bubbleWrap = h('div', { className: 'bubble-wrap' }, [
-        h('span', { className: 'msg-swipe-hint', text: '↩', attrs: { 'aria-hidden': 'true' } }),
-        bubble
-      ]);
-      var row = h('div', { className: 'msg-row' }, mine ? [meta, bubbleWrap] : [bubbleWrap, meta]);
-      var kids = [];
-      if (!mine) kids.push(h('div', { className: 'msg-who', text: it.author }));
-      kids.push(row);
-      kids.push(renderNoteReactions(it));
-      box.appendChild(h('div', {
-        className: 'msg ' + (mine ? 'mine' : 'theirs'),
-        attrs: { 'data-note-id': it.id }
-      }, kids));
+      box.appendChild(noteItemNode(it));
     });
     // v1.8.23: 상대가 입력 중이면 말풍선 흐름의 맨 끝에 '...' 말풍선을 붙인다(새 쪽지가 오면 자동 해제).
     renderTypingBubble();
     if (!chatKeepScroll) scrollChatToEnd();
+  }
+
+  /* ================= 말풍선 1개만 붙이기·고치기 (v1.8.32) =================
+     받은 쪽지·반응 한 건 때문에 보드 전체를 재정규화하고 네 탭을 모두 다시 그리면,
+     보드가 커질수록(사진 포함 600KB대) 화면이 늦게 뜬다. 그래서 지금 보고 있는 채팅 탭에서
+     목록 끝에 붙는 새 쪽지는 말풍선 1개만 붙이고, 반응은 그 쪽지의 반응 칸만 바꾼다.
+     조건이 맞지 않으면(검색 중·중간에 끼는 쪽지·목록이 비어 있음) 예전처럼 renderNotes로 돌아간다. */
+
+  /* 이전 노드를 새 노드로 바꿔 끼운다(브라우저 API가 없으면 실패로 알린다) */
+  function replaceNode(oldNode, newNode) {
+    var parent = oldNode && oldNode.parentNode;
+    if (!parent || !newNode) return false;
+    if (typeof parent.replaceChild === 'function') {
+      parent.replaceChild(newNode, oldNode);
+      return true;
+    }
+    if (typeof parent.insertBefore === 'function') {
+      parent.insertBefore(newNode, oldNode);
+      parent.removeChild(oldNode);
+      return true;
+    }
+    return false;
+  }
+
+  function paintNoteCount() {
+    var count = $id('noteCount');
+    if (!count) return false;
+    var n = visible(board.notes).length;
+    count.textContent = n ? n + '개' : '';
+    return true;
+  }
+
+  /* 목록에 그려진 마지막 쪽지의 날짜 구분(새 날짜면 구분선을 먼저 붙인다) */
+  function lastDayKeyOf(nodes) {
+    if (!nodes || !nodes.length) return '';
+    var it = findItem('notes', nodes[nodes.length - 1].getAttribute('data-note-id'));
+    return it ? chatDayKey(it.createdAt) : '';
+  }
+
+  /* 새 쪽지가 목록의 맨 끝(가장 최근)인지 — 중간에 끼면 순서를 지켜 전체를 다시 그린다. */
+  function isNewestNote(it) {
+    var list = visible(board.notes);
+    var mine = Number(it.createdAt) || 0;
+    for (var i = 0; i < list.length; i++) {
+      if (!list[i] || String(list[i].id) === String(it.id)) continue;
+      if ((Number(list[i].createdAt) || 0) > mine) return false;
+    }
+    return true;
+  }
+
+  /* 채팅 탭에서 목록 끝에 말풍선 1개만 붙인다(붙였으면 true).
+     목록의 말풍선은 한 번만 훑어(중복·마지막 날짜 확인) DOM 탐색을 줄인다. */
+  function appendNoteNode(it) {
+    var box = $id('noteList');
+    if (!box || !box.appendChild || !it) return false;
+    if (ui.tab !== 'notes') return false;                        // 다른 탭을 보고 있으면 지금 그리지 않는다
+    if (String(ui.noteQuery || '').trim() || ui.searchOpen) return false; // 검색 중이면 목록이 걸러져 있다
+    if (!box.querySelectorAll) return false;
+    var nodes = box.querySelectorAll('.msg[data-note-id]');
+    if (!nodes.length) return false;                             // 빈 목록·안내문은 전체 다시 그리기
+    for (var i = 0; i < nodes.length; i++) {
+      if (nodes[i].getAttribute('data-note-id') === String(it.id)) return false; // 이미 있는 쪽지
+    }
+    if (!isNewestNote(it)) return false;                         // 순서를 지켜야 하면 전체 다시 그리기
+    if (chatDayKey(it.createdAt) !== lastDayKeyOf(nodes)) box.appendChild(chatDayNode(it));
+    box.appendChild(noteItemNode(it));
+    paintNoteCount();
+    if (!chatKeepScroll) scrollChatToEnd();
+    return true;
+  }
+
+  /* 이미 그려진 한 쪽지의 말풍선만 새 내용으로 바꾼다(수정·삭제 반영). */
+  function paintNoteNode(it) {
+    var node = noteNode(it && it.id);
+    if (!node || !node.parentNode) return false;
+    if (it.deleted) {
+      node.parentNode.removeChild(node);
+      paintNoteCount();
+      return true;
+    }
+    var fresh = noteItemNode(it);
+    if (!replaceNode(node, fresh)) return false;
+    paintNoteCount();
+    return true;
+  }
+
+  /* 전송 상태·안 읽음 표시만 바뀔 때: 그 쪽지의 시간 줄만 다시 만든다. */
+  function paintNoteMeta(id) {
+    var node = noteNode(id), it = findItem('notes', id);
+    if (!node || !it || !node.querySelector) return false;
+    var old = node.querySelector('.msg-meta');
+    if (!old) return false;
+    var mine = it.author === cfg.user;
+    var fresh = noteMetaNode(it, mine, OTHER[cfg.user] || '');
+    return replaceNode(old, fresh);
+  }
+
+  /* 반응 칸만 다시 만든다(전체 목록을 다시 그리지 않는다). */
+  function paintNoteReactions(it) {
+    if (!it || !it.id) return false;
+    var node = noteNode(it.id);
+    if (!node || !node.appendChild) return false;
+    var old = node.querySelector ? node.querySelector('.msg-react') : null;
+    var fresh = renderNoteReactions(it);
+    if (old && old.parentNode) old.parentNode.removeChild(old);
+    if (fresh) node.appendChild(fresh);
+    return true;
   }
 
   /* ================= 쪽지 검색 (v1.8.24) =================
@@ -2892,13 +3051,19 @@
     var after = C.reactionOf({ reactions: reactions }, cfg.user);
     ui.reactOpen = '';
     var nowRe = Date.now();
-    board = C.updateItem(board, 'notes', id, { reactions: reactions }, nowRe);
-    chatKeepScroll = true;
+    /* v1.8.32: 이 쪽지 한 건만 바꾸고, 화면도 그 쪽지의 반응 칸만 다시 그린다
+       (전체 보드 재정규화·전체 목록 다시 그리기 없음). */
+    var next = {};
+    Object.keys(it).forEach(function (k) { next[k] = it[k]; });
+    next.reactions = reactions;
+    next.updatedAt = nowRe;
+    upsertNoteLocal(next);
     // v1.8.29: 반응도 DB 저장을 기다리지 않고 상대 폰에 바로 띄운다(rtOnPeerReact).
-    rtBroadcast('react', { user: cfg.user, id: id, reactions: reactions, updatedAt: nowRe });
+    rtBroadcast('react', { user: cfg.user, id: id, reactions: reactions, updatedAt: nowRe, sentAt: Date.now() });
     // v1.8.28: 반응은 상대가 바로 보아야 하는 변경 — 900ms를 기다리지 않고 바로 올린다.
-    try { commit({ immediate: true }); } finally { chatKeepScroll = false; }
-    if (after && after !== before) notifyReaction(it, after);
+    paintNoteReactions(next);
+    commit({ immediate: true, light: true });
+    if (after && after !== before) notifyReaction(next, after);
     return true;
   }
 
@@ -2948,11 +3113,18 @@
     return null;
   }
   function commit(opts) {
-    board = C.normalizeBoard(board);
-    saveData();
-    renderAll();
+    if (!(opts && opts.light)) {
+      board = C.normalizeBoard(board);
+      saveData();
+      renderAll();
+    } else {
+      /* v1.8.32: 반응처럼 한 군데만 바뀐 변경 — 전체 재정규화·전체 탭 다시 그리기를 건너뛴다
+         (바뀐 말풍선 하나는 부른 쪽이 paintNoteReactions로 바로 맞춘다). */
+      saveDataSoon();
+    }
     if (opts && opts.silent) return;
     if (!syncConfigured()) return;
+    sync.dirty = true; // v1.8.32: 아직 못 올린 변경이 있다(가벼운 확인을 막는 기준)
     /* v1.8.28: immediate — 쪽지·반응처럼 상대가 곧 보아야 하는 변경은 900ms 디바운스를
        기다리지 않고 바로 올린다(도는 동기화가 있으면 끝나자마자 이어서). */
     if (opts && opts.immediate) {
@@ -2962,6 +3134,21 @@
       return;
     }
     schedulePush();
+  }
+  /* v1.8.32: 새 채팅 한 건 — 전체 보드 재정규화·네 탭 다시 그리기 없이 그 말풍선만 붙인다.
+     예전에는 addItem → commit(silent)이 normalizeBoard + JSON.stringify + renderAll을 다 돌았다. */
+  function addNoteOptimistic(data) {
+    var now = Date.now();
+    var item = { id: C.newId(), createdAt: now, updatedAt: now };
+    Object.keys(data || {}).forEach(function (k) { item[k] = data[k]; });
+    perfSendStart(item.id);                  // A~E의 0점(전송 버튼을 누른 직후)
+    upsertNoteLocal(item);
+    saveDataSoon();                          // 저장은 화면을 그린 다음 차례로
+    if (!appendNoteNode(item)) renderNotes(); // 검색 중·빈 목록이면 목록만 다시 그린다
+    renderBadges();
+    renderSummary();
+    perfMark(item.id, 'A');                  // A: 버튼 → 내 화면에 말풍선
+    return item;
   }
   function addItem(sec, data, opts) {
     var now = Date.now();
@@ -3799,11 +3986,15 @@
     sync.lastRemoteAt = stampKey(stamp);
     sync.lastRemoteRoom = roomCode();
     sync.knownFp = C.boardFingerprint(board);
+    sync.dirty = false;              // v1.8.32: 서버와 같은 상태라는 표시
+    sync.sigs = boardSigs(board);    // v1.8.32: 구간별 지문도 지금 상태로
   }
   function forgetRemote() {
     sync.lastRemoteAt = '';
     sync.lastRemoteRoom = '';
     sync.knownFp = '';
+    sync.dirty = false;   // v1.8.32
+    sync.sigs = null;     // v1.8.32: 구간별 지문도 같이 잊는다
   }
 
   /* v1.8.13: 방이 바뀔 때 이미 시작한 동기화(요청을 보내고 응답을 기다리는 중)는 버린다.
@@ -3817,15 +4008,67 @@
     return sync.epoch;
   }
 
+  /* v1.8.32: 구간별 가벼운 지문 — 정규화·문자열화 없이 개수와 마지막 updatedAt만 본다.
+     '동기화 신호'에 실어 보내, 받는 쪽이 "쪽지·반응만 바뀐 저장이고 나는 이미 받았다"를
+     값싸게 알아보고 전체 보드를 다시 내려받지 않게 한다. */
+  function sectionSig(list) {
+    var n = 0, at = 0;
+    for (var i = 0; i < (list || []).length; i++) {
+      var it = list[i];
+      if (!it || !it.id) continue;
+      n++;
+      var t = Number(it.updatedAt) || 0;
+      if (t > at) at = t;
+    }
+    return n + ':' + at;
+  }
+  function notesAtOf(list) {
+    var at = 0;
+    for (var i = 0; i < (list || []).length; i++) {
+      var it = list[i];
+      if (!it || !it.id) continue;
+      var t = Number(it.updatedAt) || 0;
+      if (t > at) at = t;
+    }
+    return at;
+  }
+  function boardSigs(b) {
+    b = b || board;
+    var notes = (b && b.notes) || [];
+    return {
+      shopping: sectionSig(b && b.shopping), plans: sectionSig(b && b.plans),
+      anniversaries: sectionSig(b && b.anniversaries), notes: sectionSig(notes),
+      notesAt: notesAtOf(notes), noteCount: notes.length
+    };
+  }
+
   function pushRemote() {
+    /* v1.8.32: 이번에 올리는 보드에서 지난번 올린 때와 달라진 구간과 쪽지 상태 요약을
+       함께 계산해 둔다(무거운 전체 지문 없이 배열 한 번씩만 훑는다). */
+    var sig = boardSigs(board);
+    var prev = sync.sigs;
+    var changed = [];
+    ['shopping', 'plans', 'anniversaries', 'notes'].forEach(function (k) {
+      if (!prev || prev[k] !== sig[k]) changed.push(k);
+    });
+    sync.dirty = true; // 올리는 중·올리지 못한 변경이 있다
     return rpcCall('dory_upsert_board', {
       p_room: roomCode(),
       p_data: board,
       p_updated_by: cfg.user
     }).then(function (res) {
       /* v1.8.23: 저장이 끝났으면 같은 방의 다른 기기에 '바뀌었어' 신호만 보낸다.
-         (보드 내용은 싣지 않는다 — 상대는 신호를 받고 기존 RPC로 직접 내려받는다) */
-      if (res && res.ok) rtSendSync();
+         (보드 내용은 싣지 않는다 — 상대는 신호를 받고 기존 RPC로 직접 내려받는다)
+         v1.8.32: 무엇이 바뀌었는지(changed)와 쪽지 요약(notesAt·noteCount)·서버 시각(stamp)을
+         함께 실어, 상대가 이미 받은 쪽지뿐이면 전체 재조회를 건너뛰게 한다. */
+      if (res && res.ok) {
+        sync.sigs = sig;
+        sync.dirty = false;
+        rtSendSync({
+          changed: changed, notesAt: sig.notesAt, noteCount: sig.noteCount,
+          stamp: pushedStamp(res)
+        });
+      }
       return res;
     });
   }
@@ -3837,7 +4080,10 @@
     if (opts.force === true) return false;
     if (!sync.lastRemoteAt) return false;
     if (sync.lastRemoteRoom !== roomCode()) return false;
-    return !!sync.knownFp && C.boardFingerprint(board) === sync.knownFp;
+    /* v1.8.32: 전체 지문(knownFp, 보드 전체 재정규화) 대신 '아직 못 올린 변경이 있는지'로 본다.
+       받은 쪽지를 보드에 넣으면 지문이 어긋나 늘 전체를 다시 내려받던 문제도 같이 없어진다. */
+    if (sync.dirty || sync.pushTimer) return false;
+    return true;
   }
 
   function syncNow(options) {
@@ -3970,7 +4216,12 @@
 
   function schedulePush() {
     clearTimeout(sync.pushTimer);
-    sync.pushTimer = setTimeout(function () { syncNow({ silent: true }); }, 900);
+    /* v1.8.32: 타이머가 울린 뒤에도 값이 남아 있으면 '안 올린 변경이 있다'로 계속 읽힌다
+       (가벼운 확인이 영영 막힘). 울리는 순간 0로 되돌린다. */
+    sync.pushTimer = setTimeout(function () {
+      sync.pushTimer = 0;
+      syncNow({ silent: true });
+    }, 900);
   }
 
   /* 확인 한 번(폴링). 주기는 Realtime 연결 상태에 따라 달라진다(아래 currentPollMs). */
@@ -4007,6 +4258,87 @@
     return true;
   }
 
+  /* ================= 성능 측정 (v1.8.32) =================
+     채팅 한 건이 오가는 길을 A~E로 남긴다(개발·점검용, 화면에는 보이지 않음).
+       A: 전송 버튼 → 내 화면에 말풍선이 보임
+       B: 전송 버튼 → 브로드캐스트(WebSocket) 호출
+       C: 상대가 보낸 시각(sentAt) → 이 기기 수신  ← 두 폰의 벽시계 차이(시계 오차)가 섮인다
+       D: 수신 → 상대 화면에 말풍선이 보임
+       E: 전송 버튼 → DB 저장(서버 응답) 완료
+     A·B·D·E는 한 기기 안에서 잰 값이라 시계 오차와 무관하다.
+     C만 벽시계 차이이므로, 두 폰 시계가 어긎나 있으면 그만큼 크거나 작게(음수면 이 폰이 앞셈) 나온다. */
+  var PERF_KEEP = 8;
+  var perf = { seq: 0, cur: null, last: null, log: [], on: true, recv: null, lastRecv: null };
+
+  function perfNow() {
+    try {
+      if (root.performance && typeof root.performance.now === 'function') return root.performance.now();
+    } catch (e) { /* 무시 */ }
+    return Date.now();
+  }
+
+  function perfLog(rec) {
+    try {
+      if (rec && root.console && typeof root.console.debug === 'function') {
+        root.console.debug('[perf]', rec.dir || 'send', rec.id, rec.at);
+      }
+    } catch (e) { /* 무시 */ }
+    return rec;
+  }
+
+  /* 전송 시작(버튼·Enter를 누른 자리) — 이 시점이 A~E의 0점이다. */
+  function perfSendStart(id) {
+    if (!id) return null;
+    perf.seq++;
+    var rec = { id: String(id), seq: perf.seq, t0: perfNow(), wall0: Date.now(), at: {}, dir: 'send' };
+    perf.cur = rec;
+    perf.last = rec;
+    if (perf.on) {
+      perf.log.push(rec);
+      while (perf.log.length > PERF_KEEP) perf.log.shift();
+    }
+    return rec;
+  }
+
+  function perfFind(id) {
+    var want = String(id || '');
+    if (perf.cur && perf.cur.id === want) return perf.cur;
+    for (var i = perf.log.length - 1; i >= 0; i--) if (perf.log[i].id === want) return perf.log[i];
+    return null;
+  }
+
+  /* A·B·E 같은 송신 측 지점을 적는다(같은 이름은 처음 한 번만). */
+  function perfMark(id, name) {
+    var rec = perfFind(id);
+    if (!rec || !name || rec.at[name] !== undefined) return null;
+    rec.at[name] = Math.round(perfNow() - rec.t0);
+    if (name === 'E' || name === 'A') perfLog(rec);
+    return rec.at[name];
+  }
+
+  /* 수신 시작 — 상대가 실어 보낸 sentAt과 이 폰 시계를 비교해 C를 둔다. */
+  function perfRecvStart(data) {
+    if (!perf.on) return null;
+    var sentAt = Number((data && data.sentAt) || 0);
+    var rec = {
+      id: String((data && (data.id || (data.item && data.item.id))) || ''),
+      seq: ++perf.seq, t0: perfNow(), wallRecv: Date.now(), sentAt: sentAt,
+      clickedAt: Number((data && data.clickAt) || 0), at: {}, dir: 'recv'
+    };
+    if (sentAt > 0) rec.at.C = rec.wallRecv - sentAt; // 벽시계 차이(음수면 이 폰 시계가 앞셈)
+    perf.recv = rec;
+    return rec;
+  }
+
+  /* 수신 → 화면 표시(D) */
+  function perfRecvShown(rec) {
+    if (!rec) return null;
+    rec.at.D = Math.round(perfNow() - rec.t0);
+    perf.lastRecv = rec;
+    if (perf.on) perfLog(rec);
+    return rec.at.D;
+  }
+
   /* ================= Supabase Realtime (브로드캐스트) — v1.8.23 =================
      5초 폴링만으로는 상대가 쓴 쪽지·바꾼 할 일이 늦게 보였다. Realtime Broadcast로
      '바뀌었어' 신호만 곧바로 주고받아 상대 화면이 즉시 맞춰지게 하고, 폴링은 안전망
@@ -4028,6 +4360,7 @@
   var rt = {
     sock: null, state: 'off',        // off | connecting | joined
     ref: 0, joinRef: '', chan: '',
+    joinPending: false,              // v1.8.32: phx_join을 보내고 응답을 기다리는 중
     hb: 0, retry: 0, retryTimer: 0, lastError: '',
     typing: { on: false, last: 0, timer: 0 },        // 내가 보내는 '입력 중'
     peer: { on: false, user: '', timer: 0, notes: 0 }, // 받은 '입력 중' 말풍선
@@ -4127,8 +4460,14 @@
     try { sock.send(JSON.stringify(msg)); return true; } catch (e) { return false; }
   }
 
-  /* 채널 입장(Phoenix phx_join). 서버가 phx_reply(ok)를 주면 그때 '연결됨'이다. */
+  /* 채널 입장(Phoenix phx_join). 서버가 phx_reply(ok)를 주면 그때 '연결됨'이다.
+     v1.8.32: 같은 소켓에서 입장을 두 번 보내면 같은 방을 중복 구독하게 되므로,
+     응답을 기다리는 동안(joinPending)에는 다시 보내지 않는다. */
   function rtJoin() {
+    if (!rt.sock) return false;
+    if (rt.joinPending) return false;      // 이미 입장을 보냈다(중복 구독 방지)
+    if (rt.state === 'joined') return false; // 이미 붙어 있다
+    rt.joinPending = true;
     rt.ref = rt.ref + 1;
     var ref = String(rt.ref);
     rt.joinRef = ref;
@@ -4173,6 +4512,7 @@
     try { sock = new root.WebSocket(rtUrl()); } catch (e) { rt.lastError = 'websocket'; rtScheduleRetry(); return false; }
     rt.sock = sock;
     rt.chan = rtChannelName();
+    rt.joinPending = false;   // v1.8.32: 새 소켓이므로 입장 대기 표시를 새로 시작한다
     rtSetState('connecting');
     sock.onopen = function () { if (rt.sock === sock) rtJoin(); };
     sock.onmessage = function (ev) { if (rt.sock === sock) rtOnRaw(ev && ev.data); };
@@ -4193,6 +4533,7 @@
     var sock = rt.sock;
     rt.sock = null;
     rt.joinRef = '';
+    rt.joinPending = false;   // v1.8.32
     rtPresenceClear();
     if (sock && sock.close) { try { sock.close(); } catch (e) { /* 이미 닫힘 */ } }
     return true;
@@ -4240,6 +4581,7 @@
     var ev = String(msg.event || '');
     if (ev === 'phx_reply' && rt.joinRef && String(msg.ref) === rt.joinRef) {
       var status = (msg.payload && msg.payload.status) || '';
+      rt.joinPending = false;   // v1.8.32: 입장 응답이 왔다
       if (status === 'ok') {
         rt.retry = 0;
         rt.lastError = '';
@@ -4265,6 +4607,7 @@
     var sock = rt.sock;
     rt.sock = null;
     rt.joinRef = '';
+    rt.joinPending = false;   // v1.8.32
     rtPresenceClear(); // v1.8.24: 끊겼으면 '접속 중'도 지운다
     if (sock && sock.close) { try { sock.close(); } catch (e) { /* 이미 닫힘 */ } }
     rtSetState('off');
@@ -4422,8 +4765,14 @@
       join_ref: rt.joinRef
     });
   }
-  /* 보드가 바뀌었다는 신호(내용 없음) */
-  function rtSendSync() { return rtBroadcast('sync', { user: cfg.user, at: Date.now() }); }
+  /* 보드가 바뀌었다는 신호(내용 없음). v1.8.32: 무엇이 바뀌었는지 힌트를 함께 실을 수 있다. */
+  function rtSendSync(hint) {
+    var payload = { user: cfg.user, at: Date.now() };
+    if (hint && typeof hint === 'object') {
+      Object.keys(hint).forEach(function (k) { payload[k] = hint[k]; });
+    }
+    return rtBroadcast('sync', payload);
+  }
 
   /* ---- 쪽지·반응을 DB 왕복 없이 바로 보내기 (v1.8.29) ----
      예전에는 쪽지를 보내면 서버 저장(syncNow)이 끝난 뒤에야 '보드가 바뀌었다'는 신호만 갔고,
@@ -4432,11 +4781,19 @@
   function noteHasPendingPhoto(item) {
     return C.notePhotos(item).some(function (src) { return photoUploadable(src); });
   }
-  /* 쪽지 한 건을 상대 폰으로 바로 보낸다. 아직 data: 사진이면 Storage에 올린 뒤에 보낸다. */
+  /* 쪽지 한 건을 상대 폰으로 바로 보낸다. 아직 data: 사진이면 Storage에 올린 뒤에 보낸다.
+     v1.8.32: sentAt(보낸 시각)·clickAt(버튼 누른 시각)을 함께 실어, 받는 폰이
+     수신 지연(C)을 잴 수 있게 한다(두 폰 시계 오차 포함). */
   function rtSendNote(item) {
     if (!item || !item.id) return false;
     if (noteHasPendingPhoto(item)) return false;
-    return rtBroadcast('note', { user: cfg.user, item: item });
+    var rec = perfFind(item.id);
+    var out = rtBroadcast('note', {
+      user: cfg.user, item: item, sentAt: Date.now(),
+      clickAt: rec ? rec.wall0 : 0
+    });
+    if (out) perfMark(item.id, 'B'); // B: 버튼 → 브로드캐스트 호출
+    return out;
   }
 
   function rtOnBroadcast(payload) {
@@ -4456,23 +4813,54 @@
   function rtOnPeerSync(data) {
     if (String((data && data.user) || '') === cfg.user) return false; // 내 기기가 보낸 신호
     if (!syncConfigured()) return false;
+    // v1.8.32: 쪽지·반응만 바뀐 저장이고 그 쪽지를 broadcast로 이미 받았다면 전체 재조회를 건너뛴다
+    if (peerSyncCovered(data)) return false;
     syncNow({ silent: true, force: true });
     return true;
   }
 
-  /* ---- 상대가 바로 보낸 쪽지·반응 (v1.8.29) ---- */
-  /* 지금 보드에 그 쪽지를 넣거나 바꾼 새 보드(다른 탭·읽음 시각은 그대로). */
-  function boardWithNote(item) {
-    var list = (board.notes || []).slice();
-    var found = false;
-    for (var i = 0; i < list.length; i++) {
-      if (list[i] && list[i].id === item.id) { list[i] = item; found = true; break; }
+  /* v1.8.32: 받은 '바뀌었어' 신호가 이미 화면에 반영된 쪽지·반응뿐인지 판단한다.
+     - 힌트가 있고, 바뀐 구간이 쪽지 하나뿐이고,
+     - 쪽지 개수와 마지막 updatedAt이 상대가 올린 것과 같으면(지움·누락이 없으면)
+       서버에서 600KB대 보드를 다시 내려받을 이유가 없다.
+     지운 쪽지·놓친 쪽지·할 일·데이트·기념일 변경은 이 조건을 못 넘어서 그대로 전체 동기화된다. */
+  function peerSyncCovered(data) {
+    if (!data || typeof data !== 'object') return false;
+    var changed = data.changed;
+    if (!Array.isArray(changed) || changed.length !== 1 || changed[0] !== 'notes') return false;
+    var at = Number(data.notesAt) || 0;
+    var n = Number(data.noteCount);
+    if (!at || !isFinite(n) || n < 0) return false;
+    var mine = boardSigs(board);
+    if (mine.noteCount !== n) return false;
+    if (mine.notesAt < at) return false;
+    // 신호에 실린 서버 시각을 기억해 두면 다음 가벼운 확인이 '바뀐 것 없음'으로 끝난다.
+    var stamp = data.stamp;
+    if (stamp) {
+      sync.lastRemoteAt = stampKey(stamp);
+      sync.lastRemoteRoom = roomCode();
     }
-    if (!found) list.push(item);
-    return C.normalizeBoard({
-      shopping: board.shopping, plans: board.plans,
-      anniversaries: board.anniversaries, notes: list, chatRead: board.chatRead
-    });
+    return true;
+  }
+
+  /* ---- 상대가 바로 보낸 쪽지·반응 (v1.8.29) ---- */
+  /* v1.8.32: 쪽지 한 건만 보드에 넣거나 바꿉니다.
+     예전 boardWithNote는 normalizeBoard로 보드 전체(네 구간)를 다시 정규화했는데,
+     이미 C.safeNote·C.nextReactions를 지난 정규화된 항목 하나만 갈아 끼우면 되니다.
+     (넣는 항목의 id·모양은 이미 검증됐고, 다른 구간·읽음 시각은 그대로 둔다) */
+  function upsertNoteLocal(item) {
+    if (!item || !item.id) return null;
+    var list = (board.notes || []).slice();
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && String(list[i].id) === String(item.id)) {
+        list[i] = item;
+        board.notes = list;
+        return item;
+      }
+    }
+    list.push(item);
+    board.notes = list;
+    return item;
   }
 
   /* 상대가 보낸 쪽지 한 건을 지금 화면에 붙인다(0.1~0.3초).
@@ -4487,12 +4875,23 @@
     var existing = findItem('notes', item.id);
     if (existing && !(Number(item.updatedAt) > Number(existing.updatedAt))) return false;
     var atEnd = chatAtEnd();
+    var perfRecv = perfRecvStart(data); // v1.8.32: C(수신 시각) — 상대가 실어 보낸 sentAt과 비교
     rtHidePeerTyping(); // 새 쪽지가 왔으니 '...' 말풍선은 지운다
-    board = boardWithNote(item);
-    saveData();
-    markChatReadIfVisible(); // 보고 있는 중이면 바로 읽음으로(상대 쪽지의 '1'이 빨리 사라짐)
-    chatKeepScroll = !atEnd; // 맨 아래를 보고 있었으면 따라 내려간다
-    try { renderAll(); } finally { chatKeepScroll = false; }
+    upsertNoteLocal(item);
+    saveDataSoon();  // v1.8.32: 저장은 화면을 그린 다음 차례로(647KB 문자열화가 표시를 막지 않게)
+    markChatReadIfVisible({ defer: true }); // 보고 있는 중이면 바로 읽음으로(상대 쪽지의 '1'이 빨리 사라짐)
+    /* v1.8.32: 네 탭 전체를 다시 그리지 않고, 이 쪽지의 말풍선 1개만 붙이거나 바꿉니다.
+       조건이 안 맞으면 예전처럼 renderNotes로 돌아갑니다(정확성 우선).
+       위쪽에서 지난 글을 보고 있었거나 이미 있던 쪽지가 바뀐 것이면 대화 위치를 지킨다. */
+    chatKeepScroll = !!existing || !atEnd;
+    try {
+      var painted = existing ? paintNoteNode(item) : appendNoteNode(item);
+      if (!painted) renderNotes();
+    } finally { chatKeepScroll = false; }
+    renderBadges();
+    renderSummary();
+    if (ui.galleryOpen) renderGallery();
+    perfRecvShown(perfRecv); // v1.8.32: D(수신 → 화면 표시)
     return true;
   }
 
@@ -4514,10 +4913,15 @@
     Object.keys(it).forEach(function (k) { next[k] = it[k]; });
     next.reactions = rx;
     next.updatedAt = updated;
-    board = boardWithNote(next);
-    saveData();
-    chatKeepScroll = true; // 반응만 바뀌어도 대화 위치는 그대로
-    try { renderAll(); } finally { chatKeepScroll = false; }
+    var perfRecv = perfRecvStart(data); // v1.8.32: C(수신 시각)
+    upsertNoteLocal(next);
+    saveDataSoon();
+    /* v1.8.32: 그 쪽지의 반응 칸만 다시 그린다(목록·네 탭 다시 그리기 없음).
+       반응만 바뀌었으므로 대화 위치는 그대로 둔다. */
+    if (!paintNoteReactions(next)) renderNotes();
+    if (ui.reactOpen === id) afterPickerRender(id);
+    renderBadges();
+    perfRecvShown(perfRecv); // v1.8.32: D(수신 → 화면 표시)
     return true;
   }
 
@@ -5321,6 +5725,8 @@
       //   받는 쪽은 같은 id면 updatedAt이 더 새로울 때만 반영하므로 두 번 가도 안전하다.
       rtSendNote(fresh);
       return syncNow({ silent: true, force: true }).then(function (ok) {
+        // v1.8.32: E = 전송 버튼 → DB 저장(서버 응답) 완료
+        if (ok) perfMark(item.id, 'E');
         if (!ok) { outbox.lastErr = sync.lastError || 'sync'; return false; }
         if (!entry || !entry.notified) notifyOthers('notes', fresh);
         return true;
@@ -5342,7 +5748,10 @@
     function finish() {
       outbox.busy = false;
       outbox.sending = '';
-      if (ui.tab === 'notes') renderNotes();
+      /* v1.8.32: 전체 채팅 목록을 다시 그리지 않고, 대기 표시가 달라지는 쪽지의 시간 줄만 고친다. */
+      if (ui.tab === 'notes') {
+        for (var k = 0; k < outbox.items.length; k++) paintNoteMeta(outbox.items[k].id);
+      }
       if (outbox.items.length) {
         /* v1.8.28: 보내는 도중에 들어온 쪽지가 있으면 15초를 기다리지 않고 바로 이어서 보낸다.
            (실패해서 멈춘 것이면 예전처럼 잠시 뒤 다시 해 본다) */
@@ -5359,7 +5768,8 @@
       var item = findItem('notes', entry.id);
       if (!item || item.deleted) { outboxDrop(entry.id); return step(i + 1); }
       outbox.sending = entry.id;
-      if (ui.tab === 'notes') renderNotes();
+      /* v1.8.32: '전송 대기 중' 표시가 사라지는 것뿐이므로 그 쪽지의 시간 줄만 다시 만든다. */
+      if (ui.tab === 'notes') paintNoteMeta(entry.id);
       return pushNoteNow(item, entry).then(function (ok) {
         if (!ok) { stopped = true; return undefined; } // 여기서 멈춘다(다음 기회에 앞의 것부터)
         outboxDrop(entry.id);
@@ -5832,10 +6242,11 @@
       var reply = ui.replyTo;
       var data = { author: cfg.user, text: text, photo: picked[0] || '', photos: picked };
       if (reply) data.replyTo = reply;
-      // v1.8.24: 쪽지는 전송 대기열을 거친다(온라인이면 곧바로 보내고, 아니면 '전송 대기 중').
-      var item = addItem('notes', data, { deferNotify: true, silent: true });
+      /* v1.8.32: 보낸 쪽지는 내 화면에 그 말풍선 하나만 붙이고(전체 탭 다시 그리기 없음),
+         저장은 화면을 그린 다음 차례로 미룬다. 아래에서 곧바로 브로드캐스트·대기열로 넘긴다. */
+      var item = addNoteOptimistic(data);
       if (reply) { ui.replyTo = null; renderReplyBar(); }
-      markChatReadIfVisible(); // 내가 보낸 쪽지까지는 읽은 것으로 쳐서 내 쪽지 '1'이 엉키지 않게
+      markChatReadIfVisible({ defer: true }); // 내가 보낸 쪽지까지는 읽은 것으로 쳐서 내 쪽지 '1'이 엉키지 않게
       el.value = '';
       resetNoteText(); // 늘어난 높이를 한 줄로 되돌린다
       rtSendTyping(false); // v1.8.23: 보냈으니 상대의 '...'는 지운다
@@ -6345,6 +6756,7 @@
     // 화면 복귀/네트워크 복귀 시 동기화 + 날짜·날씨 새로고침
     document.addEventListener('visibilitychange', function () {
       if (document.hidden) {
+        flushSaveData(); // v1.8.32: 미뤄 둔 저장을 먼저 폰에 쓴다(가려지기 전에)
         rtSendTyping(false); // v1.8.23: 가려지면 '...'를 지운다
         rtUntrackPresence(); // v1.8.24: 가려지면 '접속 중'을 내린다(다른 앱을 쓰는 중이므로)
         return;
@@ -6364,6 +6776,8 @@
       if (syncConfigured()) syncNow({ silent: true });
       flushOutbox(); // v1.8.24: 네트워크가 돌아오면 대기 중인 쪽지를 보낸다
     });
+    // v1.8.32: 앱을 닫거나 다른 화면으로 갈 때 미뤄 둔 저장을 확실히 쓴다
+    root.addEventListener('pagehide', flushSaveData);
   }
 
   /* ================= 새 버전 감지 · 안전한 새로 고침 (v1.8.17) =================
@@ -6535,7 +6949,36 @@
         busy: function () { return !!sync.inFlight; },
         pending: function () { return !!sync.pendingSync; },
         chain: function () { return !!sync.pendingChain; },
-        promise: function () { return !!sync.inFlightPromise; }
+        promise: function () { return !!sync.inFlightPromise; },
+        /* v1.8.32: 가벼운 확인·힌트 점검용 */
+        dirty: function () { return !!sync.dirty; },
+        sigs: function () { return sync.sigs; },
+        covered: peerSyncCovered
+      },
+      /* v1.8.32: 채팅 전송·수신 성능(A~E) 점검용 */
+      perf: {
+        last: function () { return perf.last; },
+        recv: function () { return perf.lastRecv || perf.recv; },
+        log: function () { return perf.log.slice(); },
+        marks: function (id) {
+          var rec = perfFind(id);
+          return rec ? { id: rec.id, at: rec.at, dir: rec.dir } : null;
+        },
+        start: perfSendStart,
+        mark: perfMark,
+        on: function (v) { if (v !== undefined) perf.on = !!v; return perf.on; },
+        reset: function () {
+          perf.cur = null; perf.last = null; perf.recv = null; perf.lastRecv = null;
+          perf.log.length = 0;
+          return true;
+        },
+        keep: PERF_KEEP
+      },
+      /* v1.8.32: 저장 미루기(다음 그림 뒤 저장) 점검용 */
+      save: {
+        soon: saveDataSoon,
+        flush: flushSaveData,
+        queued: function () { return !!saveDefer.queued; }
       },
       /* v1.8.11: 헤더 날짜·날씨 */
       dateWeather: {
@@ -6689,7 +7132,13 @@
           return el ? String(el.value || '') : '';
         },
         editing: function () { return !!(document.body && document.body.classList && document.body.classList.contains('chat-editing')); },
-        blockMenu: blockContextMenu
+        blockMenu: blockContextMenu,
+        /* v1.8.32: 증분 그리기 점검용 */
+        paint: paintNoteReactions,
+        paintMeta: paintNoteMeta,
+        append: appendNoteNode,
+        paintNode: paintNoteNode,
+        newest: isNewestNote
       },
       pushState: function () { return push.state; },
       /* v1.8.20: 탭별 알림 분기·알림 정리 점검용 */
