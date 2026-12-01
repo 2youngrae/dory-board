@@ -1000,6 +1000,39 @@ body.chat-typing main { padding-bottom: calc(var(--sab) + 8px); }
   100% { box-shadow: var(--shadow); }
 }
 
+/* v1.8.23: 상대가 쪽지를 쓰는 중 — 말풍선 흐름의 맨 끝에 점 세 개가 차례로 깜빡인다.
+   상대 말풍선(.msg.theirs .bubble)과 같은 톤을 그대로 쓰고(테마 변수), 높이만 글자 한 줄로 잡는다. */
+.msg.typing { animation: typing-in .18s ease-out; }
+.msg.typing .bubble.typing-bubble {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  min-height: 32px;
+  padding: 6px 13px 9px;
+}
+.typing-bubble .tdot {
+  display: inline-block;
+  font-size: 15px;
+  line-height: 1;
+  opacity: .3;
+  animation: typing-dot 1.2s infinite ease-in-out;
+}
+.typing-bubble .tdot:nth-child(2) { animation-delay: .18s; }
+.typing-bubble .tdot:nth-child(3) { animation-delay: .36s; }
+@keyframes typing-dot {
+  0%, 60%, 100% { opacity: .28; transform: translateY(0); }
+  30% { opacity: 1; transform: translateY(-2px); }
+}
+@keyframes typing-in {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: none; }
+}
+/* 움직임을 줄이는 설정(아이폰 '동작 줄이기'·안드로이드 '애니메이션 제거')을 존중한다 */
+@media (prefers-reduced-motion: reduce) {
+  .msg.typing { animation: none; }
+  .typing-bubble .tdot { animation: none; opacity: .6; }
+}
+
 /* 입력줄 위 답장(인용) 미리보기 */
 .reply-bar {
   display: flex;

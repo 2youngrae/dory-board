@@ -58,7 +58,8 @@
   };
   var editState = null; // v1.7: 수정 중인 항목 { sec, id, owner, yearly, place, results, seq }
   var sync = { timer: null, pushTimer: null, inFlight: false, state: 'local', detail: '', lastError: '',
-    lastRemoteAt: '', lastRemoteRoom: '', knownFp: '', epoch: 0 };
+    lastRemoteAt: '', lastRemoteRoom: '', knownFp: '', epoch: 0,
+    pollMs: 0 }; // v1.8.23: 지금 도는 확인 주기(Realtime 연결 상태에 따라 30초/5초)
 
   /* ================= 저장 ================= */
   function readLS(key) {
@@ -2078,6 +2079,8 @@
 
     if (!list.length) {
       box.appendChild(emptyBox('아직 쪽지가 없어요', '짧은 한마디를 남겨 보세요.'));
+      // v1.8.23: 쪽지가 하나도 없어도 상대가 쓰는 중이면 맨 아래에 입력중 말풍선을 보여 준다.
+      renderTypingBubble();
       return;
     }
     var lastDay = '';
@@ -2147,6 +2150,8 @@
         attrs: { 'data-note-id': it.id }
       }, kids));
     });
+    // v1.8.23: 상대가 입력 중이면 말풍선 흐름의 맨 끝에 '...' 말풍선을 붙인다(새 쪽지가 오면 자동 해제).
+    renderTypingBubble();
     if (!chatKeepScroll) scrollChatToEnd();
   }
 
@@ -3265,6 +3270,11 @@
       p_room: roomCode(),
       p_data: board,
       p_updated_by: cfg.user
+    }).then(function (res) {
+      /* v1.8.23: 저장이 끝났으면 같은 방의 다른 기기에 '바뀌었어' 신호만 보낸다.
+         (보드 내용은 싣지 않는다 — 상대는 신호를 받고 기존 RPC로 직접 내려받는다) */
+      if (res && res.ok) rtSendSync();
+      return res;
     });
   }
 
@@ -3385,21 +3395,440 @@
     sync.pushTimer = setTimeout(function () { syncNow({ silent: true }); }, 900);
   }
 
+  /* 확인 한 번(폴링). 주기는 Realtime 연결 상태에 따라 달라진다(아래 currentPollMs). */
+  function pollTick() {
+    if (document.hidden) return;
+    if (!syncConfigured()) return;
+    syncNow({ silent: true });
+  }
+
   function startPolling(opts) {
     var firstSilent = !(opts && opts.silent === false);
     stopPolling();
     if (!syncConfigured()) { setSyncState('local'); return; }
     setSyncState(sync.state === 'error' ? 'error' : 'syncing');
     syncNow({ silent: firstSilent });
-    sync.timer = setInterval(function () {
-      if (document.hidden) return;
-      if (!syncConfigured()) return;
-      syncNow({ silent: true });
-    }, POLL_MS);
+    sync.pollMs = currentPollMs();
+    sync.timer = setInterval(pollTick, sync.pollMs);
+    rtStart(); // v1.8.23: Realtime(브로드캐스트)도 함께 붙여 본다
   }
   function stopPolling() {
     if (sync.timer) { clearInterval(sync.timer); sync.timer = null; }
     clearTimeout(sync.pushTimer);
+    rtStop(); // v1.8.23: Realtime 연결도 함께 끊는다
+  }
+
+  /* Realtime 연결 상태가 바뀌면 확인 주기만 바꾼다(도는 타이머를 새 주기로 교체).
+     연결 중이면 30초 안전망, 끊기면 5초 폴백. */
+  function restPollTimer() {
+    if (!sync.timer) return false;
+    clearInterval(sync.timer);
+    sync.pollMs = currentPollMs();
+    sync.timer = setInterval(pollTick, sync.pollMs);
+    return true;
+  }
+
+  /* ================= Supabase Realtime (브로드캐스트) — v1.8.23 =================
+     5초 폴링만으로는 상대가 쓴 쪽지·바꾼 할 일이 늦게 보였다. Realtime Broadcast로
+     '바뀌었어' 신호만 곧바로 주고받아 상대 화면이 즉시 맞춰지게 하고, 폴링은 안전망
+     (30초)으로 낮춘다.
+     - 외부 CDN·라이브러리 없이 Phoenix Channels(vsn=1.0.0)를 직접 말한다(오프라인·
+       서비스 워커 캐시와 100% 호환, 추가 다운로드 없음).
+     - 채널 이름은 방 코드의 SHA-256 앞 16자다. 방 코드 평문이 서버·로그에 남지 않는다.
+     - 보내는 것은 신호뿐이다. 보드·쪽지 내용은 싣지 않고, 받은 쪽은 기존 RPC로 내려받는다.
+     - Realtime을 못 쓰거나(WebSocket 없음) 붙지 못하면 조용히 예전 5초 폴링으로 돌아간다.
+     - v1.8.14의 RLS/REVOKE 잠금은 그대로다(이 채널은 표를 읽지 않는다). */
+  var POLL_REALTIME_MS = 30000;  // Realtime 연결 중 안전망 확인 주기
+  var RT_HEARTBEAT_MS = 25000;   // 서버가 25초 안에 heartbeat를 기다린다
+  var RT_RETRY_MIN = 3000;       // 첫 재연결 대기(ms)
+  var RT_RETRY_MAX = 30000;      // 재연결 대기 상한(ms)
+  var RT_TYPING_THROTTLE = 1200; // '입력 중' 신호를 보내는 최소 간격
+  var RT_TYPING_IDLE = 3000;     // 이만큼 입력이 없으면 '입력 그침'을 보낸다
+  var RT_TYPING_SHOW = 3500;     // 받은 '입력 중' 말풍선을 유지하는 시간
+
+  var rt = {
+    sock: null, state: 'off',        // off | connecting | joined
+    ref: 0, joinRef: '', chan: '',
+    hb: 0, retry: 0, retryTimer: 0, lastError: '',
+    typing: { on: false, last: 0, timer: 0 },        // 내가 보내는 '입력 중'
+    peer: { on: false, user: '', timer: 0, notes: 0 } // 받은 '입력 중' 말풍선
+  };
+
+  /* ---- 방 코드 → 채널 이름 (SHA-256 앞 16자) ----
+     crypto.subtle은 비동기이고 보안 컨텍스트에서만 쓸 수 있어, 두 폰이 서로 다른 채널
+     이름을 만드는 일이 없도록 SHA-256을 직접 구현한다(방 코드는 [a-z0-9-_]만 쓰므로 ASCII). */
+  var SHA256_K = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+  ];
+  function rotr32(x, n) { return (x >>> n) | (x << (32 - n)); }
+  function sha256Hex(text) {
+    var s = String(text === null || text === undefined ? '' : text);
+    var bytes = [];
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charCodeAt(i);
+      if (c < 0x80) bytes.push(c);
+      else if (c < 0x800) bytes.push(0xc0 | (c >> 6), 0x80 | (c & 63));
+      else bytes.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 63), 0x80 | (c & 63));
+    }
+    var bits = bytes.length * 8;
+    bytes.push(0x80);
+    while (bytes.length % 64 !== 56) bytes.push(0);
+    bytes.push(0, 0, 0, 0);
+    bytes.push((bits >>> 24) & 255, (bits >>> 16) & 255, (bits >>> 8) & 255, bits & 255);
+
+    var h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a,
+      h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19;
+    var w = new Array(64);
+    for (var off = 0; off < bytes.length; off += 64) {
+      for (i = 0; i < 16; i++) {
+        w[i] = ((bytes[off + i * 4] << 24) | (bytes[off + i * 4 + 1] << 16) |
+          (bytes[off + i * 4 + 2] << 8) | bytes[off + i * 4 + 3]) | 0;
+      }
+      for (i = 16; i < 64; i++) {
+        var w15 = w[i - 15], w2 = w[i - 2];
+        var s0 = (rotr32(w15, 7) ^ rotr32(w15, 18) ^ (w15 >>> 3)) | 0;
+        var s1 = (rotr32(w2, 17) ^ rotr32(w2, 19) ^ (w2 >>> 10)) | 0;
+        w[i] = (w[i - 16] + s0 + w[i - 7] + s1) | 0;
+      }
+      var a = h0, b = h1, c2 = h2, d = h3, e = h4, f = h5, g = h6, hh = h7;
+      for (i = 0; i < 64; i++) {
+        var S1 = (rotr32(e, 6) ^ rotr32(e, 11) ^ rotr32(e, 25)) | 0;
+        var ch = ((e & f) ^ (~e & g)) | 0;
+        var t1 = (hh + S1 + ch + SHA256_K[i] + w[i]) | 0;
+        var S0 = (rotr32(a, 2) ^ rotr32(a, 13) ^ rotr32(a, 22)) | 0;
+        var maj = ((a & b) ^ (a & c2) ^ (b & c2)) | 0;
+        var t2 = (S0 + maj) | 0;
+        hh = g; g = f; f = e; e = (d + t1) | 0;
+        d = c2; c2 = b; b = a; a = (t1 + t2) | 0;
+      }
+      h0 = (h0 + a) | 0; h1 = (h1 + b) | 0; h2 = (h2 + c2) | 0; h3 = (h3 + d) | 0;
+      h4 = (h4 + e) | 0; h5 = (h5 + f) | 0; h6 = (h6 + g) | 0; h7 = (h7 + hh) | 0;
+    }
+    return [h0, h1, h2, h3, h4, h5, h6, h7].map(function (x) {
+      return ('00000000' + (x >>> 0).toString(16)).slice(-8);
+    }).join('');
+  }
+
+  /* 채널 이름: 방 코드 평문 대신 해시 앞 16자(64비트) */
+  function rtChannelName() { return 'room:' + sha256Hex(roomCode()).slice(0, 16); }
+  function rtTopic() { return 'realtime:' + rtChannelName(); }
+
+  function rtUrl() {
+    var base = sbBase();
+    if (!base || !cfg.supa.key) return '';
+    // https:// → wss://, http:// → ws:// (개발용 http 서버 포함)
+    return base.replace(/^http/i, 'ws') + '/realtime/v1/websocket?apikey=' +
+      encodeURIComponent(cfg.supa.key) + '&vsn=1.0.0';
+  }
+  function rtAvailable() { return !!(root.WebSocket && syncConfigured() && rtUrl()); }
+  function rtConnected() { return rt.state === 'joined'; }
+  function currentPollMs() { return rt.state === 'joined' ? POLL_REALTIME_MS : POLL_MS; }
+
+  function rtSetState(state) {
+    var was = rt.state;
+    rt.state = state;
+    if (was !== state) restPollTimer();
+    return rt.state;
+  }
+
+  function rtSendMsg(msg) {
+    var sock = rt.sock;
+    if (!sock) return false;
+    if (sock.readyState && sock.readyState !== 1) return false; // 1 = OPEN
+    try { sock.send(JSON.stringify(msg)); return true; } catch (e) { return false; }
+  }
+
+  /* 채널 입장(Phoenix phx_join). 서버가 phx_reply(ok)를 주면 그때 '연결됨'이다. */
+  function rtJoin() {
+    rt.ref = rt.ref + 1;
+    var ref = String(rt.ref);
+    rt.joinRef = ref;
+    rtSendMsg({
+      topic: rtTopic(),
+      event: 'phx_join',
+      payload: {
+        config: {
+          broadcast: { self: false, ack: false },  // 내가 보낸 신호는 나에게 돌아오지 않게
+          presence: { enabled: false },
+          private: false
+        }
+      },
+      ref: ref,
+      join_ref: ref
+    });
+    rtBeatStart();
+    return true;
+  }
+
+  function rtBeatStart() {
+    rtBeatStop();
+    rt.hb = setInterval(function () { rtHeartbeat(); }, RT_HEARTBEAT_MS);
+    return rt.hb;
+  }
+  function rtBeatStop() {
+    if (rt.hb) { clearInterval(rt.hb); rt.hb = 0; }
+  }
+  function rtHeartbeat() {
+    rt.ref = rt.ref + 1;
+    return rtSendMsg({ topic: 'phoenix', event: 'heartbeat', payload: {}, ref: String(rt.ref), join_ref: null });
+  }
+
+  /* 연결 시작. 브라우저에 WebSocket이 없거나 설정이 없으면 아무 것도 하지 않는다. */
+  function rtStart() {
+    if (!rtAvailable()) { rtStop(); return false; }
+    if (rt.sock && (rt.state === 'connecting' || rt.state === 'joined')) return false;
+    rtStopSocket();
+    if (rt.retryTimer) { clearTimeout(rt.retryTimer); rt.retryTimer = 0; }
+    var sock = null;
+    try { sock = new root.WebSocket(rtUrl()); } catch (e) { rt.lastError = 'websocket'; rtScheduleRetry(); return false; }
+    rt.sock = sock;
+    rt.chan = rtChannelName();
+    rtSetState('connecting');
+    sock.onopen = function () { if (rt.sock === sock) rtJoin(); };
+    sock.onmessage = function (ev) { if (rt.sock === sock) rtOnRaw(ev && ev.data); };
+    sock.onerror = function () { rt.lastError = 'error'; };
+    sock.onclose = function () {
+      if (rt.sock !== sock) return; // 이미 새 연결로 바뀐 뒤 늦게 온 close
+      rt.sock = null;
+      rtBeatStop();
+      rt.joinRef = '';
+      rtSetState('off');
+      rtScheduleRetry();
+    };
+    return true;
+  }
+
+  function rtStopSocket() {
+    rtBeatStop();
+    var sock = rt.sock;
+    rt.sock = null;
+    rt.joinRef = '';
+    if (sock && sock.close) { try { sock.close(); } catch (e) { /* 이미 닫힘 */ } }
+    return true;
+  }
+
+  /* 모두 끊기(설정을 끄거나 방을 바꿀 때) */
+  function rtStop() {
+    rtStopSocket();
+    if (rt.retryTimer) { clearTimeout(rt.retryTimer); rt.retryTimer = 0; }
+    rt.retry = 0;
+    rtSetState('off');
+    rtTypingClear();
+    rtHidePeerTyping();
+    rt.typing.on = false;
+    return true;
+  }
+
+  /* 붙지 못했거나 끊겼을 때: 3초 → 6초 → … → 30초 간격으로 다시 시도한다.
+     화면이 가려져 있으면 붙지 않고, 화면으로 돌아올 때 다시 붙는다. */
+  function rtScheduleRetry() {
+    if (rt.retryTimer) return false;
+    if (!rtAvailable()) return false;
+    rt.retry = Math.min(rt.retry + 1, 8);
+    var wait = Math.min(RT_RETRY_MIN * Math.pow(2, rt.retry - 1), RT_RETRY_MAX);
+    rt.retryTimer = setTimeout(function () {
+      rt.retryTimer = 0;
+      if (!documentIsVisible()) return; // 화면이 돌아올 때 다시 붙는다
+      rtStart();
+    }, wait);
+    return true;
+  }
+
+  /* 서버가 보낸 메시지 한 줄 → 신호 처리. 테스트에서도 같은 함수를 쓴다. */
+  function rtOnRaw(raw) {
+    if (typeof raw !== 'string') return false; // 2.0.0 바이너리 프레임은 쓰지 않는다
+    var msg = null;
+    try { msg = JSON.parse(raw); } catch (e) { return false; }
+    return rtOnMessage(msg);
+  }
+
+  function rtOnMessage(msg) {
+    if (!msg || typeof msg !== 'object') return false;
+    var ev = String(msg.event || '');
+    if (ev === 'phx_reply' && rt.joinRef && String(msg.ref) === rt.joinRef) {
+      var status = (msg.payload && msg.payload.status) || '';
+      if (status === 'ok') {
+        rt.retry = 0;
+        rt.lastError = '';
+        rtSetState('joined');
+        return true;
+      }
+      rt.lastError = 'join ' + status;
+      rtDrop();
+      return true;
+    }
+    if (ev === 'phx_error' || ev === 'phx_close') { rtDrop(); return true; }
+    if (ev === 'broadcast') return rtOnBroadcast(msg.payload);
+    return false;
+  }
+
+  /* 채널이 닫히거나 입장이 거절됐을 때: 조용히 끊고 재연결을 예약한다. */
+  function rtDrop() {
+    rtBeatStop();
+    var sock = rt.sock;
+    rt.sock = null;
+    rt.joinRef = '';
+    if (sock && sock.close) { try { sock.close(); } catch (e) { /* 이미 닫힘 */ } }
+    rtSetState('off');
+    rtScheduleRetry();
+    return true;
+  }
+
+  /* 신호 보내기(브로드캐스트). 연결돼 있지 않으면 조용히 false. */
+  function rtBroadcast(name, payload) {
+    if (rt.state !== 'joined') return false;
+    rt.ref = rt.ref + 1;
+    return rtSendMsg({
+      topic: rtTopic(),
+      event: 'broadcast',
+      payload: { type: 'broadcast', event: String(name), payload: payload || {} },
+      ref: String(rt.ref),
+      join_ref: rt.joinRef
+    });
+  }
+  /* 보드가 바뀌었다는 신호(내용 없음) */
+  function rtSendSync() { return rtBroadcast('sync', { user: cfg.user, at: Date.now() }); }
+
+  function rtOnBroadcast(payload) {
+    if (!payload || typeof payload !== 'object') return false;
+    var name = String(payload.event || '');
+    var data = (payload.payload && typeof payload.payload === 'object') ? payload.payload : {};
+    // v1.8.23: 'board_updated'도 같은 뜻으로 받아 준다(이름이 바뀌어도 서로 맞춰지게)
+    if (name === 'sync' || name === 'board_updated') return rtOnPeerSync(data);
+    if (name === 'typing') return rtOnPeerTyping(data);
+    return false;
+  }
+
+  /* 상대가 저장했다 → 5초 폴링을 기다리지 않고 지금 서버에서 받아 맞춘다. */
+  function rtOnPeerSync(data) {
+    if (String((data && data.user) || '') === cfg.user) return false; // 내 기기가 보낸 신호
+    if (!syncConfigured()) return false;
+    syncNow({ silent: true, force: true });
+    return true;
+  }
+
+  /* ---- 상대방 '입력 중(...)' ---- */
+  function peerNoteCount() {
+    return visible(board.notes).filter(function (it) { return it.author !== cfg.user; }).length;
+  }
+
+  function typingNode(who) {
+    var label = who + ' 님이 입력 중';
+    return h('div', { className: 'msg theirs typing', attrs: { 'data-typing': '1' } }, [
+      h('div', { className: 'msg-who', text: who }),
+      h('div', { className: 'msg-row' }, [
+        h('div', { className: 'bubble typing-bubble', attrs: { role: 'status', 'aria-label': label } }, [
+          h('span', { className: 'tdot', text: '•' }),
+          h('span', { className: 'tdot', text: '•' }),
+          h('span', { className: 'tdot', text: '•' })
+        ])
+      ])
+    ]);
+  }
+
+  function typingNodeNow() {
+    var box = $id('noteList');
+    if (!box || !box.querySelector) return null;
+    return box.querySelector('.msg.typing');
+  }
+
+  /* 지금 상태에 맞춰 목록 맨 끝(날짜·말풍선 흐름의 끝)에 입력중 말풍선을 붙이거나 지운다.
+     renderNotes가 목록을 비우므로 그릴 때마다 맨 끝에서 다시 부른다. */
+  function renderTypingBubble() {
+    var box = $id('noteList');
+    if (!box) return false;
+    // 그 사이 상대의 새 쪽지가 도착했으면(상대 쪽지 수가 늘었으면) 말풍선은 지운다.
+    if (rt.peer.on && peerNoteCount() !== rt.peer.notes) rtHidePeerTyping();
+    var node = typingNodeNow();
+    if (!rt.peer.on) {
+      if (node && node.parentNode) node.parentNode.removeChild(node);
+      return false;
+    }
+    if (node) { // 이미 떠 있으면 이름만 맞춘다(깜빡임 없음)
+      var who = node.querySelector ? node.querySelector('.msg-who') : null;
+      if (who && who.textContent !== rt.peer.user) who.textContent = rt.peer.user;
+      return false;
+    }
+    box.appendChild(typingNode(rt.peer.user || OTHER[cfg.user] || ''));
+    return true;
+  }
+
+  function rtShowPeerTyping(who) {
+    var name = String(who || '');
+    if (!name || name === cfg.user) return false;
+    var atEnd = chatAtEnd();
+    rt.peer.user = name;
+    rt.peer.on = true;
+    rt.peer.notes = peerNoteCount();
+    if (rt.peer.timer) clearTimeout(rt.peer.timer);
+    rt.peer.timer = setTimeout(function () {
+      rt.peer.timer = 0;
+      rtHidePeerTyping();
+    }, RT_TYPING_SHOW);
+    if (renderTypingBubble() && atEnd) scrollChatToEnd(); // 맨 아래를 보고 있었으면 따라 내려간다
+    return true;
+  }
+
+  function rtHidePeerTyping() {
+    if (rt.peer.timer) { clearTimeout(rt.peer.timer); rt.peer.timer = 0; }
+    var was = rt.peer.on;
+    rt.peer.on = false;
+    rt.peer.user = '';
+    rt.peer.notes = 0;
+    var node = typingNodeNow();
+    if (node && node.parentNode) node.parentNode.removeChild(node);
+    return was;
+  }
+
+  function rtOnPeerTyping(data) {
+    var who = String((data && data.user) || '');
+    if (who !== '모고도리' && who !== '도리') return false; // 아는 사용자만
+    if (who === cfg.user) return false;                    // 내 신호(다른 기기)는 무시
+    if (data.typing) { rtShowPeerTyping(who); return true; }
+    rtHidePeerTyping();
+    return true;
+  }
+
+  /* ---- 내가 보내는 '입력 중' ---- */
+  function rtTypingClear() {
+    if (rt.typing.timer) { clearTimeout(rt.typing.timer); rt.typing.timer = 0; }
+  }
+
+  function rtSendTyping(on) {
+    on = !!on;
+    var now = Date.now();
+    if (on) {
+      // 1.2초에 한 번만 보낸다(타이핑마다 보내면 통신이 낭비된다)
+      if (rt.typing.on && now - rt.typing.last < RT_TYPING_THROTTLE) return false;
+      rt.typing.on = true;
+      rt.typing.last = now;
+      return rtBroadcast('typing', { user: cfg.user, typing: true });
+    }
+    var was = rt.typing.on;
+    rt.typing.on = false;
+    if (!was) return false;
+    return rtBroadcast('typing', { user: cfg.user, typing: false });
+  }
+
+  /* 입력칸에 글자가 들어올 때: 보내고, 3초 동안 조용하면 '입력 그침'을 보낸다. */
+  function rtNoteInput() {
+    var el = $id('noteText');
+    var text = el ? String(el.value || '') : '';
+    rtTypingClear();
+    if (!text.trim()) { rtSendTyping(false); return false; }
+    rtSendTyping(true);
+    rt.typing.timer = setTimeout(function () {
+      rt.typing.timer = 0;
+      rtSendTyping(false);
+    }, RT_TYPING_IDLE);
+    return true;
   }
 
   /* ================= 푸시 알림(Web Push) ================= */
@@ -4437,6 +4866,7 @@
       markChatReadIfVisible(); // 내가 보낸 쪽지까지는 읽은 것으로 쳐서 내 쪽지 '1'이 엉키지 않게
       el.value = '';
       resetNoteText(); // 늘어난 높이를 한 줄로 되돌린다
+      rtSendTyping(false); // v1.8.23: 보냈으니 상대의 '...'는 지운다
       el.focus();      // 모바일 대화창처럼 키보드는 그대로 둔다(탭바도 숨긴 채)
       toast(reply ? '답장을 보냈어요 💬' : (!text ? '사진을 보냈어요 📷' : '쪽지를 남겼어요 💌'));
       return true;
@@ -4462,7 +4892,10 @@
     });
 
     // v1.8.16: 내용이 넘치면 입력칸이 두세 줄까지 늘어난다.
-    $id('noteText').addEventListener('input', function () { growNoteText(); });
+    $id('noteText').addEventListener('input', function () {
+      growNoteText();
+      rtNoteInput(); // v1.8.23: 상대에게 '입력 중(...)'을 알린다
+    });
 
     // v1.8.16: 입력 중에는 하단 탭바를 숨긴다(키보드 위 공간을 입력줄에).
     $id('noteText').addEventListener('focus', function () {
@@ -4471,6 +4904,7 @@
     });
     $id('noteText').addEventListener('blur', function () {
       if (typingTimer) { clearTimeout(typingTimer); typingTimer = 0; }
+      rtSendTyping(false); // v1.8.23: 입력칸을 떠나면 상대의 '...'를 지운다
       // 120ms 뒤에 다시 본다: 그 사이 전송·📷 버튼을 눌러 포커스가 돌아오면 그대로 둔다.
       typingTimer = setTimeout(function () {
         typingTimer = 0;
@@ -4867,16 +5301,18 @@
 
     // 화면 복귀/네트워크 복귀 시 동기화 + 날짜·날씨 새로고침
     document.addEventListener('visibilitychange', function () {
-      if (document.hidden) return;
+      if (document.hidden) { rtSendTyping(false); return; } // v1.8.23: 가려지면 '...'를 지운다
       // v1.8.12: 쪽지를 보던 중에 돌아오면 새로 온 쪽지까지 읽음으로 남긴다
       markChatReadIfVisible();
       // v1.8.20: 화면으로 돌아왔으면 남아 있던 도리 보드 알림은 모두 지운다.
       clearBoardNotifications();
       renderDateWeather();
       refreshWeather(false);
+      if (syncConfigured()) rtStart(); // v1.8.23: Realtime이 끊겼으면 다시 붙는다
       if (syncConfigured()) syncNow({ silent: true });
     });
     root.addEventListener('online', function () {
+      if (syncConfigured()) rtStart(); // v1.8.23: 네트워크가 돌아오면 다시 붙는다
       if (syncConfigured()) syncNow({ silent: true });
     });
   }
@@ -5284,6 +5720,61 @@
         childId: function (id, key) { return C.repeatChildId(id, key); },
         spawn: spawnRepeatNext,
         value: shopRepeatValue
+      },
+      /* v1.8.23: Realtime(브로드캐스트)·입력중 말풍선 점검용 */
+      realtime: {
+        state: function () { return rt.state; },
+        joined: rtConnected,
+        channel: rtChannelName,
+        topic: rtTopic,
+        url: rtUrl,
+        hash: sha256Hex,
+        pollMs: currentPollMs,
+        pollTimerMs: function () { return sync.pollMs || 0; },
+        basePollMs: function () { return POLL_MS; },
+        safeMs: function () { return POLL_REALTIME_MS; },
+        start: rtStart,
+        stop: rtStop,
+        drop: rtDrop,
+        retry: function () { return { n: rt.retry, timer: !!rt.retryTimer }; },
+        send: rtSendMsg,
+        broadcast: rtBroadcast,
+        sync: rtSendSync,
+        beat: rtHeartbeat,
+        msg: rtOnMessage,
+        raw: rtOnRaw,
+        socket: function () { return rt.sock; },
+        joinRef: function () { return rt.joinRef; },
+        lastError: function () { return rt.lastError; },
+        timing: function () {
+          return { throttle: RT_TYPING_THROTTLE, idle: RT_TYPING_IDLE, show: RT_TYPING_SHOW, heartbeat: RT_HEARTBEAT_MS };
+        },
+        typing: {
+          send: rtSendTyping,
+          input: rtNoteInput,
+          on: function () { return !!rt.typing.on; },
+          pending: function () { return !!rt.typing.timer; }
+        },
+        peer: {
+          show: rtShowPeerTyping,
+          hide: rtHidePeerTyping,
+          on: function () { return !!rt.peer.on; },
+          user: function () { return rt.peer.user; },
+          showMs: function () { return rt.peer.timer ? RT_TYPING_SHOW : 0; },
+          text: function () { var n = typingNodeNow(); return n ? n.textContent : ''; },
+          who: function () {
+            var n = typingNodeNow();
+            var w = n && n.querySelector ? n.querySelector('.msg-who') : null;
+            return w ? w.textContent : '';
+          },
+          dots: function () { var n = typingNodeNow(); return n && n.querySelectorAll ? n.querySelectorAll('.tdot').length : 0; },
+          isLast: function () {
+            var box = $id('noteList');
+            var n = typingNodeNow();
+            if (!box || !n || !box.childNodes || !box.childNodes.length) return false;
+            return box.childNodes[box.childNodes.length - 1] === n;
+          }
+        }
       },
       /* 카카오맵: 테스트·점검용 */
       place: {
