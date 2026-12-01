@@ -61,7 +61,7 @@
     edit: { input: 'editPhotoInput', btn: 'editPhotoBtn', box: 'editPhotoPreview' }
   };
   /* 수정 시트의 사진 입력도 같은 흐름(준비→축소→data URL)을 쓴다. */
-  var EDIT_SECTIONS = { shopping: '할 일', plans: '계획', anniversaries: '기념일', notes: '쪽지' };
+  var EDIT_SECTIONS = { shopping: '할 일', plans: '계획', anniversaries: '기념일', notes: '채팅' };
 
   var board = C.emptyBoard();
   /* v1.8.11: 사용자는 기기 OS로 고른다(아이폰=도리, 안드로이드=모고도리).
@@ -2148,7 +2148,7 @@
     var t = String(q.text || '').replace(/\s+/g, ' ').trim();
     if (t) return t;
     if (q.photoCount > 1) return '📷 사진 ' + q.photoCount + '장';
-    return q.photoCount ? '📷 사진' : '지난 쪽지';
+    return q.photoCount ? '📷 사진' : '지난 채팅';
   }
 
   /* 쪽지 하나의 DOM(쪽지 id로 찾는다) */
@@ -2166,7 +2166,7 @@
   /* 원본 쪽지로 스크롤 + 잠깐 강조(인용 블록·알림에서 이동할 때) */
   function scrollToNote(id) {
     var node = noteNode(id);
-    if (!node) { toast('그 쪽지는 지워졌어요'); return false; }
+    if (!node) { toast('그 채팅은 지워졌어요'); return false; }
     var box = $id('noteList');
     if (node.scrollIntoView) {
       try { node.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
@@ -2279,8 +2279,8 @@
 
     if (!list.length) {
       box.appendChild(q
-        ? emptyBox('검색 결과가 없어요', '“' + q + '”에 맞는 쪽지가 없어요.')
-        : emptyBox('아직 쪽지가 없어요', '짧은 한마디를 남겨 보세요.'));
+        ? emptyBox('검색 결과가 없어요', '“' + q + '”에 맞는 채팅이 없어요.')
+        : emptyBox('아직 채팅이 없어요', '짧은 한마디를 남겨 보세요.'));
       // v1.8.23: 쪽지가 하나도 없어도 상대가 쓰는 중이면 맨 아래에 입력중 말풍선을 보여 준다.
       if (!q) renderTypingBubble();
       return;
@@ -2297,12 +2297,12 @@
       }
       var reply = h('button', {
         className: 'icon-btn msg-reply', text: '↩',
-        attrs: { type: 'button', 'aria-label': '이 쪽지에 답장' },
+        attrs: { type: 'button', 'aria-label': '이 채팅에 답장' },
         on: { click: function () { startReply(it.id); } }
       });
       var more = h('button', {
         className: 'icon-btn msg-more', text: '⋯',
-        attrs: { type: 'button', 'aria-label': '쪽지 수정·삭제' },
+        attrs: { type: 'button', 'aria-label': '채팅 수정·삭제' },
         on: { click: function () { openEdit('notes', it.id); } }
       });
       var meta = h('div', { className: 'msg-meta' }, [
@@ -2329,7 +2329,7 @@
         var rx = it.replyTo;
         bubbleKids.push(h('button', {
           className: 'msg-quote',
-          attrs: { type: 'button', 'data-quote': rx.id, 'aria-label': rx.author + ' 님의 쪽지로 이동' },
+          attrs: { type: 'button', 'data-quote': rx.id, 'aria-label': rx.author + ' 님의 채팅으로 이동' },
           on: { click: function () { scrollToNote(rx.id); } }
         }, [
           h('span', { className: 'q-who', text: rx.author }),
@@ -2686,8 +2686,11 @@
     var reactions = C.nextReactions(it.reactions, cfg.user, emoji, Date.now());
     var after = C.reactionOf({ reactions: reactions }, cfg.user);
     ui.reactOpen = '';
-    board = C.updateItem(board, 'notes', id, { reactions: reactions }, Date.now());
+    var nowRe = Date.now();
+    board = C.updateItem(board, 'notes', id, { reactions: reactions }, nowRe);
     chatKeepScroll = true;
+    // v1.8.29: 반응도 DB 저장을 기다리지 않고 상대 폰에 바로 띄운다(rtOnPeerReact).
+    rtBroadcast('react', { user: cfg.user, id: id, reactions: reactions, updatedAt: nowRe });
     // v1.8.28: 반응은 상대가 바로 보아야 하는 변경 — 900ms를 기다리지 않고 바로 올린다.
     try { commit({ immediate: true }); } finally { chatKeepScroll = false; }
     if (after && after !== before) notifyReaction(it, after);
@@ -2700,7 +2703,7 @@
     var it = findItem('notes', id);
     if (!it) return false;
     var snap = C.replySnapshot(it);
-    if (!snap) { toast('답장할 내용이 없는 쪽지예요'); return false; }
+    if (!snap) { toast('답장할 내용이 없는 채팅이에요'); return false; }
     ui.replyTo = snap;
     ui.reactOpen = '';
     renderNotes();
@@ -2728,7 +2731,7 @@
       if (body) body.textContent = '';
       return;
     }
-    var who = (q.author === cfg.user) ? '내 쪽지' : q.author;
+    var who = (q.author === cfg.user) ? '내 메시지' : q.author;
     if (label) label.textContent = who + '에게 답장';
     if (body) body.textContent = quotePreview(q);
   }
@@ -3027,8 +3030,8 @@
         })
       ])));
     } else {
-      body.appendChild(editField('쪽지 내용', h('textarea', {
-        attrs: { id: 'editNoteText', 'aria-label': '쪽지 내용', maxlength: 300, rows: 3, value: it.text }
+      body.appendChild(editField('채팅 내용', h('textarea', {
+        attrs: { id: 'editNoteText', 'aria-label': '채팅 내용', maxlength: 300, rows: 3, value: it.text }
       })));
       body.appendChild(editPhotoField(true));
     }
@@ -3166,7 +3169,7 @@
       patch = { title: at, date: ad, yearly: !!editState.yearly };
     } else {
       var text = val('editNoteText').trim();
-      if (!text) { toast('쪽지 내용을 적어 주세요'); return; }
+      if (!text) { toast('채팅 내용을 적어 주세요'); return; }
       patch = { text: text };
     }
     if (sec === 'notes') {
@@ -3189,7 +3192,7 @@
     if (!editState) return;
     var sec = editState.sec, id = editState.id;
     // 시트를 닫지 않고 바로 확인 모달을 띄운다(모달이 시트보다 위에 뜬다).
-    deleteItem(sec, id, sec === 'shopping' ? '할 일' : sec === 'plans' ? '계획' : sec === 'anniversaries' ? '기념일' : '쪽지');
+    deleteItem(sec, id, sec === 'shopping' ? '할 일' : sec === 'plans' ? '계획' : sec === 'anniversaries' ? '기념일' : '채팅');
   }
 
   /* ================= 상단 날짜·날씨 (v1.8.11) =================
@@ -4217,6 +4220,20 @@
   /* 보드가 바뀌었다는 신호(내용 없음) */
   function rtSendSync() { return rtBroadcast('sync', { user: cfg.user, at: Date.now() }); }
 
+  /* ---- 쪽지·반응을 DB 왕복 없이 바로 보내기 (v1.8.29) ----
+     예전에는 쪽지를 보내면 서버 저장(syncNow)이 끝난 뒤에야 '보드가 바뀌었다'는 신호만 갔고,
+     받는 쪽은 그 신호로 서버에서 다시 내려받아(왕복 두 번) 1초 넘게 기다렸습니다.
+     이제 보낸 쪽지·반응 자체를 broadcast로 바로 띄우고, DB 저장은 뒤에서 그대로 돕니다. */
+  function noteHasPendingPhoto(item) {
+    return C.notePhotos(item).some(function (src) { return photoUploadable(src); });
+  }
+  /* 쪽지 한 건을 상대 폰으로 바로 보낸다. 아직 data: 사진이면 Storage에 올린 뒤에 보낸다. */
+  function rtSendNote(item) {
+    if (!item || !item.id) return false;
+    if (noteHasPendingPhoto(item)) return false;
+    return rtBroadcast('note', { user: cfg.user, item: item });
+  }
+
   function rtOnBroadcast(payload) {
     if (!payload || typeof payload !== 'object') return false;
     var name = String(payload.event || '');
@@ -4224,6 +4241,9 @@
     // v1.8.23: 'board_updated'도 같은 뜻으로 받아 준다(이름이 바뀌어도 서로 맞춰지게)
     if (name === 'sync' || name === 'board_updated') return rtOnPeerSync(data);
     if (name === 'typing') return rtOnPeerTyping(data);
+    // v1.8.29: 받은 쪽지·반응은 서버에서 다시 받지 않고 바로 화면에 붙인다.
+    if (name === 'note') return rtOnPeerNote(data);
+    if (name === 'react') return rtOnPeerReact(data);
     return false;
   }
 
@@ -4232,6 +4252,67 @@
     if (String((data && data.user) || '') === cfg.user) return false; // 내 기기가 보낸 신호
     if (!syncConfigured()) return false;
     syncNow({ silent: true, force: true });
+    return true;
+  }
+
+  /* ---- 상대가 바로 보낸 쪽지·반응 (v1.8.29) ---- */
+  /* 지금 보드에 그 쪽지를 넣거나 바꾼 새 보드(다른 탭·읽음 시각은 그대로). */
+  function boardWithNote(item) {
+    var list = (board.notes || []).slice();
+    var found = false;
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].id === item.id) { list[i] = item; found = true; break; }
+    }
+    if (!found) list.push(item);
+    return C.normalizeBoard({
+      shopping: board.shopping, plans: board.plans,
+      anniversaries: board.anniversaries, notes: list, chatRead: board.chatRead
+    });
+  }
+
+  /* 상대가 보낸 쪽지 한 건을 지금 화면에 붙인다(0.1~0.3초).
+     - 내가 보낸 신호는 무시하고(다른 기기 포함), C.safeNote를 통과한 것만 받는다.
+     - 같은 id가 이미 있으면 updatedAt이 더 새로운 것만 반영해 중복을 막는다.
+     - 폰에는 저장(saveData)하지만 서버로 다시 올리지는 않는다(보낸 쪽이 이미 올리는 중). */
+  function rtOnPeerNote(data) {
+    if (!data || typeof data !== 'object') return false;
+    if (String(data.user || '') === cfg.user) return false;
+    var item = C.safeNote(data.item);
+    if (!item) return false;
+    var existing = findItem('notes', item.id);
+    if (existing && !(Number(item.updatedAt) > Number(existing.updatedAt))) return false;
+    var atEnd = chatAtEnd();
+    rtHidePeerTyping(); // 새 쪽지가 왔으니 '...' 말풍선은 지운다
+    board = boardWithNote(item);
+    saveData();
+    markChatReadIfVisible(); // 보고 있는 중이면 바로 읽음으로(상대 쪽지의 '1'이 빨리 사라짐)
+    chatKeepScroll = !atEnd; // 맨 아래를 보고 있었으면 따라 내려간다
+    try { renderAll(); } finally { chatKeepScroll = false; }
+    return true;
+  }
+
+  /* 상대가 누른 이모지 반응을 그 쪽지에 바로 붙인다.
+     - 반응은 사용자별로 합쳐(mergeReactions) 두 사람 반응이 함께 남게 한다.
+     - 쪽지의 updatedAt이 더 새로운 반응만 받는다(늦게 도착한 옛 반응 방지). */
+  function rtOnPeerReact(data) {
+    if (!data || typeof data !== 'object') return false;
+    if (String(data.user || '') === cfg.user) return false;
+    var id = String(data.id || '');
+    if (!id) return false;
+    var it = findItem('notes', id);
+    if (!it) return false;
+    var updated = Number(data.updatedAt) || 0;
+    if (!(updated > Number(it.updatedAt))) return false;
+    var rx = C.mergeReactions(it.reactions, data.reactions);
+    if (!C.hasReactions(rx)) return false;
+    var next = {};
+    Object.keys(it).forEach(function (k) { next[k] = it[k]; });
+    next.reactions = rx;
+    next.updatedAt = updated;
+    board = boardWithNote(next);
+    saveData();
+    chatKeepScroll = true; // 반응만 바뀌어도 대화 위치는 그대로
+    try { renderAll(); } finally { chatKeepScroll = false; }
     return true;
   }
 
@@ -4783,7 +4864,7 @@
 
   // 새로 추가된 항목을 같은 방의 다른 기기에 알립니다. (실패해도 보드 저장은 그대로)
   /* v1.8.9: 알림 문구는 '누가 · 무엇을' 한 줄 제목 + 내용 한 줄로 통일한다.
-     - 제목: ✅ 작성자 · 할 일 추가 / 🗺️ 작성자 · 데이트 장소 / 💌 작성자 · 새 쪽지
+     - 제목: ✅ 작성자 · 할 일 추가 / 🗺️ 작성자 · 데이트 장소 / 💬 작성자 · 새 채팅
      - 본문: 제목(내용) + 담당자·마감·메모를 ' · '로 간결하게 이어 붙임
      - url: 알림을 누르면 그 탭이 바로 열리도록 ./#tab=... 를 넘긴다. */
   var PUSH_TAB_URL = {
@@ -4849,6 +4930,7 @@
       return base;
     }
     // 쪽지: 사진만 보낸 경우도 알린다. 글자가 없으면 사진 장수로 미리보기를 채운다(v1.8.14).
+    // v1.8.29: 화면 문구를 '채팅'으로 바꾸면서 알림 제목도 💬 · 새 채팅으로 맞춘다.
     var text = pushBrief(item.text, 80);
     var photos = C.notePhotos(item);
     if (!text && !photos.length) return null;
@@ -4860,18 +4942,18 @@
       base.url = noteUrl(item.id);
       return base;
     }
-    base.title = '💌 ' + who + ' · 새 쪽지';
+    base.title = '💬 ' + who + ' · 새 채팅';
     base.body = preview;
     return base;
   }
 
-  /* v1.8.19: 반응 알림 문구 — 제목 '❤️ 모고도리 · 쪽지에 반응', 본문은 원래 쪽지 내용. */
+  /* v1.8.19: 반응 알림 문구 — 제목 '❤️ 모고도리 · 채팅에 반응', 본문은 원래 쪽지 내용. */
   function pushMessageForReaction(item, emoji) {
     if (!item || REACTIONS.indexOf(emoji) < 0) return null;
     var who = cfg.user || '상대';
     return {
-      title: emoji + ' ' + who + ' · 쪽지에 반응',
-      body: notePreviewText(item, 80) || '쪽지',
+      title: emoji + ' ' + who + ' · 채팅에 반응',
+      body: notePreviewText(item, 80) || '채팅',
       tag: 'dory-react-' + String(item.id || ''), // 같은 쪽지의 반응 알림은 하나로 묶는다
       url: noteUrl(item.id)
     };
@@ -5030,6 +5112,9 @@
       }
       var fresh = findItem('notes', item.id);
       if (!fresh) return true; // 보내는 사이 지워짐 — 대기열에서 빼면 된다
+      // v1.8.29: 사진을 Storage 주소로 바꾼 직후(DB 저장 전) 상대 폰으로 바로 보낸다.
+      //   받는 쪽은 같은 id면 updatedAt이 더 새로울 때만 반영하므로 두 번 가도 안전하다.
+      rtSendNote(fresh);
       return syncNow({ silent: true, force: true }).then(function (ok) {
         if (!ok) { outbox.lastErr = sync.lastError || 'sync'; return false; }
         if (!entry || !entry.notified) notifyOthers('notes', fresh);
@@ -5547,9 +5632,12 @@
       el.value = '';
       resetNoteText(); // 늘어난 높이를 한 줄로 되돌린다
       rtSendTyping(false); // v1.8.23: 보냈으니 상대의 '...'는 지운다
+      // v1.8.29: 사진이 이미 Storage 주소인 쪽지(글만·올린 사진)는 DB 저장을 기다리지 않고
+      //   상대 폰으로 바로 보낸다. data: 사진이 남아 있으면 pushNoteNow가 올린 직후 보낸다.
+      if (!noteHasPendingPhoto(item)) rtSendNote(item);
       outboxQueue(item);   // v1.8.24: 대기열에 넣고 바로 보내 본다(실패하면 화면에 대기 표시)
       el.focus();      // 모바일 대화창처럼 키보드는 그대로 둔다(탭바도 숨긴 채)
-      toast(reply ? '답장을 보냈어요 💬' : (!text ? '사진을 보냈어요 📷' : '쪽지를 남겼어요 💌'));
+      toast(reply ? '답장을 보냈어요 💬' : (!text ? '사진을 보냈어요 📷' : '채팅을 남겼어요 💬'));
       return true;
     }
 
@@ -5962,7 +6050,7 @@
         icon: '🧺',
         danger: true,
         title: '모든 항목(' + n + '개)' + josa('개') + ' 비울까요?',
-        message: '할 일·데이트·기념일·쪽지' + josa('쪽지') + ' 모두 지워요. 되돌릴 수 없어요.',
+        message: '할 일·데이트·기념일·채팅' + josa('채팅') + ' 모두 지워요. 되돌릴 수 없어요.',
         confirmText: '비우기'
       }).then(function (ok) {
         if (!ok) return;
@@ -6475,6 +6563,10 @@
         broadcast: rtBroadcast,
         sync: rtSendSync,
         peerSync: rtOnPeerSync, // v1.8.28: 상대 신호 수신 점검용
+        sendNote: rtSendNote,   // v1.8.29: 쪽지 즉시 송신 점검용
+        peerNote: rtOnPeerNote, // v1.8.29: 쪽지 즉시 수신 점검용
+        peerReact: rtOnPeerReact, // v1.8.29: 반응 즉시 수신 점검용
+        pendingPhoto: noteHasPendingPhoto,
         beat: rtHeartbeat,
         msg: rtOnMessage,
         raw: rtOnRaw,

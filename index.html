@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1">
 <title>도리 보드 · 모고도리 &amp; 도리</title>
-<meta name="description" content="모고도리와 도리가 함께 쓰는 집안일·할 일·데이트 계획·기념일·한줄 쪽지 미니 보드">
+<meta name="description" content="모고도리와 도리가 함께 쓰는 집안일·할 일·데이트 계획·기념일·한줄 채팅 미니 보드">
 <meta name="theme-color" content="#000000">
 <meta name="color-scheme" content="light dark">
 <link rel="manifest" href="manifest.json">
@@ -15,7 +15,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="도리 보드">
-<link rel="stylesheet" href="styles.css?v=50">
+<link rel="stylesheet" href="styles.css?v=51">
 </head>
 <body>
 <script>
@@ -241,17 +241,17 @@
       <div id="annList" class="list"></div>
     </section>
 
-    <!-- ============ 한줄 쪽지 ============ -->
+    <!-- ============ 한줄 채팅 ============ -->
     <section class="view view-chat" id="view-notes" aria-labelledby="h-notes">
       <div class="view-head">
         <div class="view-head-title">
-          <h2 id="h-notes">💌 쪽지</h2>
+          <h2 id="h-notes">💬 채팅</h2>
           <!-- v1.8.24: 상대가 접속 중이면 초록 점과 함께 알린다(로컬·미연결이면 숨김) -->
           <span class="presence" id="notePresence" data-on="0" role="status" aria-live="polite" hidden><i class="dot" aria-hidden="true"></i><span id="notePresenceText"></span></span>
         </div>
         <div class="view-tools">
           <!-- v1.8.24: 쪽지 검색 · 사진 모아보기 -->
-          <button type="button" class="icon-btn note-tool" id="noteSearchBtn" aria-label="쪽지 검색" aria-pressed="false" title="쪽지 검색">🔍</button>
+          <button type="button" class="icon-btn note-tool" id="noteSearchBtn" aria-label="채팅 검색" aria-pressed="false" title="채팅 검색">🔍</button>
           <button type="button" class="icon-btn note-tool" id="noteGalleryBtn" aria-label="사진 모아보기" title="사진 모아보기">🖼️</button>
           <span class="count" id="noteCount"></span>
         </div>
@@ -260,13 +260,13 @@
       <!-- v1.8.24: 검색창 — 입력할 때마다 맞는 쪽지만 남기고 건수를 보여 준다 -->
       <div class="note-search" id="noteSearchBar" hidden>
         <span class="note-search-icon" aria-hidden="true">🔍</span>
-        <input type="search" id="noteSearchInput" placeholder="쪽지 검색" aria-label="쪽지 검색어" autocomplete="off" enterkeyhint="search">
+        <input type="search" id="noteSearchInput" placeholder="채팅 검색" aria-label="채팅 검색어" autocomplete="off" enterkeyhint="search">
         <span class="note-search-count" id="noteSearchCount"></span>
         <button type="button" class="icon-btn note-search-close" id="noteSearchClose" aria-label="검색 닫기">✕</button>
       </div>
 
       <!-- 카톡 대화창 형식(v1.8.11): 날짜 구분선 + 말풍선(내 것 오른쪽·상대 왼쪽) -->
-      <div class="chat" id="noteList" role="log" aria-live="polite" aria-label="쪽지 대화"></div>
+      <div class="chat" id="noteList" role="log" aria-live="polite" aria-label="채팅 대화"></div>
 
       <!-- v1.8.16: autocomplete="off" + data-form-type="other"로 크롬·1Password의 자동완성 띠가 붙지 않게 -->
       <form class="chat-form" id="noteForm" autocomplete="off" data-form-type="other">
@@ -295,7 +295,7 @@
     <button type="button" data-tab="shopping" class="active" aria-current="page"><span class="ico">✅</span><span class="lbl">할 일</span><span class="badge" id="tabBadgeShopping" hidden></span></button>
     <button type="button" data-tab="plans"><span class="ico">🗓️</span><span class="lbl">데이트</span><span class="badge" id="tabBadgePlans" hidden></span></button>
     <button type="button" data-tab="ann"><span class="ico">🎉</span><span class="lbl">기념일</span><span class="badge" id="tabBadgeAnn" hidden></span></button>
-    <button type="button" data-tab="notes"><span class="ico">💌</span><span class="lbl">쪽지</span><span class="badge" id="tabBadgeNotes" hidden></span></button>
+    <button type="button" data-tab="notes"><span class="ico">💬</span><span class="lbl">채팅</span><span class="badge" id="tabBadgeNotes" hidden></span></button>
     <button type="button" data-tab="settings"><span class="ico">⚙️</span><span class="lbl">설정</span></button>
   </nav>
 </div>
@@ -429,7 +429,7 @@
           <b>안드로이드(크롬)</b>: 오른쪽 위 ⋮ → <b>앱 설치</b> 또는 <b>홈 화면에 추가</b><br>
           <b>삼성 인터넷</b>: ≡ 메뉴 → <b>현재 페이지 추가</b> → <b>홈 화면</b>
         </p>
-        <p class="note-text">도리 보드 v1.8.28 · 오프라인에서도 열립니다.</p>
+        <p class="note-text">도리 보드 v1.8.29 · 오프라인에서도 열립니다.</p>
       </div>
     </div>
   </div>
@@ -465,7 +465,7 @@
     <div class="gallery-grid" id="galleryGrid"></div>
     <div class="empty" id="galleryEmpty" hidden>
       <strong>아직 사진이 없어요</strong>
-      쪽지나 할 일·데이트에 사진을 붙이면 여기에 모여요.
+      채팅이나 할 일·데이트에 사진을 붙이면 여기에 모여요.
     </div>
   </div>
 </div>
@@ -481,7 +481,7 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="core.js?v=50"></script>
-<script src="app.js?v=50"></script>
+<script src="core.js?v=51"></script>
+<script src="app.js?v=51"></script>
 </body>
 </html>

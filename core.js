@@ -244,6 +244,25 @@
     return one ? [one] : [];
   }
 
+  /* ---------- 실시간으로 받은 쪽지 검증 (v1.8.29) ----------
+     상대가 WebSocket(broadcast)으로 바로 보낸 쪽지 한 건을 DB 왕복(syncNow)을 기다리지 않고
+     화면에 붙이기 전에 거르는 관문. 정규화는 normalizeBoard와 같은 normItem을 쓴다.
+     - id: 40자 이하 문자열. normItem은 id가 비면 새로 만들므로, 정규화 뒤에도 같은 id여야 한다.
+     - createdAt·updatedAt: 0보다 큰 유한한 수(서버에 저장된 그 항목인지 확인하는 값).
+     - 글도 사진도 없고 지운 표시도 아니면 버린다(빈 쪽지).
+     통과하면 정규화된 쪽지 한 건, 아니면 null. */
+  function safeNote(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    var id = str(raw.id, 40).trim();
+    var created = num(raw.createdAt), updated = num(raw.updatedAt);
+    if (!id || !isFinite(created) || created <= 0 || !isFinite(updated) || updated <= 0) return null;
+    var it = normItem('notes', raw);
+    if (!it || it.id !== id) return null;
+    var keep = !!it.text || !!it.deleted || notePhotos(it).length > 0;
+    if (!keep) return null;
+    return it;
+  }
+
   /* ---------- 쪽지 반응 (v1.8.19) ----------
      쪽지 한 건에 '사용자별 반응'을 하나씩 담는다:
        reactions = { '모고도리': { e: '❤️', t: 1699999999999 }, '도리': { e: '😂', t: ... } }
@@ -320,7 +339,7 @@
      - at  : 만든 시각(ms). 같은 시각이면 id→index 순으로 안정되게 정렬한다.
      - index: 그 항목 안에서 사진 순번(라이트박스가 넘길 목록과 같은 순서).
      지운 항목의 사진은 넣지 않는다. */
-  var PHOTO_FROM_LABEL = { notes: '쪽지', shopping: '할 일', plans: '데이트' };
+  var PHOTO_FROM_LABEL = { notes: '채팅', shopping: '할 일', plans: '데이트' };
   function photoEntries(rawBoard) {
     var b = normalizeBoard(rawBoard);
     var out = [];
@@ -953,7 +972,7 @@
         mk({ id: 'sample-ann-1', title: '샘플 기념일 (날짜를 고쳐 주세요)', date: addDaysKey(base, 30), yearly: false })
       ],
       notes: [
-        mk({ id: 'sample-note-1', author: '모고도리', text: '샘플 쪽지예요. 자유롭게 지우고 쓰세요 :)' })
+        mk({ id: 'sample-note-1', author: '모고도리', text: '샘플 채팅이에요. 자유롭게 지우고 쓰세요 :)' })
       ]
     });
   }
@@ -1360,6 +1379,7 @@
     safePhotos: safePhotos,
     notePhotos: notePhotos,
     searchNotes: searchNotes,
+    safeNote: safeNote,
     photoEntries: photoEntries
   };
 
