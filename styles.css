@@ -239,6 +239,32 @@ a { color: var(--accent); }
 .sum-chip[data-sum="plans"] { color: var(--ok); background: var(--ok-soft); border-color: transparent; }
 .sum-chip[data-sum="ann"] { color: var(--warn); background: var(--warn-soft); border-color: transparent; }
 .sum-chip .sum-dday { font-weight: 800; }
+/* v1.8.35: 데이트·기념일 배지는 남는 폭을 반씩 나눠 고정 — 항목이 바뀌어도 배너가 출렁이지 않는다 */
+.sum-chip[data-sum="plans"],
+.sum-chip[data-sum="ann"] {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 50%;
+  justify-content: flex-start;
+}
+.sum-chip .sum-icon { flex: none; }
+.sum-chip .sum-text {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* v1.8.35: 다음 항목으로 넘어갈 때만 아래→위로 살짝 올라오며 나타난다(첫 그리기엔 붙지 않음) */
+@keyframes sum-in {
+  from { opacity: 0; transform: translateY(7px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.sum-chip .sum-text.sum-in { animation: sum-in 320ms cubic-bezier(.22, .61, .36, 1) both; }
+@media (prefers-reduced-motion: reduce) {
+  .sum-chip .sum-text.sum-in { animation: none; }
+}
 .brand { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1; }
 .brand > div { min-width: 0; flex: 1 1 auto; }
 .brand img { width: 32px; height: 32px; border-radius: 10px; flex: none; }

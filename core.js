@@ -1240,6 +1240,36 @@
     };
   }
 
+  /* 상단 요약 배지 순환용 목록 (v1.8.35)
+     - plans: 아직 안 한 데이트 중 날짜가 오늘 이후인 것만, 가까운 날(D-day) 순.
+       지난 날짜·날짜 미정 계획은 예전처럼 '계획 N개' 칩으로 알리므로 여기 넣지 않는다.
+     - anns: 등록된 기념일 전체를 기념일 화면과 같은 D-day 순(가까운 날 먼저, 지난 것은 뒤)으로.
+     기존 summary()는 그대로 두어 예전 화면·공유 링크와 호환된다. */
+  function summaryLists(rawBoard, opt) {
+    var b = rawBoard || {};
+    var o = opt || {};
+    var t = o.today || todayKey();
+    var plans = [];
+    (b.plans || []).forEach(function (x) {
+      if (!x || x.deleted || x.done) return;
+      var d = computeDday(x.when, false, t);
+      if (!d || d.days < 0) return;
+      plans.push({ id: x.id, title: itemName(x), days: d.days, label: d.label, when: x.when });
+    });
+    plans.sort(function (a, c) {
+      if (a.days !== c.days) return a.days - c.days;
+      if (a.when !== c.when) return a.when < c.when ? -1 : 1;
+      return String(a.title).localeCompare(String(c.title), 'ko');
+    });
+    var anns = [];
+    sortAnniversaries(b.anniversaries, t).forEach(function (x) {
+      var d = computeDday(x.date, !!x.yearly, t);
+      if (!d) return;
+      anns.push({ id: x.id, title: itemName(x), days: d.days, label: d.label, date: x.date, yearly: !!x.yearly });
+    });
+    return { shopping: remainingCount(b.shopping), plans: plans, anns: anns };
+  }
+
   function formatDateKo(key) {
     var p = parseDateKey(key);
     if (!p) return '';
@@ -1386,6 +1416,7 @@
     unreadNotes: unreadNotes,
     tabCounts: tabCounts,
     summary: summary,
+    summaryLists: summaryLists,
     remainingCount: remainingCount,
     doneCount: doneCount,
     formatDateKo: formatDateKo,

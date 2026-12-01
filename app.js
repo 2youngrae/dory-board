@@ -20,7 +20,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.8.34';
+  var APP_VERSION = 'v1.8.35';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -1992,13 +1992,107 @@
     });
   }
 
-  /* 상단 1줄 요약 배너: 누르면 그 화면으로 이동한다. */
+  /* ================= 상단 요약 배지 순환 (v1.8.35) =================
+     데이트·기념일이 여러 개면 5초마다 다음 항목으로 넘긴다.
+     - 배지 안의 글자만 바꾼다(renderAll 없음) → 다른 화면·스크롤·입력 상태를 건드리지 않는다.
+     - 항목이 1개 이하인 배지는 그대로 둔다(그 자리에서 멈춤).
+     - 앱이 가려지면(document.hidden) 타이머를 멈추고, 돌아오면 다시 켠다.
+     - 첫 그리기·같은 항목은 모션 없이, 실제로 다음 항목으로 넘어갈 때만 부드럽게 올라온다. */
+  var SUM_ROTATE_MS = 5000;
+  var sumRot = {
+    idx: { plans: 0, ann: 0 },
+    len: { plans: 0, ann: 0 },
+    items: { plans: [], anns: [] },
+    timer: null,
+    on: false
+  };
+
+  function sumCycleNeeded() {
+    return sumRot.len.plans > 1 || sumRot.len.ann > 1;
+  }
+
+  function sumCycleStop() {
+    if (sumRot.timer !== null) {
+      clearInterval(sumRot.timer);
+      sumRot.timer = null;
+    }
+    sumRot.on = false;
+  }
+
+  function sumCycleStart() {
+    sumCycleStop();
+    if (!sumCycleNeeded() || !documentIsVisible()) return false;
+    sumRot.timer = setInterval(sumCycleTick, SUM_ROTATE_MS);
+    sumRot.on = true;
+    return true;
+  }
+
+  /* 목록이 바뀐 뒤 타이머 상태를 맞춘다(이미 돌고 있으면 그대로 두어 5초 주기를 끊지 않는다). */
+  function sumCycleSync() {
+    if (!sumCycleNeeded()) { sumCycleStop(); return false; }
+    if (sumRot.on && sumRot.timer !== null) return true;
+    return sumCycleStart();
+  }
+
+  function sumCycleTick() {
+    if (sumRot.len.plans > 1) sumRot.idx.plans = (sumRot.idx.plans + 1) % sumRot.len.plans;
+    if (sumRot.len.ann > 1) sumRot.idx.ann = (sumRot.idx.ann + 1) % sumRot.len.ann;
+    paintRotatingChips();
+  }
+
+  function paintRotatingChips() {
+    var plan = $id('sumPlans');
+    var ann = $id('sumAnn');
+    if (plan && sumRot.items.plans.length > 1) {
+      paintSummaryChip(plan, 'plans', '🗓️', sumRot.items.plans[sumRot.idx.plans % sumRot.items.plans.length]);
+    }
+    if (ann && sumRot.items.anns.length > 1) {
+      paintSummaryChip(ann, 'ann', '🎉', sumRot.items.anns[sumRot.idx.ann % sumRot.items.anns.length]);
+    }
+  }
+
+  /* 배지 하나를 아이콘 + .sum-text(말줄임) 구조로 그린다. 같은 항목이면 DOM을 그대로 둔다. */
+  function paintSummaryChip(el, sec, icon, item) {
+    if (!el) return false;
+    if (!item) {
+      el.hidden = true;
+      el.removeAttribute('data-sum-key');
+      return false;
+    }
+    var key = sec + '|' + (item.id || '') + '|' + (item.title || '') + '|' + (item.label || '');
+    el.hidden = false;
+    if (el.getAttribute('data-sum-key') === key) return false; // 같은 항목 → 깜빡이지 않음
+    var animate = el.getAttribute('data-sum-key') !== null;    // 첫 그리기는 모션 없음
+    el.setAttribute('data-sum-key', key);
+    el.textContent = '';
+    var ic = document.createElement('span');
+    ic.className = 'sum-icon';
+    ic.setAttribute('aria-hidden', 'true');
+    ic.textContent = icon;
+    el.appendChild(ic);
+    var tx = document.createElement('span');
+    tx.className = 'sum-text' + (animate ? ' sum-in' : '');
+    tx.textContent = (item.title || '') + (item.label ? ' ' + item.label : '');
+    el.appendChild(tx);
+    return true;
+  }
+
+  /* 상단 1줄 요약 배너: 누르면 그 화면으로 이동한다. (v1.8.35: 여러 항목을 5초마다 순환) */
   function renderSummary() {
     var bar = $id('summaryBanner');
     if (!bar) return;
-    var s = C.summary(board, { today: C.todayKey() });
+    var s = C.summaryLists(board, { today: C.todayKey() });
     var counts = C.tabCounts(board, C.todayKey(), { user: cfg.user, notesSeenAt: currentNotesSeen() });
     var parts = 0;
+
+    var planList = s.plans || [];
+    var annList = s.anns || [];
+    sumRot.items.plans = planList;
+    sumRot.items.anns = annList;
+    sumRot.len.plans = planList.length;
+    sumRot.len.ann = annList.length;
+    sumRot.idx.plans = planList.length ? sumRot.idx.plans % planList.length : 0;
+    sumRot.idx.ann = annList.length ? sumRot.idx.ann % annList.length : 0;
 
     var shop = $id('sumShopping');
     if (shop) {
@@ -2014,34 +2108,36 @@
 
     var plan = $id('sumPlans');
     if (plan) {
-      if (s.plan) {
-        plan.textContent = '🗓️ ' + (s.plan.title || '계획') + ' ' + (s.plan.label || '');
-        plan.hidden = false;
+      if (planList.length) {
+        paintSummaryChip(plan, 'plans', '🗓️', planList[sumRot.idx.plans]);
         parts++;
       } else if (counts.plans > 0) {
-        // 날짜를 안 정한 계획만 있으면 개수로만 알린다.
+        // 날짜를 안 정했거나 이미 지난 계획만 있으면 개수로만 알린다.
+        plan.removeAttribute('data-sum-key');
         plan.textContent = '🗓️ 계획 ' + counts.plans + '개';
         plan.hidden = false;
         parts++;
       } else {
         plan.hidden = true;
+        plan.removeAttribute('data-sum-key');
       }
       plan.setAttribute('aria-label', '데이트 화면 열기');
     }
 
     var ann = $id('sumAnn');
     if (ann) {
-      if (s.ann) {
-        ann.textContent = '🎉 ' + (s.ann.title || '기념일') + ' ' + (s.ann.label || '');
-        ann.hidden = false;
+      if (annList.length) {
+        paintSummaryChip(ann, 'ann', '🎉', annList[sumRot.idx.ann]);
         parts++;
       } else {
         ann.hidden = true;
+        ann.removeAttribute('data-sum-key');
       }
       ann.setAttribute('aria-label', '기념일 화면 열기');
     }
 
     bar.hidden = parts === 0;
+    sumCycleSync();
   }
 
   function notesSeenAt() {
@@ -7319,6 +7415,7 @@
         flushSaveData(); // v1.8.32: 미뤄 둔 저장을 먼저 폰에 쓴다(가려지기 전에)
         rtSendTyping(false); // v1.8.23: 가려지면 '...'를 지운다
         rtUntrackPresence(); // v1.8.24: 가려지면 '접속 중'을 내린다(다른 앱을 쓰는 중이므로)
+        sumCycleStop(); // v1.8.35: 가려진 동안에는 5초 순환을 멈춘다
         return;
       }
       // v1.8.12: 쪽지를 보던 중에 돌아오면 새로 온 쪽지까지 읽음으로 남긴다
@@ -7330,6 +7427,7 @@
       if (syncConfigured()) rtStart(); // v1.8.23: Realtime이 끊겼으면 다시 붙는다
       if (syncConfigured()) syncNow({ silent: true });
       flushOutbox(); // v1.8.24: 돌아오면 대기 중인 쪽지를 보낸다
+      sumCycleSync(); // v1.8.35: 돌아오면 5초 순환을 다시 켠다
     });
     root.addEventListener('online', function () {
       if (syncConfigured()) rtStart(); // v1.8.23: 네트워크가 돌아오면 다시 붙는다
@@ -7827,6 +7925,29 @@
       doneOpen: function () { return ui.doneOpen; },
       setDoneOpen: function (v) { ui.doneOpen = !!v; renderShop(); return ui.doneOpen; },
       summary: function () { return C.summary(board, { today: C.todayKey() }); },
+      /* v1.8.35: 상단 요약 배지 순환 점검용 */
+      summaryRot: {
+        lists: function () { return C.summaryLists(board, { today: C.todayKey() }); },
+        tick: sumCycleTick,
+        paint: paintRotatingChips,
+        on: function () { return sumRot.on; },
+        needed: sumCycleNeeded,
+        idx: function (sec) { return sec ? sumRot.idx[sec] : { plans: sumRot.idx.plans, ann: sumRot.idx.ann }; },
+        len: function (sec) { return sec ? sumRot.len[sec] : { plans: sumRot.len.plans, ann: sumRot.len.ann }; },
+        sync: sumCycleSync,
+        render: renderSummary,
+        chipText: function (id) {
+          var el = $id(id);
+          var tx = el && el.querySelector ? el.querySelector('.sum-text') : null;
+          return tx ? tx.textContent : '';
+        },
+        chipClass: function (id) {
+          var el = $id(id);
+          var tx = el && el.querySelector ? el.querySelector('.sum-text') : null;
+          return tx ? String(tx.className || '') : '';
+        },
+        ms: SUM_ROTATE_MS
+      },
       counts: function () { return C.tabCounts(board, C.todayKey(), { user: cfg.user, notesSeenAt: currentNotesSeen() }); },
       notesSeen: function () { markNotesSeen(); renderBadges(); return notesSeenAt(); },
       edit: {
