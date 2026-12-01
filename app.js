@@ -2496,6 +2496,10 @@
   var LONGPRESS_MOVE = 10;
   var LONGPRESS_GUARD = 1200; // 발동 직후 이만큼은 contextmenu를 막는다
   var longPressAt = 0;
+  /* v1.8.26: 꾹 누르기로 고르개를 연 뒤 손가락을 떼면 .bubble(또는 그 줄) 위에서 click이 한 번 생긴다.
+     그 click을 바깥 누름으로 오해해 열자마자 닫히지 않도록, 꾹 누르기가 발동한 gesture의 click
+     한 번만 건너뛴다(다음 pointerdown에서 다시 켜 둔다 — 진짜 바깥 누름은 그대로 닫힌다). */
+  var swallowClick = false;
 
   function bindBubbleLongPress(el, id) {
     if (!el || !el.addEventListener) return;
@@ -2517,6 +2521,7 @@
         if (!held) return;
         held = false;
         longPressAt = Date.now();
+        swallowClick = true; // v1.8.26: 손을 뗄 때 오는 click 한 번은 무시
         openReactPicker(id);
       }, LONGPRESS_MS);
     });
@@ -2536,14 +2541,29 @@
     });
   }
 
-  /* 누른 곳이 어느 쪽지(또는 어느 고르개) 안인지 — 바깥을 눌렀는지 판단한다. */
+  /* 누른 곳이 어느 쪽지(또는 어느 고르개) 안인지 — 바깥을 눌렀는지 판단한다.
+     v1.8.26: 예전에는 data-react-for(.msg-react)·data-note-id(.msg)가 붙은 **가로 100% 줄 전체**를
+     안쪽으로 봐서, 말풍선·고르개 옆 같은 라인의 빈 공간을 눌러도 고르개가 닫히지 않았다.
+     이제는 실제로 누른 알맹이만 안쪽으로 본다 — 고르개 알약(.react-picker)과 반응 칩(.react-chip),
+     그리고 고르개가 열린 그 쪽지의 말풍선(.bubble). 줄(.msg·.msg-react)의 가로 빈 공간은 바깥이다. */
   function reactOwnerOf(node) {
+    var uid = String(ui.reactOpen || '');
     var n = node;
     while (n && n !== document) {
-      if (typeof n.getAttribute === 'function') {
-        if (n.getAttribute('data-react-for')) return true; // 고르개(칩 줄) 안
-        var id = n.getAttribute('data-note-id');
-        if (id) return id; // 그 쪽지 말풍선·메타 안
+      if (n.classList && typeof n.classList.contains === 'function') {
+        if (n.classList.contains('react-picker') || n.classList.contains('react-chip')) return true;
+        if (n.classList.contains('bubble')) {
+          // 말풍선은 고르개가 열린 그 쪽지일 때만 안쪽(꾹 누른 뒤 손을 뗄 때 오는 click 대비)
+          var owner = n.parentNode;
+          while (owner && owner !== document) {
+            if (typeof owner.getAttribute === 'function') {
+              var id = owner.getAttribute('data-note-id');
+              if (id) return id === uid ? id : false;
+            }
+            owner = owner.parentNode;
+          }
+          return false;
+        }
       }
       n = n.parentNode;
     }
@@ -5757,11 +5777,14 @@
     }
     // v1.8.20: 이모지 고르개가 열려 있으면 바깥을 누를 때 바로 닫는다.
     document.addEventListener('pointerdown', function (e) {
+      swallowClick = false; // v1.8.26: 새로 누르는 gesture면 꾹 누르기 click 무시는 끝
       if (!ui.reactOpen) return;
       if (!outsideReactPicker(e && e.target)) return;
       closeReactPicker();
     }, true);
     document.addEventListener('click', function (e) {
+      // v1.8.26: 꾹 누른 손가락을 떼며 생긴 click 한 번은 누른 곳으로 치지 않는다.
+      if (swallowClick) { swallowClick = false; return; }
       if (!ui.reactOpen) return;
       if (!outsideReactPicker(e && e.target)) return;
       closeReactPicker();
@@ -6126,6 +6149,9 @@
         openPicker: openReactPicker,
         closePicker: closeReactPicker,
         outside: outsideReactPicker,
+        /* v1.8.26: 꾹 누른 뒤 click 한 번을 건너뛰는지 점검용 */
+        swallow: function () { return swallowClick; },
+        owner: reactOwnerOf,
         /* v1.8.21: 고르개가 입력줄에 가려지지 않게 스크롤을 맞추는지 점검용 */
         ensure: ensureReactPickerVisible,
         pickerMargin: PICKER_MARGIN,
