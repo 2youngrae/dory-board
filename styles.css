@@ -141,7 +141,7 @@ a { color: var(--accent); }
   position: sticky;
   top: 0;
   z-index: 20;
-  padding: 12px 14px 8px;
+  padding: 7px 14px 6px;   /* v1.8.27: 상단 바를 슬림하게(아래 작업 공간이 더 넓어진다) */
   background: var(--bg);
   background: color-mix(in srgb, var(--bg) 90%, transparent);
   backdrop-filter: saturate(180%) blur(12px);
@@ -202,12 +202,13 @@ a { color: var(--accent); }
   gap: 10px;
 }
 
-/* 오늘 요약 배너 (v1.7) */
+/* 오늘 요약 배너 (v1.7) — v1.8.27: 날짜·날씨 아래 둘째 줄로 들어가 높이를 줄였다 */
 .summary-bar {
   display: flex;
   align-items: center;
-  gap: 6px;
-  margin-top: 9px;
+  gap: 5px;
+  margin-top: 4px;
+  min-width: 0;
   overflow-x: auto;
   scrollbar-width: none;
   -webkit-overflow-scrolling: touch;
@@ -217,15 +218,15 @@ a { color: var(--accent); }
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 4px;
   max-width: 100%;
   border: 1px solid var(--line);
   background: var(--surface);
   color: var(--text);
   border-radius: 999px;
-  padding: 5px 10px;
-  min-height: 28px;
-  font-size: 11.5px;
+  padding: 2px 8px;
+  min-height: 22px;
+  font-size: 11px;
   font-weight: 700;
   white-space: nowrap;
   overflow: hidden;
@@ -239,9 +240,10 @@ a { color: var(--accent); }
 .sum-chip .sum-dday { font-weight: 800; }
 .brand { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1; }
 .brand > div { min-width: 0; flex: 1 1 auto; }
-.brand img { width: 34px; height: 34px; border-radius: 10px; flex: none; }
+.brand img { width: 32px; height: 32px; border-radius: 10px; flex: none; }
 .brand h1 { font-size: 17px; margin: 0; letter-spacing: -.02em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.brand .sub { display: flex; align-items: center; gap: 6px; margin: 2px 0 0; min-height: 22px; width: 100%; }
+/* v1.8.27: 날짜·날씨가 아이콘 옆 첫 줄 — 위 여백 없이 한 줄만 차지한다 */
+.brand .sub { display: flex; align-items: center; gap: 6px; margin: 0; min-height: 17px; width: 100%; }
 
 /* 상단 날짜·날씨 (v1.8.11) — 배지 대신 글자만, 누르면 날씨 새로고침 */
 .date-weather {
@@ -249,8 +251,8 @@ a { color: var(--accent); }
   align-items: center;
   gap: 5px;
   max-width: 100%;
-  margin: -3px -6px;
-  padding: 3px 6px;
+  margin: -2px -6px;
+  padding: 2px 6px;
   border: 0;
   border-radius: 8px;
   background: transparent;
@@ -258,7 +260,7 @@ a { color: var(--accent); }
   font-family: inherit;
   font-size: 11.5px;
   font-weight: 600;
-  line-height: 1.35;
+  line-height: 1.25;
   letter-spacing: -.01em;
   white-space: nowrap;
   overflow: hidden;
