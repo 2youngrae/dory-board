@@ -1240,9 +1240,11 @@
     };
   }
 
-  /* 상단 요약 배지 순환용 목록 (v1.8.35)
-     - plans: 아직 안 한 데이트 중 날짜가 오늘 이후인 것만, 가까운 날(D-day) 순.
-       지난 날짜·날짜 미정 계획은 예전처럼 '계획 N개' 칩으로 알리므로 여기 넣지 않는다.
+  /* 상단 요약 배지 순환용 목록 (v1.8.35, v1.8.36에서 날짜 미정 데이트 포함)
+     - plans: 아직 안 한 데이트 중 날짜가 오늘 이후인 것(가까운 날 D-day 순) 뒤에
+       날짜 미정(!when, done 아님) 데이트를 붙인다 — 새로 담은 것부터, 같은 시각이면 제목 순.
+       날짜 미정 항목은 days:null, label:'날짜 미정'으로 두어 화면이 그대로 제목과 함께 보여 준다.
+     - 지난 날짜 계획은 예전처럼 여기 넣지 않는다(개수 칩 '계획 N개'가 알린다).
      - anns: 등록된 기념일 전체를 기념일 화면과 같은 D-day 순(가까운 날 먼저, 지난 것은 뒤)으로.
      기존 summary()는 그대로 두어 예전 화면·공유 링크와 호환된다. */
   function summaryLists(rawBoard, opt) {
@@ -1250,8 +1252,16 @@
     var o = opt || {};
     var t = o.today || todayKey();
     var plans = [];
+    var undated = [];
     (b.plans || []).forEach(function (x) {
       if (!x || x.deleted || x.done) return;
+      if (!parseDateKey(x.when)) {
+        undated.push({
+          createdAt: num(x.createdAt),
+          out: { id: x.id, title: itemName(x), days: null, label: '날짜 미정', when: '', undated: true }
+        });
+        return;
+      }
       var d = computeDday(x.when, false, t);
       if (!d || d.days < 0) return;
       plans.push({ id: x.id, title: itemName(x), days: d.days, label: d.label, when: x.when });
@@ -1261,6 +1271,11 @@
       if (a.when !== c.when) return a.when < c.when ? -1 : 1;
       return String(a.title).localeCompare(String(c.title), 'ko');
     });
+    undated.sort(function (a, c) {
+      if (a.createdAt !== c.createdAt) return c.createdAt - a.createdAt;
+      return String(a.out.title).localeCompare(String(c.out.title), 'ko');
+    });
+    undated.forEach(function (u) { plans.push(u.out); });
     var anns = [];
     sortAnniversaries(b.anniversaries, t).forEach(function (x) {
       var d = computeDday(x.date, !!x.yearly, t);
@@ -1268,6 +1283,29 @@
       anns.push({ id: x.id, title: itemName(x), days: d.days, label: d.label, date: x.date, yearly: !!x.yearly });
     });
     return { shopping: remainingCount(b.shopping), plans: plans, anns: anns };
+  }
+
+  /* 상단 배지의 흐르는 글자 계획 (v1.8.36)
+     배지 안쪽 보이는 폭(viewW)과 글자 전체 폭(textW)만 보고 '어떻게 흐를지'를 정하는 순수 함수다.
+     - 글자가 다 들어가면 흐르지 않는다(scroll:false) → 왼쪽 끝에 그대로 두고 total 뒤에 다음 항목.
+     - 넘치면 ① 오른쪽 끝에서 들어와(enter) ② 왼쪽 끝에서 hold 동안 멈추고 ③ 왼쪽 밖으로(out) 나간다.
+       들어오는 거리(viewW)와 나가는 거리(textW)에 move(ms)를 비율로 나눠 '전체 이동'이 move가 되게 한다.
+     - gap: 들어오기 시작할 때 글자 왼쪽을 두는 거리(= 보이는 폭).
+     반환: { scroll, enter, hold, out, total, gap } */
+  function sumMarqueePlan(viewW, textW, opt) {
+    var o = opt || {};
+    var move = num(o.move) > 0 ? num(o.move) : 5000;
+    var hold = (o.hold === undefined || o.hold === null) ? 1000 : Math.max(0, Math.round(num(o.hold)));
+    var vw = Math.max(0, Math.round(num(viewW)));
+    var tw = Math.max(0, Math.round(num(textW)));
+    if (vw < 1 || tw <= vw + 1) {
+      return { scroll: false, enter: 0, hold: hold, out: 0, total: move + hold, gap: 0 };
+    }
+    var enter = Math.round(move * vw / (vw + tw));
+    if (enter < 1) enter = 1;
+    var out = Math.round(move * tw / (vw + tw));
+    if (out < 1) out = 1;
+    return { scroll: true, enter: enter, hold: hold, out: out, total: enter + hold + out, gap: vw };
   }
 
   function formatDateKo(key) {
@@ -1417,6 +1455,7 @@
     tabCounts: tabCounts,
     summary: summary,
     summaryLists: summaryLists,
+    sumMarqueePlan: sumMarqueePlan,
     remainingCount: remainingCount,
     doneCount: doneCount,
     formatDateKo: formatDateKo,

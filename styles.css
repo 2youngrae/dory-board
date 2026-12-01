@@ -239,31 +239,47 @@ a { color: var(--accent); }
 .sum-chip[data-sum="plans"] { color: var(--ok); background: var(--ok-soft); border-color: transparent; }
 .sum-chip[data-sum="ann"] { color: var(--warn); background: var(--warn-soft); border-color: transparent; }
 .sum-chip .sum-dday { font-weight: 800; }
-/* v1.8.35: 데이트·기념일 배지는 남는 폭을 반씩 나눠 고정 — 항목이 바뀌어도 배너가 출렁이지 않는다 */
+/* v1.8.36: 데이트·기념일 배지는 폭을 작게 고정한다 —
+   안쪽 글자가 흘러도 배지 바깥 크기(폭)는 내용 길이와 무관하게 절대 변하지 않는다. */
 .sum-chip[data-sum="plans"],
 .sum-chip[data-sum="ann"] {
-  flex: 1 1 0;
+  flex: 0 0 auto;
+  width: 116px;
+  max-width: 116px;
   min-width: 0;
-  max-width: 50%;
   justify-content: flex-start;
+  overflow: hidden;
 }
 .sum-chip .sum-icon { flex: none; }
-.sum-chip .sum-text {
+/* v1.8.36: 아이콘 옆 글자 칸 — 넘치는 글자는 여기서 잘리고, 안쪽 .sum-text가 흐른다 */
+.sum-chip .sum-view {
   display: block;
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
-  text-overflow: ellipsis;
+}
+.sum-chip .sum-text {
+  display: inline-block;
   white-space: nowrap;
+  vertical-align: top;
+  will-change: transform;
 }
-/* v1.8.35: 다음 항목으로 넘어갈 때만 아래→위로 살짝 올라오며 나타난다(첫 그리기엔 붙지 않음) */
-@keyframes sum-in {
-  from { opacity: 0; transform: translateY(7px); }
-  to { opacity: 1; transform: translateY(0); }
+/* v1.8.36: ① 오른쪽 끝에서 들어와(--sum-gap) ② 왼쪽 끝에서 1초 멈춤(sum-hold)
+   ③ 왼쪽 밖으로 빠져나간다(자기 폭만큼). 거리·시간은 app.js가 CSS 변수로 넣는다. */
+@keyframes sum-enter {
+  from { transform: translateX(var(--sum-gap, 100%)); }
+  to { transform: translateX(0); }
 }
-.sum-chip .sum-text.sum-in { animation: sum-in 320ms cubic-bezier(.22, .61, .36, 1) both; }
+@keyframes sum-out {
+  from { transform: translateX(0); }
+  to { transform: translateX(-100%); }
+}
+.sum-chip .sum-text.sum-enter { animation: sum-enter var(--sum-enter, 2000ms) linear both; }
+.sum-chip .sum-text.sum-hold { transform: translateX(0); }
+.sum-chip .sum-text.sum-out { animation: sum-out var(--sum-out, 3000ms) linear both; }
 @media (prefers-reduced-motion: reduce) {
-  .sum-chip .sum-text.sum-in { animation: none; }
+  .sum-chip .sum-text.sum-enter,
+  .sum-chip .sum-text.sum-out { animation: none; }
 }
 .brand { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 1; }
 .brand > div { min-width: 0; flex: 1 1 auto; }
