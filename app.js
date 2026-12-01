@@ -4846,7 +4846,7 @@
   /* ---- 상대가 바로 보낸 쪽지·반응 (v1.8.29) ---- */
   /* v1.8.32: 쪽지 한 건만 보드에 넣거나 바꿉니다.
      예전 boardWithNote는 normalizeBoard로 보드 전체(네 구간)를 다시 정규화했는데,
-     이미 C.safeNote·C.nextReactions를 지난 정규화된 항목 하나만 갈아 끼우면 되니다.
+     이미 C.safeNote·C.nextReactions를 지난 정규화된 항목 하나만 갈아 끼우면 됩니다.
      (넣는 항목의 id·모양은 이미 검증됐고, 다른 구간·읽음 시각은 그대로 둔다) */
   function upsertNoteLocal(item) {
     if (!item || !item.id) return null;
