@@ -326,7 +326,7 @@ git push -u origin main
 - **왜**: 홈 화면 앱(삼성 인터넷·크롬 웹앱)은 앱을 닫아도 화면을 메모리에 그대로 두는 일이 많아, 새 버전을 올려도 예전 화면이 한동안 그대로 남았습니다(지금까지는 앱을 완전히 닫았다 다시 열어야 했음).
 - **화면으로 돌아올 때 확인**: `visibilitychange`(화면이 다시 보일 때)와 `pageshow`(홈 화면 앱 재실행·뒤로 가기로 살아난 화면)에 `swReg.update()`를 부르는데, **30초에 한 번만** 묻습니다(`SW_UPDATE_MIN_GAP`). 나무라지 않게 실패는 조용히 넘깁니다.
 - **새 워커가 자리를 잡으면(`controllerchange`)**: 앱을 열 때부터 이미 서비스 워커가 조종하고 있었을 때만 새로 고칩니다(처음 설치 때는 그냥 넘김).
-- **입력 중이면 새로 고치지 않음**: `document.activeElement`가 `INPUT`/`TEXTAREA`/`SELECT`이거나, `#noteText`에 쓴 글이 있거나, 쪽지에 고른 사진(`notePicker`)이 있거나, 수정 시트(`#editSheet`)·설정 시트(`#settingsSheet`)·확인 모달(`#confirmDialog`)·사진 크게 보기(`#lightbox`)가 열려 있거나, 한 줄 추가 입력칸(`#shopName`·`#planTitle`·`#annTitle`)에 쓰던 글이 있으면 **자동 새로 고침을 미루고** 상단 바에 `새 버전이 있어요` 띠(`#updateBanner`)를 띄웁니다. `지금 적용`을 누르면 새로 고치고, `×`를 누르면 띄를 닫습니다(다음 새 버전이 오면 다시 띄움).
+- **입력 중이면 새로 고치지 않음**: `document.activeElement`가 `INPUT`/`TEXTAREA`/`SELECT`이거나, `#noteText`에 쓴 글이 있거나, 쪽지에 고른 사진(`notePicker`)이 있거나, 수정 시트(`#editSheet`)·사진 모아보기(`#gallerySheet`)·확인 모달(`#confirmDialog`)·사진 크게 보기(`#lightbox`)가 열려 있거나, 설정 탭(`ui.tab === 'settings'`)에 있거나, 한 줄 추가 입력칸(`#shopName`·`#planTitle`·`#annTitle`)에 쓰던 글이 있으면 **자동 새로 고침을 미루고** 상단 바에 `새 버전이 있어요` 띠(`#updateBanner`)를 띄웁니다. `지금 적용`을 누르면 새로 고치고, `×`를 누르면 띄를 닫습니다(다음 새 버전이 오면 다시 띄움).
 - **되풀이 방지**: 새로 고침은 `swReloading`으로 한 번만 하고, 화면은 `reloadPage()` 한 곳만 거칩니다.
 - **점검용**: `CoupleBoardApp._debug.update`에 `check()`, `busy()`, `bannerShown()`, `hadController()`, `lastCheck()`, `setLastCheck(ms)`, `gap`을 두어 `test_app.py`가 첫 설치 무시·입력 중 새로 고침 보류·띠 표시·지금 적용/닫기·30초 제한을 확인합니다.
 - **서비스 워커**: `v1.8.17`(캐시 `?v=38`)다.
