@@ -15,7 +15,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="도리 보드">
-<link rel="stylesheet" href="styles.css?v=45">
+<link rel="stylesheet" href="styles.css?v=46">
 </head>
 <body>
 <script>
@@ -243,8 +243,25 @@
     <!-- ============ 한줄 쪽지 ============ -->
     <section class="view view-chat" id="view-notes" aria-labelledby="h-notes">
       <div class="view-head">
-        <h2 id="h-notes">💌 쪽지</h2>
-        <span class="count" id="noteCount"></span>
+        <div class="view-head-title">
+          <h2 id="h-notes">💌 쪽지</h2>
+          <!-- v1.8.24: 상대가 접속 중이면 초록 점과 함께 알린다(로컬·미연결이면 숨김) -->
+          <span class="presence" id="notePresence" data-on="0" role="status" aria-live="polite" hidden><i class="dot" aria-hidden="true"></i><span id="notePresenceText"></span></span>
+        </div>
+        <div class="view-tools">
+          <!-- v1.8.24: 쪽지 검색 · 사진 모아보기 -->
+          <button type="button" class="icon-btn note-tool" id="noteSearchBtn" aria-label="쪽지 검색" aria-pressed="false" title="쪽지 검색">🔍</button>
+          <button type="button" class="icon-btn note-tool" id="noteGalleryBtn" aria-label="사진 모아보기" title="사진 모아보기">🖼️</button>
+          <span class="count" id="noteCount"></span>
+        </div>
+      </div>
+
+      <!-- v1.8.24: 검색창 — 입력할 때마다 맞는 쪽지만 남기고 건수를 보여 준다 -->
+      <div class="note-search" id="noteSearchBar" hidden>
+        <span class="note-search-icon" aria-hidden="true">🔍</span>
+        <input type="search" id="noteSearchInput" placeholder="쪽지 검색" aria-label="쪽지 검색어" autocomplete="off" enterkeyhint="search">
+        <span class="note-search-count" id="noteSearchCount"></span>
+        <button type="button" class="icon-btn note-search-close" id="noteSearchClose" aria-label="검색 닫기">✕</button>
       </div>
 
       <!-- 카톡 대화창 형식(v1.8.11): 날짜 구분선 + 말풍선(내 것 오른쪽·상대 왼쪽) -->
@@ -411,7 +428,7 @@
           <b>안드로이드(크롬)</b>: 오른쪽 위 ⋮ → <b>앱 설치</b> 또는 <b>홈 화면에 추가</b><br>
           <b>삼성 인터넷</b>: ≡ 메뉴 → <b>현재 페이지 추가</b> → <b>홈 화면</b>
         </p>
-        <p class="note-text">도리 보드 v1.8.23 · 오프라인에서도 열립니다.</p>
+        <p class="note-text">도리 보드 v1.8.24 · 오프라인에서도 열립니다.</p>
       </div>
     </div>
   </div>
@@ -432,6 +449,26 @@
 
 <input type="file" id="importFile" accept="application/json,.json" hidden>
 
+<!-- ============ 사진 모아보기 (v1.8.24) ============ -->
+<div class="sheet-backdrop" id="galleryBackdrop"></div>
+<div class="sheet gallery-sheet" id="gallerySheet" role="dialog" aria-modal="true" aria-labelledby="h-gallery" aria-hidden="true">
+  <div class="handle">
+    <div class="bar" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <h2 id="h-gallery">🖼️ 사진 모아보기</h2>
+      <span class="count" id="galleryCount"></span>
+      <button type="button" class="icon-btn" id="galleryClose" aria-label="닫기">✕</button>
+    </div>
+  </div>
+  <div class="body">
+    <div class="gallery-grid" id="galleryGrid"></div>
+    <div class="empty" id="galleryEmpty" hidden>
+      <strong>아직 사진이 없어요</strong>
+      쪽지나 할 일·데이트에 사진을 붙이면 여기에 모여요.
+    </div>
+  </div>
+</div>
+
 <!-- ============ 사진 크게 보기(라이트박스) ============ -->
 <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="사진 크게 보기" aria-hidden="true">
   <button type="button" class="lightbox-close" id="lightboxClose" aria-label="닫기">✕</button>
@@ -443,7 +480,7 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="core.js?v=45"></script>
-<script src="app.js?v=45"></script>
+<script src="core.js?v=46"></script>
+<script src="app.js?v=46"></script>
 </body>
 </html>

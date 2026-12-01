@@ -338,6 +338,29 @@ from public.couple_board
 order by updated_at desc;
 
 -- ============================================================
+-- 10) 고화질 사진 저장소 (v1.8.24) -----------------------------
+--  사진을 보드 JSON(couple_board.data)에 base64로 넣으면 보드가 금방 커집니다.
+--  사진만 Storage(board-photos, 무료 1GB)에 두고 보드에는 공개 주소만 남깁니다.
+--  · public = true : 사진 주소를 아는 사람은 볼 수 있습니다(파일 이름이 uuid라 추측 불가).
+--  · 목록(list)과 anon 업로드는 열지 않습니다 — 아래에 storage.objects 정책을 만들지 않습니다.
+--  · 올리기는 Edge Function upload-photo가 service_role로만 합니다(verify_jwt 끄고 배포).
+
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('board-photos', 'board-photos', true, 1048576,
+        array['image/webp', 'image/jpeg', 'image/png'])
+on conflict (id) do update
+  set public = true,
+      file_size_limit = 1048576,
+      allowed_mime_types = array['image/webp', 'image/jpeg', 'image/png'];
+
+-- 확인: 버킷이 생겼는지
+select id, name, public, file_size_limit, allowed_mime_types
+from storage.buckets where id = 'board-photos';
+
+-- 확인: anon으로 목록을 보려 하면 거절되어야 합니다(빈 결과·권한 오류 모두 정상).
+--   select * from storage.objects where bucket_id = 'board-photos' limit 1;
+
+-- ============================================================
 --  보안 참고 (꼭 읽어 주세요)
 --  · v1.8.14부터 anon 키로는 couple_board·push_subscriptions 표를 직접 읽고 쓸 수 없습니다.
 --    앱은 9)의 함수 dory_*로만 읽고 씁니다(표 정책·표 권한 없음).
@@ -348,6 +371,8 @@ order by updated_at desc;
 --  · push_subscriptions 에는 기기 구독 주소·공개 키만 들어갑니다(알림 내용·비밀번호 없음).
 --  · push_photos 에는 알림에 붙일 사진 한 장이 1시간만 머물고, 32바이트 난수 토큰을
 --    아는 쪽(푸시 서비스가 가져간 주소)만 볼 수 있습니다. anon 키로는 읽을 수 없습니다.
+--  · board-photos(v1.8.24)는 공개 읽기 버킷입니다. 사진 주소(프로젝트·방해시·uuid)를
+--    아는 사람은 그 사진 한 장을 볼 수 있지만 목록은 볼 수 없고, anon 키로 올릴 수도 없습니다.
 --  · 더 엄격하게 하려면 Supabase Auth 로 로그인을 붙이고 함수 안에서 auth.uid()를
 --    확인하면 됩니다. (앱은 anon 키 방식만 지원)
 -- ============================================================

@@ -16,18 +16,32 @@
   var LS_THEME = 'couple-board:theme:v1'; // 화면 테마: system | light | dark (기본 system)
   var LS_WEATHER = 'couple-board:weather:v1'; // 헤더 날씨 캐시(좌표·기온·코드·시각)
   var LS_PUSH_USER = 'couple-board:push-user:v1'; // 알림 구독에 마지막으로 적어 둔 사용자 이름
+  var LS_OUTBOX = 'couple-board:outbox:v1'; // v1.8.24: 오프라인에서 보낸 쪽지의 전송 대기열
   var POLL_MS = 5000;
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
-  /* 사진 첨부: 항목당 1장, 브라우저에서 최대 800px·JPEG/WebP로 줄여 담는다. */
-  var PHOTO_MAX_SIDE = 800;
-  var PHOTO_QUALITY = 0.60; // v1.8.15: 화면 확인에 충분한 선에서 용량을 줄인다
-  var PHOTO_TARGET = 120000; // 이보다 크면 품질/크기를 낮춰 한 번 더 줄인다(v1.8.15: 120KB)
+  /* 사진 첨부: 항목당 1장, 브라우저에서 줄여 담는다.
+     v1.8.24: 화질을 올렸다 — 최대 1600px · WebP 품질 0.82 · 450KB(데이터 URL 길이).
+     원격 방에서는 upload-photo로 Storage에 올려 주소만 보관하므로 보드 JSON은 가볍다. */
+  var PHOTO_MAX_SIDE = 1600;
+  var PHOTO_QUALITY = 0.82;
+  var PHOTO_TARGET = 450000;
+  /* 목표에 못 미치면 한 단계씩 낮춰 다시 뽑는다(느린 회선·큰 원본 대비). */
+  var PHOTO_TRIES = [
+    [PHOTO_MAX_SIDE, PHOTO_QUALITY],
+    [1600, 0.68],
+    [1280, 0.60],
+    [1024, 0.50],
+    [800, 0.45]
+  ];
+  /* v1.8.24: Supabase Storage(board-photos) 업로드 함수 */
+  var UPLOAD_FN = 'upload-photo';
+  var UPLOAD_MAX_LEN = 1400000; // 함수의 원본 1MB 한도 + base64 여유
   /* 폰 메모리 보호: 너무 큰 원본(25MB 초과)은 읽지 않는다.
      FileReader는 원본의 약 1.33배(base64) 문자열을 메모리에 만들고, 그 문자열을 다시
      <img>로 디코딩하므로 40~50MP 원본은 아이폰 사파리에서 탭이 강제 종료될 수 있다.
-     (그런 사진은 어차피 400KB 제한에 걸려 저장되지 않는다) */
+     (그런 사진은 어차피 용량 제한에 걸리므로 폰에서 읽지 않는다) */
   var PHOTO_FILE_MAX = 25 * 1024 * 1024;
   /* HEIC/HEIF(아이폰·갤럭시 기본 사진 형식)는 크롬·안드로이드 <img>가 대개 읽지 못한다.
      브라우저가 직접 못 읽을 때만 변환 라이브러리를 그때 불러온다(초기 로딩 부담 없음). */
@@ -54,7 +68,8 @@
     tab: 'shopping', shopOwner: '아무나', shopRemindTo: '모두', annYearly: true, installPrompt: null, photos: {},
     shopFilter: 'all', planFilter: 'all', doneOpen: false, // v1.7: 필터 · 완료 접기 상태
     reactOpen: '', replyTo: null, // v1.8.19: 이모지 고르개를 연 쪽지 id · 답장 중인 원본 인용 스냅샷
-    shopRepeat: { freq: 'none', days: [], day: 1 } // v1.8.22: 추가 폼의 반복 초안
+    shopRepeat: { freq: 'none', days: [], day: 1 }, // v1.8.22: 추가 폼의 반복 초안
+    noteQuery: '', searchOpen: false, galleryOpen: false // v1.8.24: 쪽지 검색·사진 모아보기
   };
   var editState = null; // v1.7: 수정 중인 항목 { sec, id, owner, yearly, place, results, seq }
   var sync = { timer: null, pushTimer: null, inFlight: false, state: 'local', detail: '', lastError: '',
@@ -480,7 +495,7 @@
     return out.indexOf('data:image/') === 0 ? out : '';
   }
 
-  /* 그림을 읽어 800px·품질 0.60으로 줄이고, 120KB를 넘으면 한 단계씩 더 줄인다.
+  /* 그림을 읽어 1600px·품질 0.82로 줄이고, 450KB를 넘으면 한 단계씩 더 줄인다.
      waitMs를 주면 그 시간까지만 기다린다(HEIC를 브라우저가 못 읽을 때 빨리 넘어가려고). */
   function shrinkPhoto(dataUrl, waitMs) {
     return new Promise(function (resolve) {
@@ -496,12 +511,7 @@
       var timer = setTimeout(function () { finish(''); }, Number(waitMs) > 0 ? Number(waitMs) : 9000);
       img.onload = function () {
         var best = '';
-        var tries = [
-          [PHOTO_MAX_SIDE, PHOTO_QUALITY],
-          [PHOTO_MAX_SIDE, 0.5],
-          [Math.round(PHOTO_MAX_SIDE * 0.7), 0.5],
-          [Math.round(PHOTO_MAX_SIDE * 0.5), 0.45]
-        ];
+        var tries = PHOTO_TRIES;
         try {
           for (var i = 0; i < tries.length; i++) {
             var out = drawPhoto(img, tries[i][0], tries[i][1]);
@@ -571,7 +581,7 @@
     });
   }
 
-  /* 사진 한 장을 800px 이하 WebP/JPEG data URL로 만든다.
+  /* 사진 한 장을 1600px 이하 WebP/JPEG data URL로 만든다.
      1) 브라우저가 직접 읽으면(아이폰 사파리 등) 그대로 줄인다.
      2) HEIC/HEIF를 못 읽으면 변환 라이브러리를 그때 불러 JPEG로 바꾼 뒤 줄인다.
      저장 형식은 항상 WebP/JPEG라 core의 safePhoto 정책(래스터만 허용)은 그대로다. */
@@ -597,6 +607,74 @@
         });
       });
     }).then(null, function () { return ''; });
+  }
+
+  /* ================= 고화질 사진 → Supabase Storage (v1.8.24) =================
+     앱이 줄인 data URL을 Edge Function upload-photo에 보내 board-photos 버킷에 올리고,
+     돌려받은 공개 주소를 보드에 저장한다(보드 JSON이 사진 바이트로 커지지 않는다).
+     - 로컬 모드·오프라인·업로드 실패면 data URL을 그대로 쓴다(예전과 똑같이 보인다).
+     - data:image로 시작하지 않는 값(이미 주소)은 그대로 통과시킨다.
+     결과: { src, error } — error가 'offline'·'network'면 나중에 다시 시도할 수 있고,
+     'size'·'invalid'는 다시 해도 안 되므로 대기열을 막지 않는다. */
+  function photoUploadable(src) { return !!src && C.isDataPhoto(src); }
+
+  function uploadPhoto(dataUrl) {
+    var src = C.safePhoto(dataUrl);
+    if (!src) return Promise.resolve({ src: '', error: 'invalid' });
+    if (!C.isDataPhoto(src)) return Promise.resolve({ src: src, error: '' });
+    if (!syncConfigured()) return Promise.resolve({ src: src, error: 'local' });
+    if (root.navigator && root.navigator.onLine === false) return Promise.resolve({ src: src, error: 'offline' });
+    if (src.length > UPLOAD_MAX_LEN) return Promise.resolve({ src: src, error: 'size' });
+    return fetchJSON(sbBase() + '/functions/v1/' + UPLOAD_FN, {
+      method: 'POST',
+      headers: sbHeaders(),
+      body: JSON.stringify({ room: roomCode(), photo: src })
+    }, 45000).then(function (res) {
+      var url = (res && res.ok && res.data && res.data.url) ? String(res.data.url) : '';
+      if (C.isPhotoUrl(url)) return { src: url, error: '' };
+      return { src: src, error: 'server' };
+    }, function (err) {
+      return { src: src, error: err && err.message === 'timeout' ? 'offline' : 'network' };
+    });
+  }
+
+  /* 고르거나 찍은 사진 → 보드에 넣을 값(주소가 되면 주소, 안 되면 data URL). */
+  function remotePhoto(dataUrl) {
+    return uploadPhoto(dataUrl).then(function (r) { return r.src || ''; });
+  }
+
+  /* 사진 여러 장을 차례대로 주소로 바꾼다. 하나라도 다시 시도할 수 있는 실패면
+     retry=true로 멈추고, 지금까지 바뀐 것만 돌려준다(원래 순서 유지). */
+  function uploadPhotos(list) {
+    var out = [], retry = false, error = '';
+    var i = 0;
+    function step() {
+      if (i >= list.length) return Promise.resolve({ ok: true, photos: out, retry: false, error: error });
+      var one = list[i++];
+      if (!photoUploadable(one)) { out.push(one); return step(); }
+      return uploadPhoto(one).then(function (r) {
+        out.push(r.src || one);
+        if (r.error && (r.error === 'offline' || r.error === 'network')) {
+          retry = true; error = r.error;
+          return { ok: false, photos: out, retry: true, error: error };
+        }
+        if (r.error) error = r.error; // size·server: data URL 그대로 두고 계속
+        return step();
+      });
+    }
+    return step();
+  }
+
+  /* 미리보기 목록에 이미 넣은 data URL 한 장을, 업로드가 끝나면 주소로 바꿔 준다. */
+  function upgradePhotoInList(list, dataUrl, rerender) {
+    if (!list || !photoUploadable(dataUrl)) return;
+    remotePhoto(dataUrl).then(function (src) {
+      if (!src || src === dataUrl) return;
+      var i = list.indexOf(dataUrl);
+      if (i < 0) return;
+      list[i] = src;
+      if (typeof rerender === 'function') rerender();
+    });
   }
 
   function renderPhotoPreview(sec) {
@@ -651,6 +729,13 @@
       ui.photos[sec] = url;
       renderPhotoPreview(sec);
       toast('사진 1장을 붙였어요');
+      // v1.8.24: 원격 방이면 고화질 원본을 Storage에 올려 주소로 바꾼다(실패하면 data URL 유지).
+      remotePhoto(url).then(function (src) {
+        if (src && src !== url && ui.photos[sec] === url) {
+          ui.photos[sec] = src;
+          renderPhotoPreview(sec);
+        }
+      });
     });
   }
 
@@ -726,6 +811,8 @@
           notePicker.push(url);
           added++;
           renderNotePhotoStrip();
+          // v1.8.24: 원격 방이면 고화질 원본을 Storage로 올려 주소로 바꾼다(실패하면 data URL 유지).
+          upgradePhotoInList(notePicker, url, renderNotePhotoStrip);
         }
         step(i + 1);
       });
@@ -782,6 +869,7 @@
         if (url && editPhotos.length < C.NOTE_PHOTOS_MAX) {
           editPhotos.push(url);
           renderEditPhotoStrip();
+          upgradePhotoInList(editPhotos, url, renderEditPhotoStrip);
         }
         step(i + 1);
       });
@@ -1503,6 +1591,8 @@
     renderSummary();
     renderBadges();
     renderSyncStatus();
+    renderPresence(); // v1.8.24: 상대 접속 중 표시
+    if (ui.galleryOpen) renderGallery(); // v1.8.24: 갤러리를 열어 둔 채 새 사진이 오면 맞춘다
     syncSettingsInputs();
   }
 
@@ -2067,20 +2157,27 @@
     // 답장 인용 미리보기는 보드가 바뀔 때마다 같이 맞춘다(원본이 지워져도 막대는 그대로).
     renderReplyBar();
     // 오래된 것부터 아래로 쌓는다(맨 아래가 최신).
-    var list = visible(board.notes).slice().sort(function (a, b) {
+    var all = visible(board.notes).slice().sort(function (a, b) {
       return (a.createdAt || 0) - (b.createdAt || 0);
     });
+    // v1.8.24: 검색창이 열려 있으면 검색어에 맞는 쪽지만 그린다(닫으면 전체로 돌아온다).
+    var q = String(ui.noteQuery || '').trim();
+    var list = C.searchNotes(all, q);
     clear(box);
     // v1.8.21: 고르개가 열려 있으면 목록 아래에 여유를 둬, 맨 아래 쪽지의 고르개도
     // 입력줄 위로 끝까지 올라와 온전히 보이게 한다(아래 .chat.has-picker 규칙).
     box.className = 'chat' + (list.length ? ' filled' : '') + (ui.reactOpen ? ' has-picker' : '');
     var count = $id('noteCount');
     if (count) count.textContent = list.length ? list.length + '개' : '';
+    var searchCount = $id('noteSearchCount');
+    if (searchCount) searchCount.textContent = ui.searchOpen && q ? list.length + '건' : '';
 
     if (!list.length) {
-      box.appendChild(emptyBox('아직 쪽지가 없어요', '짧은 한마디를 남겨 보세요.'));
+      box.appendChild(q
+        ? emptyBox('검색 결과가 없어요', '“' + q + '”에 맞는 쪽지가 없어요.')
+        : emptyBox('아직 쪽지가 없어요', '짧은 한마디를 남겨 보세요.'));
       // v1.8.23: 쪽지가 하나도 없어도 상대가 쓰는 중이면 맨 아래에 입력중 말풍선을 보여 준다.
-      renderTypingBubble();
+      if (!q) renderTypingBubble();
       return;
     }
     var lastDay = '';
@@ -2107,6 +2204,14 @@
         // v1.8.12: 상대가 아직 안 읽은 내 쪽지에 카톡처럼 노란 '1'
         (mine && C.unreadBy(board.chatRead, other, it.createdAt))
           ? h('span', { className: 'chat-unread', text: '1', attrs: { title: other + ' 님이 아직 읽지 않았어요', 'aria-label': other + ' 님이 아직 읽지 않았어요' } })
+          : null,
+        // v1.8.24: 오프라인·전송 실패로 대기 중인 내 쪽지 — 연결되면 자동으로 보낸다.
+        (mine && outboxHas(it.id))
+          ? h('span', {
+            className: 'msg-pending' + (outbox.sending === it.id ? ' sending' : ''),
+            text: outbox.sending === it.id ? '전송 중…' : '전송 대기 중',
+            attrs: { 'data-pending': '1', title: '연결되면 자동으로 보내요' }
+          })
           : null,
         h('span', { className: 'time', text: chatTime(it.createdAt) }),
         reply,
@@ -2153,6 +2258,104 @@
     // v1.8.23: 상대가 입력 중이면 말풍선 흐름의 맨 끝에 '...' 말풍선을 붙인다(새 쪽지가 오면 자동 해제).
     renderTypingBubble();
     if (!chatKeepScroll) scrollChatToEnd();
+  }
+
+  /* ================= 쪽지 검색 (v1.8.24) =================
+     헤더의 🔍를 누르면 목록 위에 검은 검색창이 열리고, 입력할 때마다 맞는 쪽지만 남는다.
+     건수는 검색창 안에 'n건'으로 보여 주고, 닫으면 검색어를 비우고 전체로 돌아온다. */
+  function noteSearchOpen() { return !!ui.searchOpen; }
+
+  function openNoteSearch() {
+    ui.searchOpen = true;
+    var bar = $id('noteSearchBar'), btn = $id('noteSearchBtn'), input = $id('noteSearchInput');
+    if (bar) bar.hidden = false;
+    if (btn) btn.setAttribute('aria-pressed', 'true');
+    if (input) {
+      input.value = ui.noteQuery || '';
+      try { input.focus(); } catch (e) { /* 무시 */ }
+    }
+    renderNotes();
+    return true;
+  }
+
+  function closeNoteSearch() {
+    ui.searchOpen = false;
+    ui.noteQuery = '';
+    var bar = $id('noteSearchBar'), btn = $id('noteSearchBtn'), input = $id('noteSearchInput');
+    if (bar) bar.hidden = true;
+    if (btn) btn.setAttribute('aria-pressed', 'false');
+    if (input) input.value = '';
+    renderNotes();
+    return true;
+  }
+
+  function setNoteQuery(v) {
+    ui.noteQuery = String(v === null || v === undefined ? '' : v).slice(0, 80);
+    renderNotes();
+    return ui.noteQuery;
+  }
+
+  /* ================= 사진 모아보기 (v1.8.24) =================
+     쪽지·할일·데이트에 붙은 사진을 최신순 그자리표 모달로 모은다.
+     사진을 누르면 지금의 풀스크린 보기(넘기기·핀치 확대)가 그 목록 그대로 열린다. */
+  function galleryOpen() { return !!ui.galleryOpen; }
+
+  function photoDateLabel(ts) {
+    var d = new Date(ts);
+    if (!isFinite(d.getTime())) return '';
+    var now = new Date();
+    var head = d.getFullYear() === now.getFullYear() ? '' : d.getFullYear() + '. ';
+    return head + (d.getMonth() + 1) + '월 ' + d.getDate() + '일';
+  }
+
+  function renderGallery() {
+    var grid = $id('galleryGrid');
+    if (!grid) return 0;
+    var list = C.photoEntries(board);
+    clear(grid);
+    var count = $id('galleryCount');
+    if (count) count.textContent = list.length ? list.length + '장' : '';
+    var empty = $id('galleryEmpty');
+    if (empty) empty.hidden = list.length > 0;
+    var srcs = list.map(function (e) { return e.src; });
+    list.forEach(function (e, i) {
+      grid.appendChild(h('button', {
+        className: 'g-item',
+        attrs: {
+          type: 'button', 'data-from': e.from, 'data-at': String(e.at || ''),
+          'aria-label': e.label + ' 사진 ' + (i + 1) + (e.at ? ' (' + photoDateLabel(e.at) + ')' : '') + ' 크게 보기'
+        },
+        on: {
+          click: function () {
+            // 갤러리를 엎혀 둔 채 기존 크게 보기를 연다(닫으면 갤러리로 돌아온다).
+            openLightbox(srcs, i);
+          }
+        }
+      }, [
+        h('img', { attrs: { src: e.src, alt: '', loading: 'lazy', decoding: 'async' } }),
+        e.at ? h('span', { className: 'g-date', text: photoDateLabel(e.at) }) : null
+      ]));
+    });
+    return list.length;
+  }
+
+  function openGallery() {
+    ui.galleryOpen = true;
+    renderGallery();
+    var sheet = $id('gallerySheet'), back = $id('galleryBackdrop');
+    if (sheet) { sheet.classList.add('open'); sheet.setAttribute('aria-hidden', 'false'); }
+    if (back) back.classList.add('open');
+    document.body.style.overflow = 'hidden';
+    return true;
+  }
+
+  function closeGallery() {
+    ui.galleryOpen = false;
+    var sheet = $id('gallerySheet'), back = $id('galleryBackdrop');
+    if (sheet) { sheet.classList.remove('open'); sheet.setAttribute('aria-hidden', 'true'); }
+    if (back) back.classList.remove('open');
+    document.body.style.overflow = '';
+    return true;
   }
 
   /* 말풍선 아래 반응 칩 (v1.8.20)
@@ -2410,19 +2613,21 @@
     for (var i = 0; i < arr.length; i++) if (arr[i].id === id) return arr[i];
     return null;
   }
-  function commit() {
+  function commit(opts) {
     board = C.normalizeBoard(board);
     saveData();
     renderAll();
-    if (syncConfigured()) schedulePush();
+    if (!(opts && opts.silent) && syncConfigured()) schedulePush();
   }
-  function addItem(sec, data) {
+  function addItem(sec, data, opts) {
     var now = Date.now();
     var item = { id: C.newId(), createdAt: now, updatedAt: now };
     Object.keys(data).forEach(function (k) { item[k] = data[k]; });
     board[sec].push(item);
-    commit();
-    notifyOthers(sec, item);
+    commit(opts);
+    // v1.8.24: 쪽지를 전송 대기열에 넣는 경우에는 여기서 알림을 보내지 않는다
+    //   (대기열이 사진 업로드·서버 저장·알림을 한 번에 처리한다).
+    if (!(opts && opts.deferNotify)) notifyOthers(sec, item);
     return item;
   }
   function deleteItem(sec, id, label) {
@@ -3400,6 +3605,7 @@
     if (document.hidden) return;
     if (!syncConfigured()) return;
     syncNow({ silent: true });
+    if (outbox.items.length) flushOutbox(); // v1.8.24: 대기 중인 쪽지도 다시 시도
   }
 
   function startPolling(opts) {
@@ -3451,7 +3657,9 @@
     ref: 0, joinRef: '', chan: '',
     hb: 0, retry: 0, retryTimer: 0, lastError: '',
     typing: { on: false, last: 0, timer: 0 },        // 내가 보내는 '입력 중'
-    peer: { on: false, user: '', timer: 0, notes: 0 } // 받은 '입력 중' 말풍선
+    peer: { on: false, user: '', timer: 0, notes: 0 }, // 받은 '입력 중' 말풍선
+    // v1.8.24: Phoenix Presence — 같은 채널에 붙어 있는 기기들의 상태(키 → metas 배열)
+    presence: { map: {}, on: false, tracked: false, user: '' }
   };
 
   /* ---- 방 코드 → 채널 이름 (SHA-256 앞 16자) ----
@@ -3535,6 +3743,7 @@
     var was = rt.state;
     rt.state = state;
     if (was !== state) restPollTimer();
+    if (state === 'joined' && was !== 'joined') flushOutbox(); // v1.8.24: 붙었으면 대기열도 보낸다
     return rt.state;
   }
 
@@ -3556,7 +3765,8 @@
       payload: {
         config: {
           broadcast: { self: false, ack: false },  // 내가 보낸 신호는 나에게 돌아오지 않게
-          presence: { enabled: false },
+          // v1.8.24: 접속 중 표시(Phoenix Presence)를 쓰려면 입장 때 켠다.
+          presence: { enabled: true },
           private: false
         }
       },
@@ -3610,16 +3820,19 @@
     var sock = rt.sock;
     rt.sock = null;
     rt.joinRef = '';
+    rtPresenceClear();
     if (sock && sock.close) { try { sock.close(); } catch (e) { /* 이미 닫힘 */ } }
     return true;
   }
 
   /* 모두 끊기(설정을 끄거나 방을 바꿀 때) */
   function rtStop() {
+    rtUntrackPresence(); // v1.8.24: 끊기 전에 '접속 중'을 내린다
     rtStopSocket();
     if (rt.retryTimer) { clearTimeout(rt.retryTimer); rt.retryTimer = 0; }
     rt.retry = 0;
     rtSetState('off');
+    rtPresenceClear();
     rtTypingClear();
     rtHidePeerTyping();
     rt.typing.on = false;
@@ -3658,6 +3871,7 @@
         rt.retry = 0;
         rt.lastError = '';
         rtSetState('joined');
+        rtTrackPresence(); // v1.8.24: '접속 중' 표시를 위해 내 상태를 올린다
         return true;
       }
       rt.lastError = 'join ' + status;
@@ -3666,6 +3880,9 @@
     }
     if (ev === 'phx_error' || ev === 'phx_close') { rtDrop(); return true; }
     if (ev === 'broadcast') return rtOnBroadcast(msg.payload);
+    // v1.8.24: Presence — 서버가 보내는 전체 상태·변경분
+    if (ev === 'presence_state') return rtOnPresenceState(msg.payload);
+    if (ev === 'presence_diff') return rtOnPresenceDiff(msg.payload);
     return false;
   }
 
@@ -3675,10 +3892,149 @@
     var sock = rt.sock;
     rt.sock = null;
     rt.joinRef = '';
+    rtPresenceClear(); // v1.8.24: 끊겼으면 '접속 중'도 지운다
     if (sock && sock.close) { try { sock.close(); } catch (e) { /* 이미 닫힘 */ } }
     rtSetState('off');
     rtScheduleRetry();
     return true;
+  }
+
+  /* ================= 상대방 접속 중 표시 — Phoenix Presence (v1.8.24) =================
+     같은 채널(realtime:room:<해시>)에서 Presence를 쓴다.
+       · 입장(phx_reply ok)하면 내 이름을 track → 서버가 presence_state/presence_diff를 보낸다.
+       · 상태는 { 키: { metas: [{ user, at, phx_ref }] } } 모양이다(키는 서버가 정한다).
+       · 상대(내 이름이 아닌 모고도리/도리)가 있으면 쪽지 헤더에 초록 점과 '도리 님 접속 중'.
+       · 연결이 아닐 때·로컬 모드일 때는 숨긴다(새로 그릴 때마다 renderPresence가 판단).
+       · 서버는 presence 메시지를 30초에 5번까지 받는다 → 입장 때 한 번, 화면을 떠날 때 한 번만 쓴다. */
+  function rtPresenceMetas(state) {
+    var out = [];
+    if (!state || typeof state !== 'object') return out;
+    Object.keys(state).forEach(function (key) {
+      var v = state[key];
+      var metas = (v && Array.isArray(v.metas)) ? v.metas : (Array.isArray(v) ? v : []);
+      for (var i = 0; i < metas.length; i++) {
+        var m = metas[i];
+        if (!m || typeof m !== 'object') continue;
+        out.push({
+          key: String(key),
+          user: String(m.user || ''),
+          at: Number(m.at) || 0,
+          ref: String(m.phx_ref || m.presence_ref || '')
+        });
+      }
+    });
+    return out;
+  }
+
+  function rtOnPresenceState(payload) {
+    var map = {};
+    if (payload && typeof payload === 'object') {
+      Object.keys(payload).forEach(function (key) {
+        var v = payload[key];
+        var metas = (v && Array.isArray(v.metas)) ? v.metas : (Array.isArray(v) ? v : []);
+        map[key] = metas.filter(function (m) { return m && typeof m === 'object'; });
+      });
+    }
+    rt.presence.map = map;
+    rtPresenceChanged();
+    return true;
+  }
+
+  function presenceRefOf(m) { return String((m && (m.phx_ref || m.presence_ref)) || ''); }
+
+  function rtOnPresenceDiff(payload) {
+    var joins = rtPresenceMetas(payload && payload.joins);
+    var leaves = rtPresenceMetas(payload && payload.leaves);
+    var map = rt.presence.map || {};
+    // 떠난 기기를 먼저 지운다(같은 키에 다른 기기가 남아 있을 수 있다).
+    leaves.forEach(function (l) {
+      var list = map[l.key];
+      if (!list) return;
+      map[l.key] = list.filter(function (m) { return presenceRefOf(m) !== l.ref; });
+      if (!map[l.key].length) delete map[l.key];
+    });
+    joins.forEach(function (j) {
+      var list = map[j.key] || [];
+      for (var i = 0; i < list.length; i++) if (presenceRefOf(list[i]) === j.ref) return;
+      list.push({ user: j.user, at: j.at, phx_ref: j.ref });
+      map[j.key] = list;
+    });
+    rt.presence.map = map;
+    rtPresenceChanged();
+    return true;
+  }
+
+  /* 나와 다른 사람의 기기가 하나라도 붙어 있는지 */
+  function rtPeerOnline() {
+    var other = OTHER[cfg.user] || '';
+    if (!other) return false;
+    var map = rt.presence.map || {};
+    return Object.keys(map).some(function (k) {
+      var metas = map[k] || [];
+      for (var i = 0; i < metas.length; i++) {
+        if (String(metas[i].user || '') === other) return true;
+      }
+      return false;
+    });
+  }
+
+  function rtPresenceChanged() {
+    var on = rt.state === 'joined' && rtPeerOnline();
+    rt.presence.on = on;
+    renderPresence();
+    return on;
+  }
+
+  /* 쪽지 헤더의 '도리 님 접속 중' — 연결 중이고 상대가 있을 때만 보인다. */
+  function renderPresence() {
+    var el = $id('notePresence'), txt = $id('notePresenceText');
+    if (!el) return false;
+    var other = OTHER[cfg.user] || '';
+    var on = !!rt.presence.on && rt.state === 'joined' && !!other;
+    el.hidden = !on;
+    el.setAttribute('data-on', on ? '1' : '0');
+    if (txt) txt.textContent = on ? other + ' 님 접속 중' : '';
+    return on;
+  }
+
+  function rtPresenceClear() {
+    rt.presence.map = {};
+    rt.presence.on = false;
+    rt.presence.tracked = false;
+    rt.presence.user = '';
+    renderPresence();
+    return true;
+  }
+
+  /* 내가 접속 중이라고 알린다(presence track). */
+  function rtTrackPresence() {
+    if (rt.state !== 'joined') return false;
+    rt.ref = rt.ref + 1;
+    var ok = rtSendMsg({
+      topic: rtTopic(),
+      event: 'presence',
+      payload: { type: 'presence', event: 'track', payload: { user: cfg.user, at: Date.now() } },
+      ref: String(rt.ref),
+      join_ref: rt.joinRef
+    });
+    if (ok) { rt.presence.tracked = true; rt.presence.user = cfg.user; }
+    return ok;
+  }
+
+  /* 화면을 떠날 때 '접속 중'을 내린다(untrack). 서버는 응답을 보내지 않는다. */
+  function rtUntrackPresence() {
+    if (rt.state !== 'joined' || !rt.presence.tracked) return false;
+    rt.presence.tracked = false;
+    rt.ref = rt.ref + 1;
+    var ok = rtSendMsg({
+      topic: rtTopic(),
+      event: 'presence',
+      payload: { type: 'presence', event: 'untrack' },
+      ref: String(rt.ref),
+      join_ref: rt.joinRef
+    });
+    rtPresenceClear();
+    return ok;
   }
 
   /* 신호 보내기(브로드캐스트). 연결돼 있지 않으면 조용히 false. */
@@ -4378,8 +4734,9 @@
     };
     // v1.8.9: 사진이 있으면 서버가 짧은 주소의 미리보기(image)로 바꿔 보낸다.
     //   (data URL을 push payload에 직접 넣으면 4KB 제한을 넘으므로 서버에 맡긴다)
+    // v1.8.24: Storage 주소(https)는 notify-room이 받지 않으므로 data URL만 보낸다.
     var photo = C.safePhoto(item && item.photo);
-    if (photo) body.photo = photo;
+    if (C.isDataPhoto(photo)) body.photo = photo;
     postNotifyRoom(body);
   }
 
@@ -4399,6 +4756,157 @@
       tag: msg.tag,
       url: msg.url
     });
+  }
+
+  /* ================= 오프라인 전송 대기열 (v1.8.24) =================
+     네트워크가 끊겼거나 서버가 받지 못했을 때 쪽지를 잃지 않게 한다.
+       · 보낸 쪽지는 먼저 폰의 보드에 들어가고, 대기열(couple-board:outbox:v1)에 id가 적힌다.
+       · 화면에는 말풍선 옆에 '전송 대기 중'이 붙고, 연결이 돌아오면 저절로 보내진다.
+       · 보낼 때 사진이 data URL이면 upload-photo로 올려 주소로 바꾼 뒤 보드·서버에 쓴다.
+       · 성공해야만 대기열에서 지운다(순서 유지: 앞의 것이 실패하면 뒤는 기다린다).
+     대기열에는 id·방·시각만 담는다(글·사진은 이미 보드에 있다). */
+  var OUTBOX_MAX = 30;          // 한 번에 들고 있는 대기 쪽지 수
+  var OUTBOX_RETRY_MS = 15000;  // 실패 뒤 다시 해 보는 간격
+  var outbox = { items: [], busy: false, timer: 0, sending: '', lastErr: '' };
+
+  function outboxSave() {
+    try { return writeLS(LS_OUTBOX, JSON.stringify(outbox.items)); } catch (e) { return false; }
+  }
+
+  function outboxLoad() {
+    var raw = readLS(LS_OUTBOX);
+    var list = [];
+    try { list = raw ? JSON.parse(raw) : []; } catch (e) { list = []; }
+    outbox.items = (Array.isArray(list) ? list : []).filter(function (e) {
+      return e && typeof e === 'object' && /^[A-Za-z0-9_-]{1,40}$/.test(String(e.id || ''));
+    }).slice(-OUTBOX_MAX).map(function (e) {
+      return { id: String(e.id), room: String(e.room || ''), at: Number(e.at) || 0, notified: e.notified === true };
+    });
+    return outbox.items.length;
+  }
+
+  function outboxHas(id) {
+    for (var i = 0; i < outbox.items.length; i++) if (outbox.items[i].id === id) return true;
+    return false;
+  }
+
+  function outboxCount() { return outbox.items.length; }
+
+  function outboxAdd(id) {
+    if (!id || !syncConfigured()) return false;
+    if (!outboxHas(id)) {
+      outbox.items.push({ id: String(id), room: roomCode(), at: Date.now(), notified: false });
+      if (outbox.items.length > OUTBOX_MAX) outbox.items = outbox.items.slice(outbox.items.length - OUTBOX_MAX);
+      outboxSave();
+    }
+    if (ui.tab === 'notes') renderNotes();
+    return true;
+  }
+
+  /* 이미 알림을 보냈던 쪽지는 전송이 끝나도 다시 알리지 않는다(중복 알림 방지). */
+  function outboxEntry(id) {
+    for (var i = 0; i < outbox.items.length; i++) if (outbox.items[i].id === id) return outbox.items[i];
+    return null;
+  }
+
+  function outboxMarkNotified(id) {
+    var entry = outboxEntry(id);
+    if (!entry || entry.notified) return false;
+    entry.notified = true;
+    outboxSave();
+    return true;
+  }
+
+  function outboxDrop(id) {
+    var before = outbox.items.length;
+    outbox.items = outbox.items.filter(function (e) { return e.id !== id; });
+    if (outbox.items.length === before) return false;
+    outboxSave();
+    if (ui.tab === 'notes') renderNotes();
+    return true;
+  }
+
+  function outboxSchedule(ms) {
+    if (!outbox.items.length || outbox.timer || !syncConfigured()) return false;
+    var wait = (typeof ms === 'number' && ms >= 0) ? ms : OUTBOX_RETRY_MS;
+    outbox.timer = setTimeout(function () { outbox.timer = 0; flushOutbox(); }, wait);
+    return true;
+  }
+
+  /* 막 보낸 쪽지를 대기열에 넣고 바로 보내 본다. (로컬 모드면 대기열을 쓰지 않는다)
+     온라인이면 예전처럼 지금 바로 알림도 보낸다 — 서버 저장이 늦어져도 상대 폰은 바로 안다.
+     (전송이 끝난 뒤 같은 쪽지로 알림을 또 보내지 않으려고 notified를 적어 둔다) */
+  function outboxQueue(item) {
+    if (!item || !item.id || !syncConfigured()) return false;
+    outboxAdd(item.id);
+    var online = !(root.navigator && root.navigator.onLine === false);
+    if (online) {
+      notifyOthers('notes', item);
+      outboxMarkNotified(item.id);
+    }
+    flushOutbox();
+    return true;
+  }
+
+  /* 대기 중인 쪽지 하나를 서버에 올린다. 사진이 data URL이면 먼저 Storage로 올린다.
+     성공하면 true, 다시 시도해야 하면 false. */
+  function pushNoteNow(item, entry) {
+    var photos = C.notePhotos(item);
+    var need = photos.some(photoUploadable);
+    var work = need ? uploadPhotos(photos)
+      : Promise.resolve({ ok: true, photos: photos, retry: false, error: '' });
+    return work.then(function (st) {
+      if (!st || !st.ok) { outbox.lastErr = (st && st.error) || 'upload'; return false; }
+      var srcs = (st.photos && st.photos.length) ? st.photos : photos;
+      if (need && srcs.join('\n') !== photos.join('\n')) {
+        board = C.updateItem(board, 'notes', item.id, { photo: srcs[0] || '', photos: srcs }, Date.now());
+        saveData();
+        renderAll();
+      }
+      var fresh = findItem('notes', item.id);
+      if (!fresh) return true; // 보내는 사이 지워짐 — 대기열에서 빼면 된다
+      return syncNow({ silent: true, force: true }).then(function (ok) {
+        if (!ok) { outbox.lastErr = sync.lastError || 'sync'; return false; }
+        if (!entry || !entry.notified) notifyOthers('notes', fresh);
+        return true;
+      });
+    });
+  }
+
+  /* 대기열을 순서대로 보낸다. 실패한 항목에서 멈춰 순서를 지킨다. */
+  function flushOutbox() {
+    if (outbox.busy) return Promise.resolve(0);
+    if (!outbox.items.length) return Promise.resolve(0);
+    if (!syncConfigured()) return Promise.resolve(0);
+    if (root.navigator && root.navigator.onLine === false) { outbox.lastErr = 'offline'; return Promise.resolve(0); }
+    outbox.busy = true;
+    if (outbox.timer) { clearTimeout(outbox.timer); outbox.timer = 0; }
+    var sent = 0;
+    var queue = outbox.items.slice();
+    function finish() {
+      outbox.busy = false;
+      outbox.sending = '';
+      if (ui.tab === 'notes') renderNotes();
+      if (outbox.items.length) outboxSchedule(OUTBOX_RETRY_MS);
+      return sent;
+    }
+    function step(i) {
+      if (i >= queue.length) return Promise.resolve();
+      var entry = queue[i];
+      if (!entry || !outboxHas(entry.id)) return step(i + 1);
+      if (entry.room && entry.room !== roomCode()) { outboxDrop(entry.id); return step(i + 1); }
+      var item = findItem('notes', entry.id);
+      if (!item || item.deleted) { outboxDrop(entry.id); return step(i + 1); }
+      outbox.sending = entry.id;
+      if (ui.tab === 'notes') renderNotes();
+      return pushNoteNow(item, entry).then(function (ok) {
+        if (!ok) return undefined; // 여기서 멈춘다(다음 기회에 앞의 것부터)
+        outboxDrop(entry.id);
+        sent++;
+        return step(i + 1);
+      });
+    }
+    return step(0).then(finish, function () { return finish(); });
   }
 
   /* ================= 가져오기 / 내보내기 ================= */
@@ -4861,12 +5369,14 @@
       var reply = ui.replyTo;
       var data = { author: cfg.user, text: text, photo: picked[0] || '', photos: picked };
       if (reply) data.replyTo = reply;
-      addItem('notes', data);
+      // v1.8.24: 쪽지는 전송 대기열을 거친다(온라인이면 곧바로 보내고, 아니면 '전송 대기 중').
+      var item = addItem('notes', data, { deferNotify: true, silent: true });
       if (reply) { ui.replyTo = null; renderReplyBar(); }
       markChatReadIfVisible(); // 내가 보낸 쪽지까지는 읽은 것으로 쳐서 내 쪽지 '1'이 엉키지 않게
       el.value = '';
       resetNoteText(); // 늘어난 높이를 한 줄로 되돌린다
       rtSendTyping(false); // v1.8.23: 보냈으니 상대의 '...'는 지운다
+      outboxQueue(item);   // v1.8.24: 대기열에 넣고 바로 보내 본다(실패하면 화면에 대기 표시)
       el.focus();      // 모바일 대화창처럼 키보드는 그대로 둔다(탭바도 숨긴 채)
       toast(reply ? '답장을 보냈어요 💬' : (!text ? '사진을 보냈어요 📷' : '쪽지를 남겼어요 💌'));
       return true;
@@ -4875,6 +5385,37 @@
     $id('noteForm').addEventListener('submit', function (e) {
       e.preventDefault();
       submitNote();
+    });
+
+    // v1.8.24: 쪽지 검색 · 사진 모아보기
+    if ($id('noteSearchBtn')) {
+      $id('noteSearchBtn').addEventListener('click', function () {
+        if (noteSearchOpen()) closeNoteSearch();
+        else openNoteSearch();
+      });
+    }
+    if ($id('noteSearchClose')) {
+      $id('noteSearchClose').addEventListener('click', function () { closeNoteSearch(); });
+    }
+    if ($id('noteSearchInput')) {
+      var searchInput = $id('noteSearchInput');
+      searchInput.addEventListener('input', function () { setNoteQuery(searchInput.value); });
+      searchInput.addEventListener('keydown', function (e) {
+        if (e && e.key === 'Escape') { if (e.preventDefault) e.preventDefault(); closeNoteSearch(); }
+      });
+    }
+    if ($id('noteGalleryBtn')) {
+      $id('noteGalleryBtn').addEventListener('click', function () { openGallery(); });
+    }
+    if ($id('galleryClose')) {
+      $id('galleryClose').addEventListener('click', function () { closeGallery(); });
+    }
+    if ($id('galleryBackdrop')) {
+      $id('galleryBackdrop').addEventListener('click', function () { closeGallery(); });
+    }
+    document.addEventListener('keydown', function (e) {
+      if (!e || e.key !== 'Escape') return;
+      if (galleryOpen() && !lightboxOpen()) closeGallery();
     });
 
     // v1.8.19: 답장 인용 줄의 × — 답장을 그만둔다(입력한 글·사진은 그대로).
@@ -5301,7 +5842,11 @@
 
     // 화면 복귀/네트워크 복귀 시 동기화 + 날짜·날씨 새로고침
     document.addEventListener('visibilitychange', function () {
-      if (document.hidden) { rtSendTyping(false); return; } // v1.8.23: 가려지면 '...'를 지운다
+      if (document.hidden) {
+        rtSendTyping(false); // v1.8.23: 가려지면 '...'를 지운다
+        rtUntrackPresence(); // v1.8.24: 가려지면 '접속 중'을 내린다(다른 앱을 쓰는 중이므로)
+        return;
+      }
       // v1.8.12: 쪽지를 보던 중에 돌아오면 새로 온 쪽지까지 읽음으로 남긴다
       markChatReadIfVisible();
       // v1.8.20: 화면으로 돌아왔으면 남아 있던 도리 보드 알림은 모두 지운다.
@@ -5310,10 +5855,12 @@
       refreshWeather(false);
       if (syncConfigured()) rtStart(); // v1.8.23: Realtime이 끊겼으면 다시 붙는다
       if (syncConfigured()) syncNow({ silent: true });
+      flushOutbox(); // v1.8.24: 돌아오면 대기 중인 쪽지를 보낸다
     });
     root.addEventListener('online', function () {
       if (syncConfigured()) rtStart(); // v1.8.23: 네트워크가 돌아오면 다시 붙는다
       if (syncConfigured()) syncNow({ silent: true });
+      flushOutbox(); // v1.8.24: 네트워크가 돌아오면 대기 중인 쪽지를 보낸다
     });
   }
 
@@ -5344,7 +5891,7 @@
     if (note && String(note.value || '').trim()) return true;
     if (C.safePhotos(notePicker).length > 0) return true;
     if (isPanelOpen('editSheet') || isPanelOpen('editDialog')
-      || isPanelOpen('settingsSheet') || isPanelOpen('lightbox')) return true;
+      || isPanelOpen('settingsSheet') || isPanelOpen('lightbox') || isPanelOpen('gallerySheet')) return true;
     var confirmBox = $id('confirmDialog');
     if (confirmBox && confirmBox.hidden === false) return true;
     /* 할 일·데이트·기념일의 한 줄 추가 입력칸에 쓰던 글이 있으면 아직 입력 중이다. */
@@ -5422,6 +5969,7 @@
       // 첫 실행: 빈 보드 저장
       saveData();
     }
+    outboxLoad(); // v1.8.24: 지난번에 못 보낸 쪽지가 있으면 이어서 보낸다
     renderAll();
     bind();
     renderThemeButtons();
@@ -5448,6 +5996,7 @@
     if (dayEl) dayEl.value = '';
 
     if (syncConfigured()) startPolling(); else setSyncState('local');
+    if (syncConfigured() && outbox.items.length) outboxSchedule(0); // 앱을 다시 열면 바로 시도
     startDateWeather();
     loadPushState();
 
@@ -5774,6 +6323,107 @@
             if (!box || !n || !box.childNodes || !box.childNodes.length) return false;
             return box.childNodes[box.childNodes.length - 1] === n;
           }
+        }
+      },
+      /* v1.8.24: 접속 중 표시(Presence) 점검용 */
+      presence: {
+        on: function () { return !!rt.presence.on; },
+        peerOnline: rtPeerOnline,
+        state: function () { return rt.presence.map; },
+        map: function () { return rt.presence.map; },
+        track: rtTrackPresence,
+        untrack: rtUntrackPresence,
+        clear: rtPresenceClear,
+        msg: function (payload) { return rtOnMessage(payload); },
+        stateMsg: rtOnPresenceState,
+        diffMsg: rtOnPresenceDiff,
+        render: renderPresence,
+        hidden: function () { var el = $id('notePresence'); return !el || !!el.hidden; },
+        text: function () { var el = $id('notePresenceText'); return el ? el.textContent : ''; },
+        dotCount: function () {
+          var el = $id('notePresence');
+          var dot = el && el.querySelector ? el.querySelector('.dot') : null;
+          return dot ? 1 : 0;
+        }
+      },
+      /* v1.8.24: 고화질 사진 · Storage 업로드 점검용 */
+      photo: {
+        maxSide: PHOTO_MAX_SIDE,
+        quality: PHOTO_QUALITY,
+        target: PHOTO_TARGET,
+        tries: function () { return PHOTO_TRIES.map(function (t) { return t.slice(); }); },
+        maxLen: C.PHOTO_MAX_LEN,
+        upload: uploadPhoto,
+        uploads: uploadPhotos,
+        remote: remotePhoto,
+        uploadable: photoUploadable,
+        isData: C.isDataPhoto,
+        isUrl: C.isPhotoUrl,
+        safe: C.safePhoto,
+        entries: function () { return C.photoEntries(board); },
+        uploadUrl: function () { return sbBase() + '/functions/v1/' + UPLOAD_FN; },
+        maxUploadLen: UPLOAD_MAX_LEN
+      },
+      /* v1.8.24: 오프라인 전송 대기열 점검용 */
+      outbox: {
+        load: outboxLoad,
+        save: outboxSave,
+        add: outboxAdd,
+        drop: outboxDrop,
+        queue: outboxQueue,
+        flush: flushOutbox,
+        schedule: outboxSchedule,
+        push: pushNoteNow,
+        items: function () { return outbox.items.map(function (e) { return { id: e.id, room: e.room, at: e.at }; }); },
+        ids: function () { return outbox.items.map(function (e) { return e.id; }); },
+        count: outboxCount,
+        has: outboxHas,
+        busy: function () { return !!outbox.busy; },
+        sending: function () { return outbox.sending; },
+        lastErr: function () { return outbox.lastErr; },
+        timer: function () { return !!outbox.timer; },
+        storageKey: LS_OUTBOX,
+        label: function (id) {
+          var n = noteNode(id);
+          var el = n && n.querySelector ? n.querySelector('[data-pending]') : null;
+          return el ? el.textContent : '';
+        }
+      },
+      /* v1.8.24: 쪽지 검색·사진 모아보기 점검용 */
+      gallery: {
+        open: openGallery,
+        close: closeGallery,
+        isOpen: galleryOpen,
+        render: renderGallery,
+        entries: function () { return C.photoEntries(board); },
+        count: function () { var el = $id('galleryCount'); return el ? el.textContent : ''; },
+        items: function () {
+          var grid = $id('galleryGrid');
+          if (!grid) return 0;
+          return grid.querySelectorAll('.g-item').length;
+        },
+        dateLabels: function () {
+          var grid = $id('galleryGrid');
+          if (!grid) return [];
+          return grid.querySelectorAll('.g-date').map(function (n) { return n.textContent; });
+        },
+        emptyShown: function () { var el = $id('galleryEmpty'); return !!(el && !el.hidden); },
+        sheetOpen: function () { var s = $id('gallerySheet'); return !!(s && s.classList.contains('open')); }
+      },
+      search: {
+        open: openNoteSearch,
+        close: closeNoteSearch,
+        set: setNoteQuery,
+        isOpen: noteSearchOpen,
+        query: function () { return ui.noteQuery; },
+        resultCount: function () { return C.searchNotes(visible(board.notes), ui.noteQuery).length; },
+        countText: function () { var el = $id('noteSearchCount'); return el ? el.textContent : ''; },
+        barShown: function () { var el = $id('noteSearchBar'); return !!(el && !el.hidden); },
+        inputValue: function () { var el = $id('noteSearchInput'); return el ? el.value : ''; },
+        listIds: function () {
+          var box = $id('noteList');
+          if (!box) return [];
+          return box.querySelectorAll('.msg[data-note-id]').map(function (n) { return n.getAttribute('data-note-id'); });
         }
       },
       /* 카카오맵: 테스트·점검용 */

@@ -3,8 +3,9 @@
 모고도리 & 도리가 안드로이드·아이폰에서 함께 쓰는 **모바일 우선 PWA** 미니 보드입니다.
 홈 화면 아이콘은 살구색 배경의 **3D 클레이 고슴도치**입니다.
 장보기 대신 **✅ 할 일**(집안일·같이 할 일 체크), 데이트 계획, 기념일 D-DAY, 한줄 쪽지를 한 화면에서 주고받습니다.
-할 일·데이트·쪽지에는 **사진 1장**을 붙일 수 있고, 고른 사진은 브라우저가 알아서
-최대 800px·JPEG(또는 WebP)로 줄여 담습니다(보통 40~90KB). 목록의 작은 사진을 누르면 크게 보입니다.
+할 일·데이트·쪽지에는 **사진**을 붙일 수 있고, 고른 사진은 브라우저가 알아서
+최대 1600px·WebP(품질 0.82, 최대 450KB)로 줄이고, 원격 방이면 Supabase Storage에 올려 주소만 보관합니다.
+목록의 작은 사진을 누르면 크게 보입니다.
 아이폰·갤럭시 기본 형식인 **HEIC/HEIF 사진**도 그대로 고를 수 있습니다(브라우저가 못 읽으면
 필요할 때만 `vendor/heic2any.min.js`를 받아 JPEG로 바꾼 뒤 저장).
 
@@ -28,6 +29,7 @@
 | `sw.js` | 오프라인 캐시 Service Worker + 푸시 알림 표시/클릭 처리 |
 | `icon-192.png` / `icon-512.png` / `icon-maskable-512.png` / `apple-touch-icon.png` / `favicon-32.png` / `logo-72.png` | 앱 아이콘(고슴도치) — 전체 화면용·마스커블·iOS·파비콘·헤더 로고 |
 | `schema.sql` | Supabase에 그대로 붙여넣는 테이블·RLS 정책 |
+| `supabase/functions/upload-photo/index.ts` | 사진을 Storage(`board-photos`)에 올리고 공개 주소를 돌려주는 Edge Function(참고용 원본, v1.8.24) |
 | `supabase/functions/notify-room/index.ts` | 새 항목을 같은 방의 다른 기기로 Web Push 전송하는 Edge Function(참고용 원본) |
 | `supabase/functions/send-due-reminders/index.ts` | 할 일의 예약 알림을 때가 되면 보내는 Edge Function(참고용 원본, pg_cron이 1분마다 호출) |
 | `README.md` | 이 문서 |
@@ -121,6 +123,7 @@ git push -u origin main
 2. Supabase → **Edge Functions → Secrets** 에 `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT`(예: `mailto:me@example.com`)를 넣는다.
 3. `supabase/functions/notify-room/index.ts` 를 **Edge Functions**에 `notify-room` 이름으로 배포한다.
 4. `schema.sql` 을 다시 실행해 `push_subscriptions` 표를 만든다.
+5. 고화질 사진(v1.8.24)을 쓰려면 `schema.sql`의 **10) 고화질 사진 저장소**를 실행해 `board-photos` 버킷(공개 읽기)을 만들고, `supabase/functions/upload-photo/index.ts`를 `upload-photo` 이름으로 배포한다(**`verify_jwt` 끄기**).
 
 > ⚠️ **VAPID 개인 키는 절대 이 저장소(공개)에 올리지 마세요.** 개인 키는 Supabase 시크릿에만 둡니다.
 > 저장소에는 공개 키만 들어 있습니다.
@@ -392,6 +395,20 @@ git push -u origin main
 - **점검용**: `CoupleBoardApp._debug.realtime`에 `state()`, `joined()`, `channel()`, `topic()`, `url()`, `hash(text)`, `pollMs()`, `basePollMs()`, `safeMs()`, `start()`, `stop()`, `send(msg)`, `broadcast(이름, payload)`, `sync()`, `beat()`, `msg(object)`, `raw(text)`, `typing.send(on)`, `typing.input()`, `typing.on()`, `typing.pending()`, `peer.show(이름)`, `peer.hide()`, `peer.on()`, `peer.user()`, `peer.text()`, `peer.dots()`, `peer.isLast()`, `timing()`을 두었습니다.
 - **서비스 워커**: `v1.8.23`(캐시 `?v=45`)다.
 
+## 10-19) 고화질 사진 · 오프라인 전송 대기 · 접속 중 표시 · 사진 모아보기·검색 (v1.8.24)
+
+- **고화질 사진(1600px·품질 0.82·최대 450KB)**: 사진을 줄이던 설정을 800px·품질 0.60·120KB에서 끌어올렸습니다. 확대해서 봐도 흐려지지 않고, 원본 비율(인물·풍경)이 그대로 남습니다. 목표 용량을 넘으면 `[1600, 0.68] → [1280, 0.60] → [1024, 0.50] → [800, 0.45]` 순서로 한 단계씩 낮춰 다시 뽑습니다(느린 회선·큰 원본 대비). HEIC/HEIF 변환은 예전 그대로입니다.
+- **사진은 Storage에, 보드에는 주소만**: 원격 방이 연결돼 있으면 Edge Function `upload-photo`가 사진을 `board-photos` 버킷(무료 1GB)에 올리고, 보드에는 `https://<프로젝트>.supabase.co/storage/v1/object/public/board-photos/<방해시>/<uuid>.webp` 주소만 들어갑니다. 보드 JSON이 사진 바이트로 커지지 않아 5초 확인·동기화가 가볍고, 무료 500MB 한도도 오래 갑니다. 이미지 태그는 `loading="lazy"`라 화면에 보이는 사진만 받습니다.
+- **하위 호환**: 예전에 저장한 `data:image/...` base64 사진, 백업·공유 링크, 구 버전 앱은 그대로 동작합니다. 로컬 모드(설정 없음)·오프라인·업로드 실패면 예전처럼 data URL로 저장합니다.
+- **사진 정책(`core.safePhoto`)**: 받아들이는 모양은 두 가지뿐입니다 — ① 래스터(jpeg/jpg/png/webp) data URL(최대 560,000자, 450KB 목표를 담을 여유), ② `https://*.supabase.co/storage/v1/object/public/board-photos/<방해시>/<파일>` 공개 주소. `javascript:`, `http:`, SVG, 다른 호스트·다른 버킷·`../` 경로는 모두 버립니다(이미지 `src`로 쓰이므로).
+- **오프라인 전송 대기(Outbox)**: 쪽지를 보내면 먼저 폰의 보드에 들어가고 `localStorage`(`couple-board:outbox:v1`)에 id가 적힙니다. 말풍선 옆에 **`전송 대기 중`**(보내는 중에는 `전송 중…`)이 붙고, 연결이 돌아오면 **저절로** 순서대로 보내집니다. 대기열에는 id·방·시각만 담고 글·사진은 보드에 그대로 있으므로 저장 공간이 두 배로 들지 않습니다.
+- **자동 전송 시점**: `online` 이벤트, 화면 복귀(`visibilitychange`→visible), Realtime 입장 성공, 폴링 한 번마다, 앱을 다시 열었을 때 시도합니다. 사진이 data URL이면 그때 `upload-photo`로 올려 주소로 바꾼 뒤 보드·서버에 쓰고, **성공해야만** 대기열에서 지웁니다(앞의 것이 실패하면 뒤는 기다려 순서가 뒤집히지 않음). 실패하면 15초 뒤 다시 시도합니다. 로컬 모드에서는 대기열을 쓰지 않습니다.
+- **상대방 접속 중 표시(Phoenix Presence)**: 이미 붙어 있는 `realtime:room:<해시>` 채널에서 Presence를 씁니다. 입장 응답(`phx_reply ok`) 뒤 내 이름을 `presence track`하고, 서버가 보내는 `presence_state`·`presence_diff`를 반영합니다. 상대 기기(내 이름이 아닌 모고도리/도리)가 있으면 쪽지 탭 제목 옆에 **초록 점 + `도리 님 접속 중`**이 뜨고, 끊기거나 화면을 떠나면(untrack) 사라집니다. 로컬 모드·미연결이면 숨김. 서버의 presence 제한(30초에 5번)을 넘지 않도록 입장 때 한 번, 화면을 떠날 때 한 번만 보냅니다.
+- **쪽지 검색**: 쪽지 탭 오른쪽 위 **🔍**를 누르면 목록 위에 검색창이 열립니다. 입력할 때마다 글자·작성자·답장 인용문에서 찾아(대소문자 무시) 맞는 쪽지만 남기고 `n건`을 보여 줍니다. 결과가 없으면 `검색 결과가 없어요`를 보여 주고, **✕**(또는 Esc)로 닫으면 검색어를 비우고 전체로 돌아옵니다.
+- **사진 모아보기**: 오른쪽 위 **🖼️**를 누르면 쪽지·할 일·데이트에 붙은 사진을 **최신순 그리드**로 모은 모달이 열립니다(3열, 넓은 화면 4열, 날짜 라벨). 사진을 누르면 기존 **풀스크린 보기(좌우 넘기기·핀치/더블 탭 확대)**가 그 목록 그대로 열려 이어서 넘겨 볼 수 있습니다. 사진이 없으면 안내 문구를 보여 줍니다.
+- **점검용**: `_debug.photo`(`maxSide`·`quality`·`target`·`tries()`·`upload(dataUrl)`·`uploads(list)`·`remote(dataUrl)`·`entries()` 등), `_debug.outbox`(`load()`·`add(id)`·`queue(item)`·`flush()`·`items()`·`label(id)` 등), `_debug.presence`(`on()`·`state()`·`track()`·`untrack()`·`stateMsg()`·`diffMsg()`·`text()`), `_debug.search`(`open()`·`close()`·`set(q)`·`resultCount()`·`listIds()`), `_debug.gallery`(`open()`·`close()`·`items()`·`count()`·`entries()`)를 두었습니다.
+- **서비스 워커**: `v1.8.24`(캐시 `?v=46`)다.
+
 ## 11) 개발 메모
 
 - 외부 라이브러리·CDN·빌드 도구를 쓰지 않습니다(오프라인·속도·수명). 예외는 HEIC 변환기 `vendor/heic2any.min.js`(MIT, 약 1.4MB) 하나이며, HEIC 사진을 고를 때만 동적으로 받아 씁니다.
@@ -407,7 +424,10 @@ git push -u origin main
 - **동기화 확인(v1.8.12)**: `canPollLight()`가 조용한 자동 확인인지·방이 같은지·이 기기에 안 올린 변경이 없는지(`C.boardFingerprint(board) === sync.knownFp`)를 보고, 가능할 때만 `pullRemoteStamp()`(`?select=updated_at`)로 확인합니다. `updated_at`은 표기가 달라도(`+00:00`, Z) `stampKey()`가 시각(ms)으로 맞춰 비교합니다. 푸시는 `Prefer: return=representation&select=updated_at`로 바꾼 행의 시각만 돌려받습니다.
 - **쪽지 반응·답장(v1.8.19)**: `core.normReactions/mergeReactions/reactionOf/reactionSummary/nextReactions`가 반응의 유일한 통로이고, `normReplyTo/replySnapshot`이 인용 스냅샷을 만듭니다. `mergeBoards`는 쪽지에서만 반응을 사용자별로 합치고(`t` 비교, 같은 시각이면 취소 우선), 쪽지의 필수 값 판정은 예전대로 글 또는 사진입니다. 앱은 반응·답장을 다시 그릴 때 `chatKeepScroll`로 대화 위치를 유지합니다.
 - **반복 할 일(v1.8.22)**: `core.normRepeat(raw, refKey)`가 유일한 통로로, `{freq:'daily'}` · `{freq:'weekly', days:[0..6]}`(0=일, 오름차순·중복 없음, 비었으면 기준일 요일) · `{freq:'monthly', day:1..31}`만 통과시킵니다. `nextRepeatDate`·`nextRepeatRemindAt`·`repeatChildId`·`spawnNextRepeatTodo`가 다음 회차(항목·알림·id)를 만들고, 앱은 `toggleShopping`에서 완료로 바뀔 때만 `spawnRepeatNext`를 부릅니다. 다음 회차도 `repeat`를 그대로 가지므로 끝없이 이어집니다. 자동으로 생긴 항목은 푸시를 따로 보내지 않고(완료 자체가 알림을 보내지 않는 기존 규칙), 5초 동기화로 두 폰에 함께 보입니다.
+- **고화질 사진·Storage(v1.8.24)**: `upload-photo`(Edge Function, `verify_jwt = false`)가 방 코드 SHA-256 앞 16자 폴더에 `crypto.randomUUID()` 이름으로 올리고 공개 주소를 돌려줍니다. service_role로만 쓰고, 래스터 3종·매직 바이트·1MB·본문 1.5MB를 넘으면 거절합니다. 앱은 `uploadPhoto(dataUrl)` → `remotePhoto()` → `uploadPhotos(list)` 순서로 쓰고, 실패는 `offline/network`(다시 시도)와 `size/server`(그대로 진행)로 나눕니다. `core.safePhoto`가 data URL과 board-photos 공개 주소만 통과시키며, `core.photoEntries(board)`가 갤러리 목록(최신순)을, `core.searchNotes(list, q)`가 검색 결과를 만듭니다.
+- **전송 대기열(v1.8.24)**: `outboxQueue(item)` → `flushOutbox()` → `pushNoteNow(item)` → `syncNow({force:true})` + `notifyOthers`. `commit({silent:true})`·`addItem(sec, data, {deferNotify:true})`로 대기열을 거치는 쪽지는 900ms 자동 저장·즉시 알림을 건너뜁니다(대기열이 사진 업로드·저장·알림을 한 번에 처리). 대기 표시는 `outboxHas(id)`로 그리고, 방이 바뀐 항목·지워진 쪽지는 자동으로 대기열에서 뺍니다.
 - **Realtime(v1.8.23)**: `sha256Hex(방 코드)`의 앞 16자로 채널 이름을 만들고(`rtChannelName`), `rtStart` → `phx_join` → `phx_reply(ok)`에서 `joined`가 됩니다. `pushRemote`가 성공하면 `rtSendSync()`가 `{user, at}`만 브로드캐스트하고, 받은 쪽은 `rtOnPeerSync`가 `syncNow({force:true})`를 부릅니다(내 이름의 신호는 무시). `typing`은 `rtNoteInput`(1.2초 스로틀·3초 유휴)이 보내고 `rtOnPeerTyping`이 받아 `renderTypingBubble`이 목록 맨 끝에 붙이며, 상대 쪽지 수(`peerNoteCount`)가 늘거나 3.5초가 지나면 `rtHidePeerTyping`이 지웁니다. 확인 주기는 `currentPollMs()`가 정하고 `restPollTimer()`가 타이머만 교체합니다.
+- **Presence(v1.8.24)**: `phx_join`의 `config.presence.enabled = true`로 켜고, `presence` 이벤트(`{type:'presence', event:'track'|'untrack', payload:{user, at}}`)를 보냅니다. 받은 `presence_state`는 `{키: {metas: [{user, at, phx_ref}]}}`, `presence_diff`는 `{joins, leaves}`이며 `rtOnPresenceState`·`rtOnPresenceDiff`가 키별 metas를 합쳐 `rtPeerOnline()`이 상대 이름을 찾습니다.
 - v1.8 예약 알림: 시각은 `core.normRemindAt()`이 UTC ISO 하나로 고정하고, 받을 사람은 `core.normRemindTo()`(모두/모고도리/도리)만 통과합니다. 탭 주소는 `core.normTab()`이 `todos`를 `shopping`으로 받아 줍니다.
 
-버전 1.8.23 · 만든 날 2026-11-27 · 푸시 알림 2026-11-28 · 사진 1장 첨부 2026-11-28 · HEIC/HEIF 사진 지원 2026-11-28 · 보던 탭 기억 2026-11-28 · 이름·고슴도치 아이콘 2026-11-28 · 카카오맵 장소 검색·지도 2026-11-28 · UI/UX 개편(슬림 입력·수정·필터·배지·요약) 2026-11-28 · 지도 링크 입력 제거 2026-11-28 · 장보기→할 일 전환 및 예약 알림 2026-11-28 · 푸시 준비 멈춤 수정 2026-11-28 · 삼성 인터넷 알림 권한 폴백 2026-11-28 · 기기 알림 테스트 버튼 2026-11-28 · manifest id 복구 테스트 2026-11-29 · 알림 배너·탭 바로가기·사진 미리보기 2026-11-30 · 전체 소스 점검·호환성 안정화 2026-11-30 · 상단 날짜·위치 날씨·기기별 사용자·쪽지 대화창 2026-11-30 · 화면 테마(시스템·라이트·다크)·쪽지 안 읽음 1 표시 2026-11-30 · 방 코드 변경 시 빈 보드로 시작 2026-11-30 · 쪽지 사진 여러 장 2026-11-30 · 사진 압축률·핀치/더블 탭 확대 2026-11-30 · 키보드 공간·입력창 개선 2026-11-30 · 새 버전 자동 적용(안전 새로 고침) 2026-11-30 · 쪽지 입력창·하단 탭바 겹침 수정 2026-11-30 · 쪽지 이모지 반응·답장(인용)·반응 알림 2026-11-30 · 꾹 눌러 반응·탭별 알림·알림 정리 2026-12-01 · 반응 고르개 입력줄 가림 수정 2026-12-01 · 할 일 반복(매일·매주·매달) 다음 회차 자동 생성 2026-12-01 · Realtime 즉시 동기화·입력 중 말풍선 2026-12-01
+버전 1.8.24 · 만든 날 2026-11-27 · 푸시 알림 2026-11-28 · 사진 1장 첨부 2026-11-28 · HEIC/HEIF 사진 지원 2026-11-28 · 보던 탭 기억 2026-11-28 · 이름·고슴도치 아이콘 2026-11-28 · 카카오맵 장소 검색·지도 2026-11-28 · UI/UX 개편(슬림 입력·수정·필터·배지·요약) 2026-11-28 · 지도 링크 입력 제거 2026-11-28 · 장보기→할 일 전환 및 예약 알림 2026-11-28 · 푸시 준비 멈춤 수정 2026-11-28 · 삼성 인터넷 알림 권한 폴백 2026-11-28 · 기기 알림 테스트 버튼 2026-11-28 · manifest id 복구 테스트 2026-11-29 · 알림 배너·탭 바로가기·사진 미리보기 2026-11-30 · 전체 소스 점검·호환성 안정화 2026-11-30 · 상단 날짜·위치 날씨·기기별 사용자·쪽지 대화창 2026-11-30 · 화면 테마(시스템·라이트·다크)·쪽지 안 읽음 1 표시 2026-11-30 · 방 코드 변경 시 빈 보드로 시작 2026-11-30 · 쪽지 사진 여러 장 2026-11-30 · 사진 압축률·핀치/더블 탭 확대 2026-11-30 · 키보드 공간·입력창 개선 2026-11-30 · 새 버전 자동 적용(안전 새로 고침) 2026-11-30 · 쪽지 입력창·하단 탭바 겹침 수정 2026-11-30 · 쪽지 이모지 반응·답장(인용)·반응 알림 2026-11-30 · 꾹 눌러 반응·탭별 알림·알림 정리 2026-12-01 · 반응 고르개 입력줄 가림 수정 2026-12-01 · 할 일 반복(매일·매주·매달) 다음 회차 자동 생성 2026-12-01 · Realtime 즉시 동기화·입력 중 말풍선 2026-12-01 · 고화질 사진(Storage)·오프라인 전송 대기·접속 중 표시·사진 모아보기·검색 2026-12-01

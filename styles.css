@@ -319,6 +319,85 @@ main {
 .view-head .hint { font-size: 12px; color: var(--muted); }
 .view-head .count { font-size: 12px; color: var(--muted); font-weight: 600; }
 
+/* v1.8.24: 쪽지 헤더 — 제목 옆 '접속 중', 오른쪽 검색·갤러리 버튼 */
+.view-chat .view-head { align-items: center; }
+.view-head-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.view-tools { display: flex; align-items: center; gap: 4px; flex: none; }
+.view-tools .count { margin-left: 2px; }
+.note-tool {
+  flex: none;
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-2);
+  font-size: 15px;
+  line-height: 1;
+}
+.note-tool[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-2); }
+.presence {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.presence .dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #2ecc71;
+  box-shadow: 0 0 0 3px rgba(46, 204, 113, .18);
+  flex: none;
+}
+.presence[data-on="1"] { color: #2fa765; }
+
+/* v1.8.24: 쪽지 검색창 */
+.note-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  margin: -2px 0 8px;
+  padding: 5px 6px 5px 10px;
+  background: var(--surface);
+  border: 1px solid var(--accent-2);
+  border-radius: 12px;
+  box-shadow: var(--shadow);
+}
+.note-search[hidden] { display: none; }
+.note-search-icon { font-size: 13px; opacity: .7; flex: none; }
+.note-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  font-size: 14.5px;
+  padding: 4px 0;
+  color: inherit;
+}
+.note-search input:focus { outline: none; }
+.note-search-count { font-size: 11.5px; color: var(--muted); font-weight: 700; flex: none; white-space: nowrap; }
+.note-search-close { width: 30px; height: 30px; font-size: 13px; flex: none; }
+
+/* v1.8.24: 전송 대기 중 표시 */
+.msg-pending {
+  flex: none;
+  font-size: 10px;
+  font-weight: 700;
+  color: var(--muted);
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 1px 6px;
+  white-space: nowrap;
+}
+.msg-pending.sending { color: var(--accent); border-color: var(--accent-2); }
+
 /* ---------- 카드 ---------- */
 .card {
   background: var(--surface);
@@ -877,6 +956,45 @@ main {
    (탭바가 차지하던 아래 여백도 같이 걷어 입력줄이 화면 맨 아래에 붙는다) */
 body.chat-typing .tabbar { display: none; }
 body.chat-typing main { padding-bottom: calc(var(--sab) + 8px); }
+
+/* ---------- 사진 모아보기 (v1.8.24) ---------- */
+.gallery-sheet .body { padding-bottom: 8px; }
+.gallery-sheet .sheet-head .count { margin-right: 8px; }
+.gallery-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 4px 0 10px;
+}
+.g-item {
+  position: relative;
+  display: block;
+  aspect-ratio: 1 / 1;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--surface-2);
+  cursor: pointer;
+}
+.g-item img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.g-item:active { transform: scale(.97); }
+.g-date {
+  position: absolute;
+  left: 4px;
+  bottom: 4px;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: rgba(0, 0, 0, .45);
+  color: #fff;
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 15px;
+  pointer-events: none;
+}
+@media (min-width: 420px) {
+  .gallery-grid { grid-template-columns: repeat(4, 1fr); }
+}
 .note-photo-preview { margin: 0 0 6px; }
 
 /* v1.8.13: 보내기 전 고른 사진 여러 장 — 입력줄 위 가로 미리보기(장마다 ×로 뻄) */

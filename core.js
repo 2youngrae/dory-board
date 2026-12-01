@@ -180,17 +180,39 @@
     return s;
   }
 
-  /* 사진은 데이터 URL 1장만 허용한다.
-     - data:image/ 접두사가 아니면(예: javascript:, http:, svg) 모두 버린다.
-     - 래스터(jpeg/png/webp)만: SVG는 스크립트를 품을 수 있어 제외.
-     - 상한을 넘으면(동기화 JSON이 커짐) 버린다. */
-  var PHOTO_MAX_LEN = 400000;
+  /* 사진은 두 가지 모양만 허용한다(v1.8.24).
+     1) data URL — 앱이 줄인 사진(업로드가 안 될 때의 폴백·예전 저장본).
+        - data:image/ 접두사가 아니면(예: javascript:, http:, svg) 모두 버린다.
+        - 래스터(jpeg/png/webp)만: SVG는 스크립트를 품을 수 있어 제외.
+        - 상한을 넘으면(동기화 JSON이 커짐) 버린다.
+     2) Supabase Storage 공개 주소 — board-photos 버킷에 올린 고화질 사진.
+        - https + *.supabase.co + /storage/v1/object/public/board-photos/<방해시>/<파일>만.
+        - 다른 호스트·다른 버킷·경로 조작(../)은 통째로 버린다(이미지 태그 src로 쓰이므로).
+     v1.8.24: 고화질 사진(최대 450KB)을 담을 수 있게 data URL 상한을 올렸다. */
+  var PHOTO_MAX_LEN = 560000;
   var PHOTO_RE = /^data:image\/(?:jpeg|jpg|png|webp);base64,[A-Za-z0-9+/]+={0,2}$/;
+  var PHOTO_URL_MAX_LEN = 600;
+  var PHOTO_URL_RE = /^https:\/\/[a-z0-9][a-z0-9-]{2,62}\.supabase\.co\/storage\/v1\/object\/public\/board-photos\/[A-Za-z0-9_-]{1,40}\/[A-Za-z0-9_-]{1,80}\.(?:webp|jpe?g|png)$/i;
+
+  function isDataPhoto(v) {
+    var s = (v === null || v === undefined) ? '' : String(v);
+    return !!s && s.indexOf('data:image/') === 0;
+  }
+
+  function isPhotoUrl(v) {
+    var s = (v === null || v === undefined) ? '' : String(v);
+    if (!s || s.length > PHOTO_URL_MAX_LEN) return false;
+    return PHOTO_URL_RE.test(s);
+  }
+
   function safePhoto(v) {
     var s = (v === null || v === undefined) ? '' : String(v);
-    if (!s || s.length > PHOTO_MAX_LEN) return '';
-    if (!PHOTO_RE.test(s)) return '';
-    return s;
+    if (!s) return '';
+    if (s.indexOf('data:image/') === 0) {
+      if (s.length > PHOTO_MAX_LEN) return '';
+      return PHOTO_RE.test(s) ? s : '';
+    }
+    return isPhotoUrl(s) ? s : '';
   }
 
   function normPhoto(raw) {
@@ -272,6 +294,54 @@
       if (y.t > x.t) out[u] = y;
       else if (x.t > y.t) out[u] = x;
       else out[u] = (!y.e ? y : x);
+    });
+    return out;
+  }
+
+  /* ---------- 쪽지 검색 (v1.8.24) ----------
+     쪽지 탭의 검색창이 쓰는 순수 함수. 지워진 쪽지는 빼고, 글자·작성자·답장 인용문에서
+     찾는다(대소문자 무시, 앞뒤 공백 무시). 검색어가 비면 전체를 그대로 돌려준다.
+     순서는 들어온 그대로라 화면이 정한 시간순이 유지된다. */
+  function searchNotes(list, query) {
+    var q = str(query, 80).trim().toLowerCase();
+    var arr = (list || []).filter(function (x) { return x && !x.deleted; });
+    if (!q) return arr;
+    return arr.filter(function (it) {
+      var rp = normReplyTo(it.replyTo);
+      var hay = [it.text, it.author, rp ? rp.text : ''].join('\n').toLowerCase();
+      return hay.indexOf(q) >= 0;
+    });
+  }
+
+  /* ---------- 사진 모아보기 (v1.8.24) ----------
+     보드 전체(쪽지·할 일·데이트)에 붙은 사진을 최신순 한 목록으로 모은다.
+       [{ src, at, from, id, index, label }]
+     - from: 'notes' | 'shopping' | 'plans'  (화면은 출처를 표시하지 않아도 된다)
+     - at  : 만든 시각(ms). 같은 시각이면 id→index 순으로 안정되게 정렬한다.
+     - index: 그 항목 안에서 사진 순번(라이트박스가 넘길 목록과 같은 순서).
+     지운 항목의 사진은 넣지 않는다. */
+  var PHOTO_FROM_LABEL = { notes: '쪽지', shopping: '할 일', plans: '데이트' };
+  function photoEntries(rawBoard) {
+    var b = normalizeBoard(rawBoard);
+    var out = [];
+    function push(sec, item, src, index) {
+      var s = safePhoto(src);
+      if (!s) return;
+      out.push({
+        src: s, at: num(item.createdAt), from: sec, id: String(item.id || ''), index: index,
+        label: (PHOTO_FROM_LABEL[sec] || '사진')
+      });
+    }
+    (b.notes || []).forEach(function (it) {
+      notePhotos(it).forEach(function (src, i) { push('notes', it, src, i); });
+    });
+    ['shopping', 'plans'].forEach(function (sec) {
+      (b[sec] || []).forEach(function (it) { if (it.photo) push(sec, it, it.photo, 0); });
+    });
+    out.sort(function (a, b2) {
+      if (b2.at !== a.at) return b2.at - a.at;
+      if (a.id !== b2.id) return a.id < b2.id ? -1 : 1;
+      return a.index - b2.index;
     });
     return out;
   }
@@ -1283,10 +1353,14 @@
     normPlace: normPlace,
     placeLink: placeLink,
     safePhoto: safePhoto,
+    isDataPhoto: isDataPhoto,
+    isPhotoUrl: isPhotoUrl,
     PHOTO_MAX_LEN: PHOTO_MAX_LEN,
     NOTE_PHOTOS_MAX: NOTE_PHOTOS_MAX,
     safePhotos: safePhotos,
-    notePhotos: notePhotos
+    notePhotos: notePhotos,
+    searchNotes: searchNotes,
+    photoEntries: photoEntries
   };
 
   root.CoupleBoardCore = Core;
