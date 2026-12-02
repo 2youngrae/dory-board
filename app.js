@@ -20,7 +20,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.8.42';
+  var APP_VERSION = 'v1.8.43';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -72,6 +72,7 @@
   var cfg = { user: '모고도리', userManual: false, supa: { url: '', key: '', room: DEFAULT_ROOM }, lastSyncAt: 0 };
   var ui = {
     tab: 'shopping', shopOwner: '아무나', shopRemindTo: '모두', annYearly: true, installPrompt: null, photos: {},
+    annLunar: false, annLeap: false, // v1.8.43: 기념일 추가 폼의 양력/음력·윤달 선택
     shopFilter: 'all', planFilter: 'all', doneOpen: false, // v1.7: 필터 · 완료 접기 상태
     reactOpen: '', replyTo: null, // v1.8.19: 이모지 고르개를 연 쪽지 id · 답장 중인 원본 인용 스냅샷
     shopRepeat: { freq: 'none', days: [], day: 1 }, // v1.8.22: 추가 폼의 반복 초안
@@ -2658,6 +2659,61 @@
     commit();
   }
 
+  /* ================= 기념일 음력 → 양력 (v1.8.43) =================
+     추가 폼과 수정 시트가 같은 계산(core.lunarPreview)을 쓴다.
+       'add'  : #annDate / #annLunarPreview,  ui.annLunar·ui.annLeap
+       'edit' : #editAnnDate / #editAnnLunarPreview,  editState.lunar·leap */
+  function lunarPreviewText(dateKey, yearly, leap) {
+    var pv = C.lunarPreview(dateKey, !!yearly, !!leap, C.todayKey());
+    if (!pv) return '';
+    var when = pv.offset === 0 ? '올해' : pv.offset === 1 ? '내년' : pv.year + '년';
+    return '🌙 음력 ' + pv.lunar + ' → 변환된 양력: ' + pv.solar + ' (' + when + ')';
+  }
+
+  function setAnnPreview(which) {
+    var edit = which === 'edit';
+    var dateEl = $id(edit ? 'editAnnDate' : 'annDate');
+    var box = $id(edit ? 'editAnnLunarPreview' : 'annLunarPreview');
+    if (!dateEl || !box) return;
+    var lunar = edit ? !!(editState && editState.lunar) : !!ui.annLunar;
+    var leap = edit ? !!(editState && editState.leap) : (!!ui.annLunar && !!ui.annLeap);
+    var yearly = edit ? !!(editState && editState.yearly) : !!ui.annYearly;
+    if (!lunar || !dateEl.value) { box.hidden = true; box.textContent = ''; return; }
+    box.textContent = lunarPreviewText(dateEl.value, yearly, leap) || '음력 날짜를 골라 주세요';
+    box.hidden = false;
+  }
+
+  /* 추가 폼의 양력/음력·윤달 버튼 모양과 미리보기를 한 번에 맞춘다. */
+  function paintAnnCalendar() {
+    var lunar = !!ui.annLunar;
+    var solarBtn = $id('annSolar'), lunarBtn = $id('annLunar'), leapBtn = $id('annLeap');
+    if (solarBtn) solarBtn.setAttribute('aria-pressed', lunar ? 'false' : 'true');
+    if (lunarBtn) lunarBtn.setAttribute('aria-pressed', lunar ? 'true' : 'false');
+    if (leapBtn) {
+      leapBtn.hidden = !lunar;
+      leapBtn.setAttribute('aria-pressed', ui.annLeap ? 'true' : 'false');
+    }
+    var d = $id('annDate');
+    if (d) d.setAttribute('aria-label', lunar ? '음력 날짜 (월·일)' : '날짜');
+    setAnnPreview('add');
+  }
+
+  /* 수정 시트의 양력/음력·윤달 전환 (leap을 안 주면 지금 값을 둔다). */
+  function setEditCalendar(lunar, leap) {
+    if (!editState) return;
+    editState.lunar = !!lunar;
+    if (!editState.lunar) editState.leap = false;
+    else if (leap !== undefined) editState.leap = !!leap;
+    var solarBtn = $id('editAnnSolar'), lunarBtn = $id('editAnnLunar'), leapBtn = $id('editAnnLeap');
+    if (solarBtn) solarBtn.setAttribute('aria-pressed', editState.lunar ? 'false' : 'true');
+    if (lunarBtn) lunarBtn.setAttribute('aria-pressed', editState.lunar ? 'true' : 'false');
+    if (leapBtn) {
+      leapBtn.hidden = !editState.lunar;
+      leapBtn.setAttribute('aria-pressed', editState.leap ? 'true' : 'false');
+    }
+    setAnnPreview('edit');
+  }
+
   /* --- 기념일 --- */
   function renderAnn() {
     var box = $id('annList');
@@ -2673,12 +2729,20 @@
       return;
     }
     list.forEach(function (it) {
-      var d = C.computeDday(it.date, it.yearly, today);
+      var d = C.computeDday(it.date, it.yearly, today, it.lunar, it.leap);
       if (!d) return;
       var cls = 'ann' + (d.days === 0 ? ' today' : (d.days < 0 ? ' past' : ''));
-      var sub = C.formatDateKo(it.date) + (it.yearly ? ' · 매년' : '');
-      if (it.yearly && d.isNextYear) sub += ' → ' + C.formatDateKo(d.targetKey).slice(0, 10) + ' 기준';
-      else if (!it.yearly && d.days > 0) sub += ' · ' + d.targetYear + '년';
+      var sub = [];
+      if (it.lunar) {
+        // v1.8.43: 음력 기념일 — 음력 날짜(배지)와 그 해 바뀌는 양력 날짜를 함께 보여 준다.
+        sub.push(h('span', { className: 'lunar-tag', text: '🌙 음력 ' + C.lunarLabel(it.date, it.leap) }));
+        sub.push((it.yearly ? ' 매년 · ' : ' ') + '양력 ' + d.targetKey);
+      } else {
+        var subTxt = C.formatDateKo(it.date) + (it.yearly ? ' · 매년' : '');
+        if (it.yearly && d.isNextYear) subTxt += ' → ' + C.formatDateKo(d.targetKey).slice(0, 10) + ' 기준';
+        else if (!it.yearly && d.days > 0) subTxt += ' · ' + d.targetYear + '년';
+        sub.push(subTxt);
+      }
       var more = h('button', {
         className: 'icon-btn more', text: '⋯',
         attrs: { type: 'button', 'aria-label': it.title + ' 수정·삭제' },
@@ -2688,7 +2752,7 @@
         h('div', { className: 'dday', text: d.label }),
         h('div', { className: 'grow' }, [
           h('div', { className: 'title', text: it.title }),
-          h('div', { className: 'sub', text: sub })
+          h('div', { className: 'sub' }, sub)
         ]),
         more
       ]));
@@ -4253,8 +4317,32 @@
       body.appendChild(editPhotoField());
     } else if (sec === 'anniversaries') {
       editState.yearly = !!it.yearly;
+      editState.lunar = !!it.lunar;
+      editState.leap = !!it.leap;
       body.appendChild(editField('기념일', editInput('editTitle', { value: it.title, maxlength: 80, placeholder: '예: 결혼기념일', aria: '기념일 이름' })));
+      /* v1.8.43: 양력/음력 — 추가 폼과 같은 모양. 음력일 때만 윤달 버튼이 보인다. */
+      body.appendChild(editField('달력', h('div', { className: 'ann-cal' }, [
+        h('div', { className: 'seg', attrs: { role: 'group', 'aria-label': '달력 기준' } }, [
+          h('button', {
+            text: '양력',
+            attrs: { type: 'button', id: 'editAnnSolar', 'aria-pressed': editState.lunar ? 'false' : 'true' },
+            on: { click: function () { setEditCalendar(false); } }
+          }),
+          h('button', {
+            text: '🌙 음력',
+            attrs: { type: 'button', id: 'editAnnLunar', 'aria-pressed': editState.lunar ? 'true' : 'false' },
+            on: { click: function () { setEditCalendar(true); } }
+          })
+        ]),
+        h('button', {
+          className: 'btn small',
+          text: '윤달',
+          attrs: { type: 'button', id: 'editAnnLeap', 'aria-pressed': editState.leap ? 'true' : 'false', hidden: !editState.lunar },
+          on: { click: function () { setEditCalendar(!!(editState && editState.lunar), !(editState && editState.leap)); } }
+        })
+      ])));
       body.appendChild(editField('날짜', editInput('editAnnDate', { type: 'date', value: it.date || '', aria: '날짜' })));
+      body.appendChild(h('p', { className: 'lunar-preview', attrs: { id: 'editAnnLunarPreview', hidden: true } }));
       body.appendChild(editField('반복', h('div', { className: 'seg' }, [
         h('button', {
           text: '매년 반복',
@@ -4263,10 +4351,13 @@
             click: function () {
               editState.yearly = !editState.yearly;
               this.setAttribute('aria-pressed', editState.yearly ? 'true' : 'false');
+              setAnnPreview('edit');
             }
           }
         })
       ])));
+      // 시트가 문서에 붙은 뒤라 음력이면 미리보기를 바로 계산해 둔다.
+      setAnnPreview('edit');
     } else {
       body.appendChild(editField('채팅 내용', h('textarea', {
         attrs: { id: 'editNoteText', 'aria-label': '채팅 내용', maxlength: 300, rows: 3, value: it.text }
@@ -4333,6 +4424,8 @@
         input.value = '';
       });
     }
+    var annDateEl = $id('editAnnDate');
+    if (annDateEl) annDateEl.addEventListener('input', function () { setAnnPreview('edit'); });
     renderPhotoPreview('edit');
     renderPlaceChip('edit');
     renderPlaceResults('edit');
@@ -4369,7 +4462,8 @@
     if (!it) return;
     editState = {
       sec: sec, id: id, owner: it.owner || '아무나', remindTo: it.remindTo || '모두',
-      yearly: !!it.yearly, place: it.place || null, results: [], seq: 0
+      yearly: !!it.yearly, lunar: !!it.lunar, leap: !!it.leap,
+      place: it.place || null, results: [], seq: 0
     };
     editPhotos = (sec === 'notes') ? C.notePhotos(it) : [];
     ui.photos.edit = it.photo || '';
@@ -4406,7 +4500,11 @@
       var ad = val('editAnnDate');
       if (!at) { toast('기념일 이름을 적어 주세요'); return; }
       if (!ad) { toast('날짜를 골라 주세요'); return; }
-      patch = { title: at, date: ad, yearly: !!editState.yearly };
+      // v1.8.43: 양력이면 lunar·leap가 false로 가서 core.normItem이 두 키를 지운다.
+      patch = {
+        title: at, date: ad, yearly: !!editState.yearly,
+        lunar: !!editState.lunar, leap: !!(editState.lunar && editState.leap)
+      };
     } else {
       var text = val('editNoteText').trim();
       if (!text) { toast('채팅 내용을 적어 주세요'); return; }
@@ -6586,7 +6684,12 @@
     if (sec === 'anniversaries') {
       var ann = pushBrief(item.title, 60);
       if (!ann) return null;
+      // v1.8.43: 음력 기념일은 알림에도 음력 날짜와 그 해 양력 날짜를 함께 적는다.
       var date = pushDateKey(item.date);
+      if (item.lunar) {
+        var pv = C.lunarPreview(item.date, !!item.yearly, !!item.leap, C.todayKey());
+        date = '🌙 음력 ' + C.lunarLabel(item.date, item.leap) + (pv ? ' → 양력 ' + pv.solar : '');
+      }
       base.title = '🎉 ' + who + ' · 기념일';
       base.body = pushJoin([ann, date]);
       return base;
@@ -7269,19 +7372,41 @@
       form.hidden = !open;
       this.setAttribute('aria-expanded', open ? 'true' : 'false');
       this.textContent = open ? '－ 접기' : '＋ 기념일 추가';
-      if (open) $id('annTitle').focus();
+      if (open) {
+        paintAnnCalendar();   // v1.8.43: 열 때 지금 고른 양력/음력 상태와 미리보기를 맞춘다
+        $id('annTitle').focus();
+      }
     });
     $id('annYearly').addEventListener('click', function () {
       ui.annYearly = !ui.annYearly;
       this.setAttribute('aria-pressed', ui.annYearly ? 'true' : 'false');
+      setAnnPreview('add');
     });
+    // v1.8.43: 양력/음력 선택 — 음력이면 그 해 양력 날짜를 미리 보여 준다.
+    $id('annSolar').addEventListener('click', function () {
+      ui.annLunar = false; ui.annLeap = false;
+      paintAnnCalendar();
+    });
+    $id('annLunar').addEventListener('click', function () {
+      ui.annLunar = true;
+      paintAnnCalendar();
+    });
+    $id('annLeap').addEventListener('click', function () {
+      if (!ui.annLunar) return;
+      ui.annLeap = !ui.annLeap;
+      paintAnnCalendar();
+    });
+    $id('annDate').addEventListener('input', function () { setAnnPreview('add'); });
     $id('annForm').addEventListener('submit', function (e) {
       e.preventDefault();
       var t = $id('annTitle'), d = $id('annDate');
       var title = (t.value || '').trim();
       if (!title) { t.focus(); return; }
       if (!d.value) { d.focus(); return; }
-      addItem('anniversaries', { title: title, date: d.value, yearly: !!ui.annYearly });
+      addItem('anniversaries', {
+        title: title, date: d.value, yearly: !!ui.annYearly,
+        lunar: !!ui.annLunar, leap: !!(ui.annLunar && ui.annLeap)
+      });
       t.value = ''; d.value = '';
       $id('annForm').hidden = true;
       $id('annToggle').setAttribute('aria-expanded', 'false');

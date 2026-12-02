@@ -61,35 +61,180 @@
     return year + '-' + pad2(m) + '-' + pad2(d);
   }
 
+  /* ---------- 음력 → 양력 (v1.8.43) ----------
+     기념일을 음력으로 등록하면 매년 그해 양력 날짜로 바꿔 D-day·배지·알림에 쓴다.
+     외부 라이브러리·네트워크 없이 브라우저·quickjs에서 똑같이 도는 순수 계산이다.
+     LUNAR_INFO[year-1900] 은 그 음력해를 32비트 하나로 적은 값이다.
+       - 아래 4비트           : 윤달 번호(0이면 그 해에 윤달 없음)
+       - 0x10000 비트         : 윤달이 30일이면 1 (29일이면 0)
+       - 0x8000 ~ 0x0010 비트 : 1~12월이 각각 30일이면 1 (29일이면 0)
+     기준점: 1900-01-31 = 음력 1900년 1월 1일. 표는 1900~2100년(201개)을 덮는다. */
+  var LUNAR_FIRST_YEAR = 1900;
+  var LUNAR_LAST_YEAR = 2100;
+  var LUNAR_BASE_UTC = Date.UTC(1900, 0, 31);
+  var LUNAR_INFO = [
+    0x04bd8, 0x04ae0, 0x0a570, 0x054d5, 0x0d260, 0x0d950, 0x16554, 0x056a0, 0x09ad0, 0x055d2,
+    0x04ae0, 0x0a5b6, 0x0a4d0, 0x0d250, 0x1d255, 0x0b540, 0x0d6a0, 0x0ada2, 0x095b0, 0x14977,
+    0x04970, 0x0a4b0, 0x0b4b5, 0x06a50, 0x06d40, 0x1ab54, 0x02b60, 0x09570, 0x052f2, 0x04970,
+    0x06566, 0x0d4a0, 0x0ea50, 0x06e95, 0x05ad0, 0x02b60, 0x186e3, 0x092e0, 0x1c8d7, 0x0c950,
+    0x0d4a0, 0x1d8a6, 0x0b550, 0x056a0, 0x1a5b4, 0x025d0, 0x092d0, 0x0d2b2, 0x0a950, 0x0b557,
+    0x06ca0, 0x0b550, 0x15355, 0x04da0, 0x0a5b0, 0x14573, 0x052b0, 0x0a9a8, 0x0e950, 0x06aa0,
+    0x0aea6, 0x0ab50, 0x04b60, 0x0aae4, 0x0a570, 0x05260, 0x0f263, 0x0d950, 0x05b57, 0x056a0,
+    0x096d0, 0x04dd5, 0x04ad0, 0x0a4d0, 0x0d4d4, 0x0d250, 0x0d558, 0x0b540, 0x0b5a0, 0x195a6,
+    0x095b0, 0x049b0, 0x0a974, 0x0a4b0, 0x0b27a, 0x06a50, 0x06d40, 0x0af46, 0x0ab60, 0x09570,
+    0x04af5, 0x04970, 0x064b0, 0x074a3, 0x0ea50, 0x06b58, 0x05ac0, 0x0ab60, 0x096d5, 0x092e0,
+    0x0c960, 0x0d954, 0x0d4a0, 0x0da50, 0x07552, 0x056a0, 0x0abb7, 0x025d0, 0x092d0, 0x0cab5,
+    0x0a950, 0x0b4a0, 0x0baa4, 0x0ad50, 0x055d9, 0x04ba0, 0x0a5b0, 0x15176, 0x052b0, 0x0a930,
+    0x07954, 0x06aa0, 0x0ad50, 0x05b52, 0x04b60, 0x0a6e6, 0x0a4e0, 0x0d260, 0x0ea65, 0x0d530,
+    0x05aa0, 0x076a3, 0x096d0, 0x04afb, 0x04ad0, 0x0a4d0, 0x1d0b6, 0x0d250, 0x0d520, 0x0dd45,
+    0x0b5a0, 0x056d0, 0x055b2, 0x049b0, 0x0a577, 0x0a4b0, 0x0aa50, 0x1b255, 0x06d20, 0x0ada0,
+    0x14b63, 0x09370, 0x049f8, 0x04970, 0x064b0, 0x168a6, 0x0ea50, 0x06b20, 0x1a6c4, 0x0aae0,
+    0x092e0, 0x0d2e3, 0x0c960, 0x0d557, 0x0d4a0, 0x0da50, 0x05d55, 0x056a0, 0x0a6d0, 0x055d4,
+    0x052d0, 0x0a9b8, 0x0a950, 0x0b4a0, 0x0b6a6, 0x0ad50, 0x055a0, 0x0aba4, 0x0a5b0, 0x052b0,
+    0x0b273, 0x06930, 0x07337, 0x06aa0, 0x0ad50, 0x14b55, 0x04b60, 0x0a570, 0x054e4, 0x0d160,
+    0x0e968, 0x0d520, 0x0daa0, 0x16aa6, 0x056d0, 0x04ae0, 0x0a9d4, 0x0a2d0, 0x0d150, 0x0f252,
+    0x0d520
+  ];
+
+  /* 그 해 음력 값(표 범위 밖이면 0) */
+  function lunarInfoOf(year) {
+    var y = Math.floor(Number(year));
+    if (!isFinite(y) || y < LUNAR_FIRST_YEAR || y > LUNAR_LAST_YEAR) return 0;
+    return LUNAR_INFO[y - LUNAR_FIRST_YEAR] || 0;
+  }
+
+  /* 그 해 윤달 번호(1~12), 윤달이 없으면 0 */
+  function lunarLeapMonth(year) {
+    return lunarInfoOf(year) & 0xf;
+  }
+
+  /* 음력 한 달의 날수(29 또는 30). 읽을 수 없으면 0 */
+  function lunarMonthDays(year, month, isLeap) {
+    var info = lunarInfoOf(year);
+    var m = Math.floor(Number(month));
+    if (!info || !isFinite(m) || m < 1 || m > 12) return 0;
+    if (isLeap) return (info & 0x10000) ? 30 : 29;
+    return (info & (0x10000 >> m)) ? 30 : 29;
+  }
+
+  /* 음력 한 해의 날수(354~385) */
+  function lunarYearDays(year) {
+    var info = lunarInfoOf(year);
+    if (!info) return 0;
+    var n = 0, leap = info & 0xf;
+    for (var m = 1; m <= 12; m++) {
+      n += (info & (0x10000 >> m)) ? 30 : 29;
+      if (m === leap) n += (info & 0x10000) ? 30 : 29;
+    }
+    return n;
+  }
+
+  /* 음력 날짜 → 양력 날짜('YYYY-MM-DD'). 읽을 수 없으면 ''
+     - isLeap: 그 해에 그 번호의 윤달이 있으면 윤달로 보고, 없으면 평달로 본다(안전 폴백).
+     - 그 달에 없는 날(29일까지인 달의 30일)은 ''를 돌려준다(부르는 쪽이 말일 보정). */
+  function lunarToSolar(year, month, day, isLeap) {
+    var y = Math.floor(Number(year)), m = Math.floor(Number(month)), d = Math.floor(Number(day));
+    if (!isFinite(y) || !isFinite(m) || !isFinite(d)) return '';
+    if (y < LUNAR_FIRST_YEAR || y > LUNAR_LAST_YEAR) return '';
+    if (m < 1 || m > 12) return '';
+    var leapMonth = lunarLeapMonth(y);
+    var lp = !!isLeap && leapMonth === m;
+    var dim = lunarMonthDays(y, m, lp);
+    if (d < 1 || d > dim) return '';
+    var offset = 0;
+    for (var yy = LUNAR_FIRST_YEAR; yy < y; yy++) offset += lunarYearDays(yy);
+    for (var mm = 1; mm < m; mm++) {
+      offset += lunarMonthDays(y, mm, false);
+      if (mm === leapMonth) offset += lunarMonthDays(y, mm, true);
+    }
+    if (lp) offset += lunarMonthDays(y, m, false);  // 윤달은 같은 번호의 평달 다음에 온다
+    offset += d - 1;
+    var t = new Date(LUNAR_BASE_UTC + offset * DAY);
+    return t.getUTCFullYear() + '-' + pad2(t.getUTCMonth() + 1) + '-' + pad2(t.getUTCDate());
+  }
+
+  /* 기념일(item: {date, lunar, leap})이 그 해에 돌아오는 양력 날짜.
+     - 양력: 2월 29일은 평년이면 3월 1일(예전과 같다).
+     - 음력: 그 달에 그 날이 없으면(29일까지인 달의 30일) 그 달 말일로 보정해
+       해마다 빠짐없이 챙길 수 있게 한다. */
+  function anniversaryOccurrence(item, year) {
+    var p = parseDateKey(item && item.date);
+    if (!p) return '';
+    if (!item.lunar) return occurrenceKey(year, p.m, p.d);
+    var leap = !!item.leap;
+    var k = lunarToSolar(year, p.m, p.d, leap);
+    if (k) return k;
+    var dim = lunarMonthDays(year, p.m, leap && lunarLeapMonth(year) === p.m);
+    if (dim && p.d > dim) return lunarToSolar(year, p.m, dim, leap);
+    return '';
+  }
+
+  /* 오늘 이후로 돌아오는 다음 양력 날짜: { key, year, isNextYear } (없으면 null)
+     - 매년 반복: 오늘 연도부터 3년 안에서 찾는다(올해 양력 날짜가 이미 지났으면 내년).
+     - 반복 아님: 원년(날짜의 연도) 기준 양력으로 한 번만. */
+  function nextAnniversaryOccurrence(item, todayStr) {
+    var p = parseDateKey(item && item.date);
+    var t = parseDateKey(todayStr || todayKey());
+    if (!p || !t) return null;
+    if (!item.yearly) {
+      var once = anniversaryOccurrence(item, p.y);
+      return once ? { key: once, year: p.y, isNextYear: false } : null;
+    }
+    var today = keyOf(t);
+    for (var i = 0; i < 3; i++) {
+      var y = t.y + i;
+      var k = anniversaryOccurrence(item, y);
+      if (!k) continue;
+      if (i === 0 && k < today) continue;   // 올해 음력 기념일은 이미 지났다 → 내년
+      return { key: k, year: y, isNextYear: i > 0 };
+    }
+    return null;
+  }
+
+  /* 음력 날짜를 화면 글자로: 8.15 (윤달이면 '윤8.15') */
+  function lunarLabel(dateKey, leap) {
+    var p = parseDateKey(dateKey);
+    if (!p) return '';
+    return (leap ? '윤' : '') + p.m + '.' + p.d;
+  }
+
+  /* 음력 날짜 미리보기(기념일 추가·수정 화면).
+     반환: { lunar: '8.15', solar: '2026-09-25', year: 2026, offset: 0, days: 70 } 또는 null
+     - offset 0 = 올해, 1 = 내년 (매년 반복일 때). 반복 아님은 고른 날짜의 해 기준. */
+  function lunarPreview(dateKey, yearly, leap, todayStr) {
+    var p = parseDateKey(dateKey);
+    var t = parseDateKey(todayStr || todayKey());
+    if (!p || !t) return null;
+    var item = { date: dateKey, lunar: true, leap: !!leap, yearly: !!yearly };
+    var next = nextAnniversaryOccurrence(item, keyOf(t));
+    if (!next) return null;
+    var q = parseDateKey(next.key);
+    var days = Math.round((Date.UTC(q.y, q.m - 1, q.d) - Date.UTC(t.y, t.m - 1, t.d)) / DAY);
+    return {
+      lunar: lunarLabel(dateKey, leap),
+      solar: next.key,
+      year: next.year,
+      offset: next.year - t.y,
+      days: days
+    };
+  }
+
   /* ---------- D-Day ---------- */
   /* 반환: { days, label, targetKey, targetYear, isNextYear }
      days > 0  : D-12
      days === 0: D-DAY
      days < 0  : D+100 (지난 한 번짜리 일정) */
-  function computeDday(dateKey, yearly, todayStr) {
+  /* lunar·leap(선택): 음력 기념일이면 그 해 양력 날짜로 바꿔 계산한다(v1.8.43). */
+  function computeDday(dateKey, yearly, todayStr, lunar, leap) {
     var p = parseDateKey(dateKey);
     var t = parseDateKey(todayStr || todayKey());
     if (!p || !t) return null;
 
     var todayUtc = Date.UTC(t.y, t.m - 1, t.d);
-    var targetKey, targetYear, isNextYear = false;
-
-    if (yearly) {
-      var key = occurrenceKey(t.y, p.m, p.d);
-      var q = parseDateKey(key);
-      var utc = Date.UTC(q.y, q.m - 1, q.d);
-      if (utc < todayUtc) {
-        targetYear = t.y + 1;
-        targetKey = occurrenceKey(targetYear, p.m, p.d);
-        isNextYear = true;
-      } else {
-        targetYear = t.y;
-        targetKey = key;
-      }
-    } else {
-      targetYear = p.y;
-      targetKey = dateKey;
-    }
+    var next = nextAnniversaryOccurrence(
+      { date: dateKey, yearly: !!yearly, lunar: !!lunar, leap: !!leap }, keyOf(t));
+    if (!next) return null;
+    var targetKey = next.key, targetYear = next.year, isNextYear = next.isNextYear;
 
     var tp = parseDateKey(targetKey);
     var targetUtc = Date.UTC(tp.y, tp.m - 1, tp.d);
@@ -111,7 +256,8 @@
 
   /* 가까운 순: 다가오는 일정(days>=0) 오름차순 → 지난 일정은 최근 것부터 */
   function ddaySortKey(item, todayStr) {
-    var r = computeDday(item && item.date, !!(item && item.yearly), todayStr);
+    var r = computeDday(item && item.date, !!(item && item.yearly), todayStr,
+      !!(item && item.lunar), !!(item && item.leap));
     if (!r) return Infinity;
     return r.days >= 0 ? r.days : 1000000 + (-r.days);
   }
@@ -548,6 +694,12 @@
       var date = parseDateKey(raw.date);
       it.date = date ? keyOf(date) : '';
       it.yearly = !!raw.yearly;
+      // v1.8.43: 음력 기념일(선택). 양력이면 키를 만들지 않아 예전 저장본·백업과 모양이 같다.
+      //   date는 그대로 두고(음력일 때는 고른 음력 월·일) lunar·leap로 기준을 표시한다.
+      if (raw.lunar === true) {
+        it.lunar = true;
+        if (raw.leap === true) it.leap = true;
+      }
     } else {
       it.author = normUser(raw.author);
       it.text = str(raw.text, 300).trim();
@@ -1183,7 +1335,7 @@
     var best = null;
     (list || []).forEach(function (x) {
       if (!x || x.deleted) return;
-      var d = computeDday(x.date, !!x.yearly, t);
+      var d = computeDday(x.date, !!x.yearly, t, !!x.lunar, !!x.leap);
       if (!d || d.days < 0) return;
       if (!best || d.days < best.days) {
         best = { item: x, title: itemName(x), days: d.days, label: d.label, date: x.date };
@@ -1197,7 +1349,7 @@
     var max = num(days) || 30;
     return (list || []).filter(function (x) {
       if (!x || x.deleted) return false;
-      var d = computeDday(x.date, !!x.yearly, t);
+      var d = computeDday(x.date, !!x.yearly, t, !!x.lunar, !!x.leap);
       return !!d && d.days >= 0 && d.days <= max;
     });
   }
@@ -1278,9 +1430,15 @@
     undated.forEach(function (u) { plans.push(u.out); });
     var anns = [];
     sortAnniversaries(b.anniversaries, t).forEach(function (x) {
-      var d = computeDday(x.date, !!x.yearly, t);
+      var d = computeDday(x.date, !!x.yearly, t, !!x.lunar, !!x.leap);
       if (!d) return;
-      anns.push({ id: x.id, title: itemName(x), days: d.days, label: d.label, date: x.date, yearly: !!x.yearly });
+      anns.push({
+        id: x.id,
+        // 음력 기념일은 배지에서도 달 표시로 알아보게 한다.
+        title: (x.lunar ? '🌙 ' : '') + itemName(x),
+        days: d.days, label: d.label, date: x.date, yearly: !!x.yearly,
+        lunar: !!x.lunar, leap: !!x.leap, solar: d.targetKey
+      });
     });
     return { shopping: remainingCount(b.shopping), plans: plans, anns: anns };
   }
@@ -1445,6 +1603,16 @@
     nearestPlan: nearestPlan,
     nearestAnniversary: nearestAnniversary,
     anniversariesWithin: anniversariesWithin,
+    lunarToSolar: lunarToSolar,
+    lunarLeapMonth: lunarLeapMonth,
+    lunarMonthDays: lunarMonthDays,
+    lunarYearDays: lunarYearDays,
+    lunarLabel: lunarLabel,
+    lunarPreview: lunarPreview,
+    anniversaryOccurrence: anniversaryOccurrence,
+    nextAnniversaryOccurrence: nextAnniversaryOccurrence,
+    LUNAR_FIRST_YEAR: LUNAR_FIRST_YEAR,
+    LUNAR_LAST_YEAR: LUNAR_LAST_YEAR,
     normChatRead: normChatRead,
     mergeChatRead: mergeChatRead,
     chatReadAt: chatReadAt,

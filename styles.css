@@ -882,6 +882,30 @@ main {
 .ann .title { font-weight: 600; overflow-wrap: anywhere; }
 .ann .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
 
+/* v1.8.43: 기념일 음력·양력 선택과 변환 미리보기 */
+.ann .sub .lunar-tag {
+  display: inline-block;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-radius: 8px;
+  padding: 1px 6px;
+  margin-right: 4px;
+}
+.lunar-preview {
+  margin: -2px 0 10px;
+  padding: 8px 11px;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-radius: 10px;
+}
+.lunar-preview[hidden] { display: none; }
+.ann-cal { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ann-cal .seg { flex: 0 0 auto; }
+.ann-cal .btn { min-height: 36px; padding: 6px 12px; font-size: 13px; }
+
 /* ---------- 쪽지 ---------- */
 /* ---------- 쪽지: 카톡 대화창 (v1.8.11) ---------- */
 /* v1.8.18: min-height 260px는 화면이 낮은 기기에서 입력창을 아래로 밀어냈다 → 0(넘치지 않게) */

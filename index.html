@@ -15,7 +15,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="도리 보드">
-<link rel="stylesheet" href="styles.css?v=64">
+<link rel="stylesheet" href="styles.css?v=65">
 </head>
 <body>
 <script>
@@ -231,8 +231,16 @@
           <input type="text" id="annTitle" placeholder="기념일 이름 (예: 결혼기념일, 생일)" maxlength="80" aria-label="기념일 이름" required>
         </div>
         <div class="row">
+          <div class="seg" role="group" aria-label="달력 기준">
+            <button type="button" id="annSolar" aria-pressed="true">양력</button>
+            <button type="button" id="annLunar" aria-pressed="false">🌙 음력</button>
+          </div>
+          <button type="button" class="btn small" id="annLeap" aria-pressed="false" hidden>윤달</button>
+        </div>
+        <div class="row">
           <input type="date" id="annDate" aria-label="날짜" required>
         </div>
+        <p class="lunar-preview" id="annLunarPreview" hidden></p>
         <div class="row">
           <div class="seg" role="group" aria-label="반복 여부">
             <button type="button" id="annYearly" aria-pressed="true">매년 반복</button>
@@ -425,7 +433,7 @@
             <b>안드로이드(크롬)</b>: ⋮ → <b>앱 설치</b> · <b>홈 화면에 추가</b><br>
             <b>삼성 인터넷</b>: ≡ 메뉴 → <b>현재 페이지 추가</b> → <b>홈 화면</b>
           </p>
-          <p class="note-text">도리 보드 v1.8.42 · 오프라인에서도 열립니다.</p>
+          <p class="note-text">도리 보드 v1.8.43 · 오프라인에서도 열립니다.</p>
         </div>
       </div>
 
@@ -435,7 +443,7 @@
         <div class="card">
           <div class="version-line">
             <span class="version-who" id="myVersionLabel">내 버전 (모고도리):</span>
-            <span class="version-val" id="myVersionValue">v1.8.42</span>
+            <span class="version-val" id="myVersionValue">v1.8.43</span>
           </div>
           <div class="version-line">
             <span class="version-who" id="peerVersionLabel">상대 버전 (도리):</span>
@@ -531,7 +539,7 @@
   </div>
 </div>
 
-<script src="core.js?v=64"></script>
-<script src="app.js?v=64"></script>
+<script src="core.js?v=65"></script>
+<script src="app.js?v=65"></script>
 </body>
 </html>
