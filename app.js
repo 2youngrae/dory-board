@@ -20,7 +20,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.8.45';
+  var APP_VERSION = 'v1.8.46';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -57,6 +57,16 @@
   var HEIC_LIB_TIMEOUT = 25000;   // 1.4MB 라이브러리를 느린 회선에서 받을 시간
   var HEIC_NATIVE_TIMEOUT = 7000; // 브라우저가 직접 읽어 보는 시간
   var heicLibPromise = null;
+  /* v1.8.46: 빠른 HEIC 변환 — heic-to(최신 libheif WebAssembly, 워커에서 디코딩).
+     heic2any는 원본 크기(12MP) JPEG를 품질 0.92로 다시 만든 뒤 그것을 base64로 읽고
+     또 디코딩해서 1600px로 줄였다(무거운 작업 3번). heic-to는 디코딩한 픽셀(ImageBitmap)을
+     바로 받아 1600px 캔버스에 한 번만 그린다. 실패하면 예전 heic2any 길로 돌아간다. */
+  var HEIC_FAST_LIB_URL = 'vendor/heic-to.js';
+  var HEIC_FAST_LIB_TIMEOUT = 40000; // 약 3.2MB 라이브러리를 느린 회선에서 받을 시간
+  var heicFastPromise = null;
+  /* 이 브라우저가 HEIC를 직접(<img>로) 읽는지 — null: 아직 모름, true/false: 한 번 해 본 결과.
+     못 읽는 브라우저(안드로이드 크롬 등)는 두 번째 사진부터 '직접 읽어 보기'를 건너뛴다. */
+  var heicNative = null;
   var PHOTO_IDS = {
     shopping: { input: 'shopPhoto', btn: 'shopPhotoBtn', box: 'shopPhotoPreview' },
     plans: { input: 'planPhoto', btn: 'planPhotoBtn', box: 'planPhotoPreview' },
@@ -574,6 +584,21 @@
     return out.indexOf('data:image/') === 0 ? out : '';
   }
 
+  /* 읽어 둔 그림(<img>·ImageBitmap)을 1600px·품질 0.82로 뽑고, 450KB를 넘으면 한 단계씩 더 줄인다. */
+  function encodeBestPhoto(img) {
+    var best = '';
+    var tries = PHOTO_TRIES;
+    try {
+      for (var i = 0; i < tries.length; i++) {
+        var out = drawPhoto(img, tries[i][0], tries[i][1]);
+        if (!out) continue;
+        if (!best || out.length < best.length) best = out;
+        if (out.length <= PHOTO_TARGET) { best = out; break; }
+      }
+    } catch (e) { best = best || ''; }
+    return best;
+  }
+
   /* 그림을 읽어 1600px·품질 0.82로 줄이고, 450KB를 넘으면 한 단계씩 더 줄인다.
      waitMs를 주면 그 시간까지만 기다린다(HEIC를 브라우저가 못 읽을 때 빨리 넘어가려고). */
   function shrinkPhoto(dataUrl, waitMs) {
@@ -588,19 +613,7 @@
         resolve(value);
       }
       var timer = setTimeout(function () { finish(''); }, Number(waitMs) > 0 ? Number(waitMs) : 9000);
-      img.onload = function () {
-        var best = '';
-        var tries = PHOTO_TRIES;
-        try {
-          for (var i = 0; i < tries.length; i++) {
-            var out = drawPhoto(img, tries[i][0], tries[i][1]);
-            if (!out) continue;
-            if (!best || out.length < best.length) best = out;
-            if (out.length <= PHOTO_TARGET) { best = out; break; }
-          }
-        } catch (e) { best = best || ''; }
-        finish(best);
-      };
+      img.onload = function () { finish(encodeBestPhoto(img)); };
       img.onerror = function () { finish(''); };
       try { img.src = dataUrl; } catch (e) { finish(''); }
     });
@@ -614,11 +627,9 @@
     return !!name && HEIC_EXT_RE.test(name);
   }
 
-  /* vendor/heic2any.min.js 를 필요할 때 한 번만 불러온다. */
-  function loadHeicLib() {
-    if (root.heic2any) return Promise.resolve(root.heic2any);
-    if (heicLibPromise) return heicLibPromise;
-    heicLibPromise = new Promise(function (resolve, reject) {
+  /* vendor 스크립트 한 개를 <script>로 불러 전역 이름(globalName)의 값을 돌려준다. */
+  function loadVendorScript(url, globalName, timeoutMs) {
+    return new Promise(function (resolve, reject) {
       if (!document || !document.createElement) { reject(new Error('no document')); return; }
       var done = false;
       function finish(fn, value) {
@@ -627,23 +638,39 @@
         clearTimeout(timer);
         fn(value);
       }
-      var timer = setTimeout(function () { finish(reject, new Error('timeout')); }, HEIC_LIB_TIMEOUT);
+      var timer = setTimeout(function () { finish(reject, new Error('timeout')); }, timeoutMs);
       var script = document.createElement('script');
       script.onload = function () {
-        if (root.heic2any) finish(resolve, root.heic2any);
+        if (root[globalName]) finish(resolve, root[globalName]);
         else finish(reject, new Error('empty'));
       };
       script.onerror = function () { finish(reject, new Error('load')); };
-      script.src = HEIC_LIB_URL;
+      script.src = url;
       try {
         var parent = document.head || document.body;
         if (!parent) { finish(reject, new Error('no parent')); return; }
         parent.appendChild(script);
       } catch (e) { finish(reject, e); }
     });
+  }
+
+  /* vendor/heic2any.min.js 를 필요할 때 한 번만 불러온다(v1.8.46부터는 heic-to가 실패할 때의 예비). */
+  function loadHeicLib() {
+    if (root.heic2any) return Promise.resolve(root.heic2any);
+    if (heicLibPromise) return heicLibPromise;
+    heicLibPromise = loadVendorScript(HEIC_LIB_URL, 'heic2any', HEIC_LIB_TIMEOUT);
     // 실패한 약속을 캐시에 남기지 않는다(다음 사진에서 다시 시도).
     heicLibPromise.then(null, function () { heicLibPromise = null; });
     return heicLibPromise;
+  }
+
+  /* v1.8.46: vendor/heic-to.js(전역 HeicTo)를 필요할 때 한 번만 불러온다. */
+  function loadHeicFastLib() {
+    if (typeof root.HeicTo === 'function') return Promise.resolve(root.HeicTo);
+    if (heicFastPromise) return heicFastPromise;
+    heicFastPromise = loadVendorScript(HEIC_FAST_LIB_URL, 'HeicTo', HEIC_FAST_LIB_TIMEOUT);
+    heicFastPromise.then(null, function () { heicFastPromise = null; });
+    return heicFastPromise;
   }
 
   /* v1.8.44: 쪽지 탭에 들어오면 heic2any(약 1.4MB)를 조용히 미리 받아 둔다(세션당 1회).
@@ -651,11 +678,22 @@
      유휴 시간(requestIdleCallback)에 하고, 오프라인·실패는 그냥 무시한다. */
   var heicPreloadArmed = false;
 
+  /* v1.8.46: 애플 사파리(아이폰·아이패드·맥)는 HEIC를 직접 읽으므로 변환기를 미리 받지 않는다.
+     (추측일 뿐이라, 실제로 못 읽으면 사진을 고를 때 그대로 변환기를 받아 쓴다) */
+  function likelyNativeHeic() {
+    var ua = String((root.navigator && root.navigator.userAgent) || '');
+    if (/Android/i.test(ua)) return false;
+    if (/iPhone|iPad|iPod/i.test(ua)) return true;
+    return /Safari/i.test(ua) && /Macintosh/i.test(ua) && !/Chrome|Chromium|Edg|Firefox/i.test(ua);
+  }
+
   function preloadHeicLib() {
     if (heicPreloadArmed) return false;
-    if (root.heic2any) { heicPreloadArmed = true; return false; }
+    /* v1.8.46: 미리 받는 것은 빠른 변환기(heic-to)다. HEIC를 직접 읽는 브라우저(아이폰 사파리)로
+       이미 확인됐으면 변환기가 필요 없으니 받지 않는다. */
+    if (typeof root.HeicTo === 'function' || heicNative === true || likelyNativeHeic()) { heicPreloadArmed = true; return false; }
     heicPreloadArmed = true;
-    function run() { loadHeicLib().then(null, function () { /* 오프라인·실패는 무시 */ }); }
+    function run() { loadHeicFastLib().then(null, function () { /* 오프라인·실패는 무시 */ }); }
     var idle = root.requestIdleCallback;
     if (typeof idle === 'function') {
       try { idle(function () { run(); }, { timeout: 4000 }); return true; } catch (e) { /* 아래로 */ }
@@ -678,6 +716,60 @@
       if (!blob) throw new Error('empty');
       return readAsDataURL(blob);
     });
+  }
+
+  /* v1.8.46: HEIC/HEIF → (heic-to로 디코딩한 ImageBitmap) → 1600px WebP/JPEG data URL.
+     원본 크기 JPEG·base64를 거치지 않는다. 못 하면 '' 또는 실패(부르는 쪽이 예전 길로 간다). */
+  function convertHeicFast(file) {
+    return loadHeicFastLib().then(function (lib) {
+      if (typeof lib !== 'function') throw new Error('lib');
+      return lib({ blob: file, type: 'bitmap' });
+    }).then(function (bitmap) {
+      if (!bitmap) return '';
+      var out = encodeBestPhoto(bitmap);
+      try { if (typeof bitmap.close === 'function') bitmap.close(); } catch (e) { /* 무시 */ }
+      return C.safePhoto(out);
+    });
+  }
+
+  /* 예전 길: heic2any → 원본 JPEG data URL → 축소 */
+  function convertHeicLegacy(file) {
+    return convertHeic(file).then(function (jpegUrl) {
+      return shrinkPhoto(jpegUrl).then(function (small) {
+        return C.safePhoto(small) || C.safePhoto(jpegUrl);
+      });
+    });
+  }
+
+  /* v1.8.46: HEIC 한 장 준비.
+     1) 이 브라우저가 HEIC를 직접 읽을 수도 있으면(아직 모르거나 읽는다고 확인됨) blob: 주소로
+        읽어 본다 — 예전처럼 파일 전체를 base64 문자열로 만들지 않는다.
+        한 번 못 읽었으면 heicNative=false로 기억해 다음 사진부터는 건너뛴다.
+     2) 못 읽으면 heic-to(빠른 길) → 그래도 안 되면 heic2any(예전 길). */
+  function prepareHeic(file, onConvert) {
+    var tryNative;
+    if (heicNative === false) {
+      tryNative = Promise.resolve('');
+    } else {
+      var blobUrl = objectUrlOf(file);
+      tryNative = blobUrl
+        ? shrinkPhoto(blobUrl, HEIC_NATIVE_TIMEOUT).then(function (out) {
+          revokeObjectUrl(blobUrl);
+          return out;
+        }, function () { revokeObjectUrl(blobUrl); return ''; })
+        : readAsDataURL(file).then(function (dataUrl) { return shrinkPhoto(dataUrl, HEIC_NATIVE_TIMEOUT); });
+    }
+    return tryNative.then(function (shrunk) {
+      var kept = C.safePhoto(shrunk);
+      if (kept) { heicNative = true; return kept; }
+      heicNative = false;
+      onConvert();
+      return convertHeicFast(file).then(function (fast) {
+        return fast || convertHeicLegacy(file);
+      }, function () {
+        return convertHeicLegacy(file);
+      });
+    }).then(null, function () { return ''; });
   }
 
   /* 파일을 가리키는 blob 주소(URL.createObjectURL). 못 만들면 빈 값 → 예전 길로 간다. */
@@ -800,7 +892,7 @@
         URL.createObjectURL로 바로 디코딩한다(원본의 약 1.33배 문자열을 만들지 않아
         큰 사진에서 메모리·시간이 크게 줄어든다).
      1) 브라우저가 직접 읽으면(아이폰 사파리 등) 그대로 줄인다.
-     2) HEIC/HEIF를 못 읽으면 변환 라이브러리를 그때 불러 JPEG로 바꾼 뒤 줄인다.
+     2) HEIC/HEIF를 못 읽으면 변환 라이브러리를 그때 불러 줄인다(v1.8.46: prepareHeic).
      저장 형식은 항상 WebP/JPEG라 core의 safePhoto 정책(래스터만 허용)은 그대로다. */
   function preparePhoto(file, opts) {
     if (!file) return Promise.resolve('');
@@ -809,7 +901,6 @@
     var heic = isHeicFile(file);
     if (type && type.indexOf('image/') !== 0 && !heic) return Promise.resolve('');
     var onConvert = (opts && opts.onConvert) || function () {};
-    // HEIC는 브라우저가 못 읽는 경우가 많아 변환 라이브러리 길(파일 읽기)을 그대로 쓴다.
     if (!heic) {
       /* v1.8.33: 미리보기용으로 이미 만든 blob 주소가 있으면 그대로 쓴다(같은 파일을 두 번 열지 않는다).
          빌려 준 주소는 부르는 쪽이 정리한다. */
@@ -827,7 +918,8 @@
         });
       }
     }
-    return preparePhotoData(file, heic, onConvert);
+    if (heic) return prepareHeic(file, onConvert); // v1.8.46: base64 없이 직접 읽기 → heic-to → heic2any
+    return preparePhotoData(file, false, onConvert);
   }
 
   /* 파일 → data URL → 축소 (createObjectURL을 못 쓰는 환경·HEIC 폴백) */
@@ -1116,17 +1208,20 @@
   function startSlotThumb(slot) {
     if (!slot || !slot.file) return;
     var file = slot.file;
-    extractEmbeddedJpeg(file).then(function (url) {
-      if (!url) return;
+    /* v1.8.46: 썸네일 찾기가 끝나는 시점을 slot.thumbDone으로 남긴다 —
+       상대에게 미리보기를 먼저 보낼 때(sendNotePreview) 이것을 잠깐 기다린다. */
+    slot.thumbDone = extractEmbeddedJpeg(file).then(function (url) {
+      if (!url) return '';
       if (slot.dropped || slot.settled || slot.state !== 'converting' || slot.src) {
         revokeObjectUrl(url);
-        return;
+        return '';
       }
       slot.thumbUrl = url;
       slot.src = url;
       slot.broken = false;
       renderNotePhotoStrip();
       paintPendingSendOf(slot);
+      return url;
     });
   }
 
@@ -3201,7 +3296,11 @@
     var meta = noteMetaNode(it, mine, other);
     /* v1.8.33: 사진이 준비되기 전에 보낸 쪽지는 blob:까지 담은 화면용 목록으로 그린다. */
     var live = pendingSendOf(it.id);
-    var photos = live ? pendingSendPhotos(live) : C.notePhotos(it);
+    /* v1.8.46: 상대가 먼저 보낸 미리보기 말풍선은 작은 미리보기 사진(없는 칸은 ⏳)으로 그린다.
+       아래에서는 live와 똑같이 '보드 밖 말풍선'으로 다룬다(메뉴·답장 없음). */
+    if (!live && peerPreviews.length) live = peerPreviewOf(it.id);
+    var photos = !live ? C.notePhotos(it)
+      : (live.thumbs ? live.thumbs.slice() : pendingSendPhotos(live));
     var bubbleKids = [];
     // v1.8.19: 답장이면 말풍선 맨 위에 인용 블록(누르면 원본으로 이동)
     if (it.replyTo) {
@@ -3255,6 +3354,7 @@
     if (!box) return;
     // 답장 인용 미리보기는 보드가 바뀔 때마다 같이 맞춘다(원본이 지워져도 막대는 그대로).
     renderReplyBar();
+    prunePeerPreviews(); // v1.8.46: 진짜 쪽지가 이미 들어온 미리보기는 정리
     // 오래된 것부터 아래로 쌓는다(맨 아래가 최신).
     var all = visible(board.notes).slice().sort(function (a, b) {
       return (a.createdAt || 0) - (b.createdAt || 0);
@@ -3263,7 +3363,8 @@
     /* v1.8.33: 사진이 아직 변환·업로드 중인 내 쪽지도 같은 목록에 시간 순서대로 그린다.
        (검색 중에는 보드에 없는 쪽지라 넣지 않는다) */
     if (!q) {
-      for (var p = 0; p < pendingSends.length; p++) all.push(pendingSendItem(pendingSends[p]));
+      // v1.8.46: 상대가 먼저 보낸 사진 쪽지 미리보기도 함께
+      transientNoteItems().forEach(function (t) { all.push(t); });
       all.sort(function (a, b) { return (a.createdAt || 0) - (b.createdAt || 0); });
     }
     // v1.8.24: 검색창이 열려 있으면 검색어에 맞는 쪽지만 그린다(닫으면 전체로 돌아온다).
@@ -3324,7 +3425,8 @@
   function paintNoteCount() {
     var count = $id('noteCount');
     if (!count) return false;
-    var n = visible(board.notes).length + pendingSends.length; // v1.8.33: 전송 준비 중인 쪽지도 센다
+    // v1.8.33: 전송 준비 중인 쪽지도 센다 · v1.8.46: 상대 미리보기도
+    var n = visible(board.notes).length + pendingSends.length + peerPreviews.length;
     count.textContent = n ? n + '개' : '';
     return true;
   }
@@ -3335,7 +3437,7 @@
     var id = nodes[nodes.length - 1].getAttribute('data-note-id');
     var it = findItem('notes', id);
     // v1.8.33: 아직 보드에 없는 전송 준비 중인 쪽지도 마지막 쪽지가 될 수 있다.
-    if (!it) { var p = pendingSendOf(id); if (p) it = pendingSendItem(p); }
+    if (!it) it = transientNoteOf(id); // v1.8.46: 상대 미리보기도
     return it ? chatDayKey(it.createdAt) : '';
   }
 
@@ -3349,9 +3451,11 @@
       if ((Number(list[i].createdAt) || 0) > mine) return false;
     }
     // v1.8.33: 전송 준비 중인 내 쪽지도 목록에 있으니 함께 본다.
-    for (i = 0; i < pendingSends.length; i++) {
-      if (String(pendingSends[i].id) === String(it.id)) continue;
-      if ((Number(pendingSends[i].createdAt) || 0) > mine) return false;
+    // v1.8.46: 상대 미리보기도 목록에 있으니 함께 본다.
+    var extra = transientNoteItems();
+    for (i = 0; i < extra.length; i++) {
+      if (String(extra[i].id) === String(it.id)) continue;
+      if ((Number(extra[i].createdAt) || 0) > mine) return false;
     }
     return true;
   }
@@ -3432,6 +3536,112 @@
     return null;
   }
 
+  /* ---- 상대가 먼저 보낸 사진 쪽지 미리보기 (v1.8.46) ----
+     보드에는 넣지 않고 이 목록에만 둔다: { id, item, thumbs, timer }.
+     같은 id의 진짜 쪽지가 오거나(실시간·동기화), 상대가 취소하거나, 3분이 지나면 거둔다. */
+  var peerPreviews = [];
+  var PEER_PREVIEW_TTL = 180000;
+
+  function peerPreviewOf(id) {
+    var want = String(id || '');
+    if (!want) return null;
+    for (var i = 0; i < peerPreviews.length; i++) {
+      if (String(peerPreviews[i].id) === want) return peerPreviews[i];
+    }
+    return null;
+  }
+
+  /* 목록에서 미리보기 하나를 뺀다(말풍선은 건드리지 않는다). 뺐으면 그 항목. */
+  function takePeerPreview(id) {
+    var pv = peerPreviewOf(id);
+    if (!pv) return null;
+    peerPreviews.splice(peerPreviews.indexOf(pv), 1);
+    if (pv.timer) { clearTimeout(pv.timer); pv.timer = 0; }
+    return pv;
+  }
+
+  /* 미리보기를 빼고 화면의 말풍선도 지운다. */
+  function dropPeerPreview(id) {
+    var pv = takePeerPreview(id);
+    if (!pv) return false;
+    if (findItem('notes', pv.id)) return true;     // 진짜 쪽지가 이미 그 자리에 있다
+    var node = noteNode(pv.id);
+    if (node && node.parentNode) node.parentNode.removeChild(node);
+    paintNoteCount();
+    return true;
+  }
+
+  /* 보드에 같은 id의 진짜 쪽지가 들어온 미리보기는 정리한다(전체 동기화로 먼저 들어온 경우). */
+  function prunePeerPreviews() {
+    if (!peerPreviews.length) return 0;
+    var n = 0;
+    peerPreviews.slice().forEach(function (pv) {
+      if (findItem('notes', pv.id)) { takePeerPreview(pv.id); n++; }
+    });
+    return n;
+  }
+
+  function clearPeerPreviews() {
+    peerPreviews.slice().forEach(function (pv) { takePeerPreview(pv.id); });
+  }
+
+  /* 상대가 보낸 미리보기 → 보드에 넣지 않고 말풍선만 바로 띄운다. */
+  function rtOnPeerNotePreview(data) {
+    if (!data || typeof data !== 'object') return false;
+    var who = String(data.user || '');
+    if (who !== '모고도리' && who !== '도리') return false; // 아는 사용자만
+    if (who === cfg.user) return false;                    // 내 신호(다른 기기)는 무시
+    var raw = data.item;
+    if (!raw || typeof raw !== 'object') return false;
+    var thumbs = (Array.isArray(data.thumbs) ? data.thumbs : []).slice(0, C.NOTE_PHOTOS_MAX).map(function (t) {
+      var s = C.safePhoto(t);
+      return (s && C.isDataPhoto(s) && s.length <= PREVIEW_MAX_LEN) ? s : '';
+    });
+    var real = thumbs.filter(function (t) { return !!t; });
+    // id·글·답장 인용은 실시간 쪽지와 같은 관문(C.safeNote)으로 거른다.
+    var item = C.safeNote({
+      id: raw.id, author: who, text: raw.text, replyTo: raw.replyTo,
+      createdAt: raw.createdAt, updatedAt: raw.updatedAt || raw.createdAt,
+      photo: real[0] || '', photos: real
+    });
+    if (!item || item.author !== who) return false;
+    if (findItem('notes', item.id) || peerPreviewOf(item.id)) return false; // 진짜 쪽지가 이미 왔다
+    if (!thumbs.length && !item.text) return false;
+    var pv = { id: item.id, item: item, thumbs: thumbs, timer: 0 };
+    pv.timer = setTimeout(function () { pv.timer = 0; dropPeerPreview(pv.id); }, PEER_PREVIEW_TTL);
+    peerPreviews.push(pv);
+    var atEnd = chatAtEnd();
+    rtHidePeerTyping(); // 새 쪽지가 오는 중이니 '...' 말풍선은 지운다
+    chatKeepScroll = !atEnd;
+    try {
+      if (!appendNoteNode(item)) renderNotes();
+    } finally { chatKeepScroll = false; }
+    return true;
+  }
+
+  function rtOnPeerPreviewDrop(data) {
+    if (!data || typeof data !== 'object') return false;
+    var who = String(data.user || '');
+    if (!who || who === cfg.user) return false;
+    var pv = peerPreviewOf(data.id);
+    if (!pv || pv.item.author !== who) return false;
+    return dropPeerPreview(pv.id);
+  }
+
+  /* 화면에만 있는(보드 밖) 쪽지 — 내 전송 준비 중 + 상대 미리보기 */
+  function transientNoteItems() {
+    var out = pendingSends.map(pendingSendItem);
+    peerPreviews.forEach(function (pv) { out.push(pv.item); });
+    return out;
+  }
+
+  function transientNoteOf(id) {
+    var p = pendingSendOf(id);
+    if (p) return pendingSendItem(p);
+    var pv = peerPreviewOf(id);
+    return pv ? pv.item : null;
+  }
+
   /* 전송 준비 중인 쪽지를 화면에 그릴 모양으로 — 사진은 지금 각 칸의 화면용 주소 */
   function pendingSendItem(entry) {
     return {
@@ -3491,10 +3701,104 @@
     renderBadges();
     renderSummary();
     perfMark(entry.id, 'A');            // A: 버튼 → 내 화면에 말풍선
+    sendNotePreview(entry);             // v1.8.46: 상대 화면에도 작은 미리보기를 먼저 띄운다
     Promise.all(entry.slots.map(function (s) {
       return (s && s.done) ? s.done : Promise.resolve('');
     })).then(function () { finishPendingSend(entry); }, function () { finishPendingSend(entry); });
     return entry;
+  }
+
+  /* ================= 사진 쪽지 미리보기 먼저 보내기 (v1.8.46) =================
+     예전에는 사진 변환(HEIC면 1~3초)과 업로드가 모두 끝나야 상대 폰에 쪽지가 갔다.
+     이제 전송을 누르면 각 사진의 작은 미리보기(320px·수십 KB data:)와 글을
+     'note_preview' 신호로 먼저 보낸다. 상대 화면에는 흐린 사진이 곧바로 뜨고,
+     진짜 쪽지('note')가 오면 같은 id의 말풍선이 고화질로 바뀐다.
+     - 보내는 것은 data:만이다(blob:은 절대 내보내지 않는 v1.8.33 규칙 그대로).
+     - 받는 쪽은 미리보기를 보드·폰 저장·DB에 넣지 않는다(화면 전용).
+     - 예전 버전 앱은 모르는 신호라 그냥 무시한다(지금처럼 진짜 쪽지만 받는다). */
+  var PREVIEW_SIDE = 320;          // 미리보기 긴 변(px)
+  var PREVIEW_QUALITY = 0.6;
+  var PREVIEW_MAX_LEN = 45000;     // 한 장 data URL 최대 길이(약 33KB)
+  var PREVIEW_BUDGET = 180000;     // 한 신호에 싣는 사진 전체 길이(Realtime 메시지 한도보다 넉넉히 작게)
+  var PREVIEW_WAIT = 800;          // 썸네일이 아직이면 이만큼만 기다리고 보낸다(ms)
+
+  /* 약속이 ms 안에 끝나지 않으면 fallback 값으로 끝낸다. */
+  function withTimeout(p, ms, fallback) {
+    return new Promise(function (resolve) {
+      var done = false;
+      var timer = setTimeout(function () { if (!done) { done = true; resolve(fallback); } }, ms);
+      Promise.resolve(p).then(function (v) {
+        if (done) return;
+        done = true; clearTimeout(timer); resolve(v);
+      }, function () {
+        if (done) return;
+        done = true; clearTimeout(timer); resolve(fallback);
+      });
+    });
+  }
+
+  /* 화면에 그릴 수 있는 주소(blob:·data:·https:) → 작은 미리보기 data URL. 못 하면 ''. */
+  function makePreviewData(src) {
+    return new Promise(function (resolve) {
+      if (!src || !root.Image || !document.createElement) { resolve(''); return; }
+      var img = new root.Image();
+      var settled = false;
+      function finish(v) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(v);
+      }
+      var timer = setTimeout(function () { finish(''); }, 2000);
+      img.onload = function () {
+        var out = '';
+        try {
+          out = drawPhoto(img, PREVIEW_SIDE, PREVIEW_QUALITY);
+          if (out.length > PREVIEW_MAX_LEN) out = drawPhoto(img, 240, 0.5);
+        } catch (e) { out = ''; }
+        out = C.safePhoto(out);
+        finish((out && C.isDataPhoto(out) && out.length <= PREVIEW_MAX_LEN) ? out : '');
+      };
+      img.onerror = function () { finish(''); };
+      try { img.src = src; } catch (e) { finish(''); }
+    });
+  }
+
+  /* 칸 하나의 미리보기 data URL — HEIC면 내장 썸네일을 잠깐 기다린다. */
+  function slotPreviewData(slot) {
+    if (!slot || slot.failed || slot.dropped) return Promise.resolve('');
+    var wait = (slot.heic && slot.thumbDone && !slot.src) ? slot.thumbDone : Promise.resolve('');
+    return withTimeout(wait, PREVIEW_WAIT, '').then(function () {
+      var src = (slot.src && !slot.broken) ? slot.src : '';
+      return src ? withTimeout(makePreviewData(src), 2000, '') : '';
+    });
+  }
+
+  /* 전송 준비 중인 쪽지의 미리보기를 상대에게 보낸다(연결돼 있을 때만, 한 번). */
+  function sendNotePreview(entry) {
+    if (!entry || !rtConnected()) return false;
+    var slots = (entry.slots || []).filter(function (s) { return !!(s && !s.failed && !s.dropped); })
+      .slice(0, C.NOTE_PHOTOS_MAX);
+    if (!slots.length) return false;
+    Promise.all(slots.map(slotPreviewData)).then(function (thumbs) {
+      if (pendingSends.indexOf(entry) < 0) return; // 그사이 다 끝나 진짜 쪽지가 이미 갔다
+      var used = 0;
+      thumbs = thumbs.map(function (t) {
+        if (!t || used + t.length > PREVIEW_BUDGET) return '';
+        used += t.length;
+        return t;
+      });
+      if (!entry.text && !used) return;            // 보여 줄 것이 없다 — 진짜 쪽지를 기다리게 둔다
+      var item = {
+        id: entry.id, author: cfg.user, text: entry.text,
+        createdAt: entry.createdAt, updatedAt: entry.createdAt
+      };
+      if (entry.reply) item.replyTo = entry.reply;
+      if (rtBroadcast('note_preview', { user: cfg.user, item: item, thumbs: thumbs, sentAt: Date.now() })) {
+        entry.previewSent = true;
+      }
+    });
+    return true;
   }
 
   /* 목록 끝에 전송 준비 중인 말풍선 1개를 붙인다(붙였으면 true). */
@@ -3537,6 +3841,7 @@
 
   /* 방을 바꾸면 전송 준비 중이던 쪽지는 새 방의 것이 아니다 — 화면에서 거두고 칸도 정리한다. */
   function cancelPendingSends() {
+    clearPeerPreviews(); // v1.8.46: 다른 방의 미리보기도 함께 거둔다(목록은 방을 바꾸며 새로 그린다)
     if (!pendingSends.length) return false;
     var list = pendingSends.slice();
     pendingSends.length = 0;
@@ -3580,6 +3885,8 @@
       // 사진을 하나도 살리지 못하고 글이 없으면 텅 빈 쪽지를 만들지 않는다.
       var dead = noteNode(entry.id);
       if (dead && dead.parentNode) dead.parentNode.removeChild(dead);
+      // v1.8.46: 상대 화면에 미리보기를 이미 띄웠다면 거두게 알린다.
+      if (entry.previewSent) rtBroadcast('note_preview_drop', { user: cfg.user, id: entry.id });
       paintNoteCount();
       renderBadges();
       renderSummary();
@@ -6048,6 +6355,9 @@
     if (name === 'typing') return rtOnPeerTyping(data);
     // v1.8.29: 받은 쪽지·반응은 서버에서 다시 받지 않고 바로 화면에 붙인다.
     if (name === 'note') return rtOnPeerNote(data);
+    // v1.8.46: 사진 쪽지의 미리보기(진짜 쪽지가 오기 전 화면 전용) — 와 그 취소
+    if (name === 'note_preview') return rtOnPeerNotePreview(data);
+    if (name === 'note_preview_drop') return rtOnPeerPreviewDrop(data);
     if (name === 'react') return rtOnPeerReact(data);
     // v1.8.37: 상대가 읽었다 — 내 쪽지의 '1'만 바로 지운다.
     if (name === 'read') return rtOnPeerRead(data);
@@ -6124,6 +6434,8 @@
     var existing = findItem('notes', item.id);
     if (existing && !(Number(item.updatedAt) > Number(existing.updatedAt))) return false;
     var atEnd = chatAtEnd();
+    // v1.8.46: 먼저 받은 미리보기가 있으면 그 말풍선을 이 진짜 쪽지로 그 자리에서 바꾼다.
+    var preview = takePeerPreview(item.id);
     var perfRecv = perfRecvStart(data); // v1.8.32: C(수신 시각) — 상대가 실어 보낸 sentAt과 비교
     rtHidePeerTyping(); // 새 쪽지가 왔으니 '...' 말풍선은 지운다
     upsertNoteLocal(item);
@@ -6145,9 +6457,10 @@
        위쪽에서 지난 글을 보고 있었거나 이미 있던 쪽지가 바뀐 것이면 대화 위치를 지킨다. */
     chatKeepScroll = !!existing || !atEnd;
     try {
-      var painted = existing ? paintNoteNode(item) : appendNoteNode(item);
+      var painted = (existing || preview) ? paintNoteNode(item) : appendNoteNode(item);
       if (!painted) renderNotes();
     } finally { chatKeepScroll = false; }
+    if (preview && atEnd) scrollChatToEnd(); // 미리보기 자리에서 커진 말풍선도 끝까지 보이게
     renderBadges();
     renderSummary();
     if (ui.galleryOpen) renderGallery();

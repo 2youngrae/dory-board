@@ -4,16 +4,16 @@
    푸시(push) 알림 표시와 알림 클릭 시 앱 열기를 담당합니다. */
 'use strict';
 
-var VERSION = 'v1.8.45';
+var VERSION = 'v1.8.46';
 var STATIC_CACHE = 'couple-board-static-' + VERSION;
 var RUNTIME_CACHE = 'couple-board-runtime-' + VERSION;
 
 var PRECACHE = [
   './',
   './index.html',
-  './styles.css?v=67',
-  './core.js?v=67',
-  './app.js?v=67',
+  './styles.css?v=68',
+  './core.js?v=68',
+  './app.js?v=68',
   './manifest.json',
   './badge-96.png?v=23',
   './logo-72.png?v=18',
@@ -24,7 +24,9 @@ var PRECACHE = [
   './favicon-32.png?v=18'
 ];
 
-/* vendor/heic2any.min.js(약 1.4MB)는 HEIC 사진을 고를 때만 받는다.
+/* vendor/heic-to.js(약 3.2MB, v1.8.46)와 예비 변환기 vendor/heic2any.min.js(약 1.4MB)는
+   HEIC 사진이 필요할 때만 받는다(같은 이유로 PRECACHE에 넣지 않는다).
+   vendor/heic2any.min.js(약 1.4MB)는 HEIC 사진을 고를 때만 받는다.
    설치할 때 미리 받으면 쓰지 않는 사람에게도 1.4MB가 나가므로 PRECACHE에는 넣지 않는다.
    대신 같은 도메인 자원이라 아래 fetch 처리(캐시 먼저 + 뒤에서 갱신)로 한 번 받은 뒤엔
    오프라인에서도 다시 쓸 수 있다. */
