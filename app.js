@@ -20,7 +20,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.8.46';
+  var APP_VERSION = 'v1.8.47';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -687,13 +687,32 @@
     return /Safari/i.test(ua) && /Macintosh/i.test(ua) && !/Chrome|Chromium|Edg|Firefox/i.test(ua);
   }
 
+  /* v1.8.47: 변환기 예열용 64×64 HEIC(403바이트). heic-to는 처음 디코딩할 때 워커를 띄우고
+     WebAssembly를 준비하느라 시간이 더 걸리므로, 사진을 고르기 전에 이것으로 한 번 돌려 둔다. */
+  var HEIC_WARM_B64 = 'AAAAHGZ0eXBoZWljAAAAAG1pZjFoZWljbWlhZgAAAVZtZXRhAAAAAAAAACFoZGxyAAAAAAAAAABwaWN0AAAAAAAAAAAAAAAAAAAAACJpbG9jAAAAAERAAAEAAQAAAAABegABAAAAAAAAABkAAAAjaWluZgAAAAAAAQAAABVpbmZlAgAAAAABAABodmMxAAAAAA5waXRtAAAAAAABAAAA1mlwcnAAAAC3aXBjbwAAAHhodmNDAQNwAAAAkAAAAAAAHvAA/P34+AAADwNgAAEAGEABDAH//wNwAAADAJAAAAMAAAMAHroCQGEAAQArQgEBA3AAAAMAkAAAAwAAAwAeoCCBBZbqSSmubgIaDAgAAAMAyAAAAwAIQGIAAQAHRAHBcrAiQAAAABNjb2xybmNseAABAA0ABoAAAAAUaXNwZQAAAAAAAABAAAAAQAAAABBwaXhpAAAAAAMICAgAAAAXaXBtYQAAAAAAAAABAAEEgQIDBAAAACFtZGF0AAAAFSgBrxmA93yFN7T5JMf6Jy/GBXi0cA==';
+  var heicWarmed = false;
+
+  function warmHeicFastLib(lib) {
+    if (heicWarmed || typeof lib !== 'function' || typeof root.atob !== 'function' || typeof root.Blob !== 'function') return null;
+    heicWarmed = true;
+    var raw = root.atob(HEIC_WARM_B64), bytes = new Uint8Array(raw.length);
+    for (var i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+    return lib({ blob: new root.Blob([bytes], { type: 'image/heic' }), type: 'bitmap' }).then(function (bm) {
+      try { if (bm && typeof bm.close === 'function') bm.close(); } catch (e) { /* 무시 */ }
+      return true;
+    }, function () { return false; });
+  }
+
   function preloadHeicLib() {
     if (heicPreloadArmed) return false;
     /* v1.8.46: 미리 받는 것은 빠른 변환기(heic-to)다. HEIC를 직접 읽는 브라우저(아이폰 사파리)로
        이미 확인됐으면 변환기가 필요 없으니 받지 않는다. */
     if (typeof root.HeicTo === 'function' || heicNative === true || likelyNativeHeic()) { heicPreloadArmed = true; return false; }
     heicPreloadArmed = true;
-    function run() { loadHeicFastLib().then(null, function () { /* 오프라인·실패는 무시 */ }); }
+    function run() {
+      // v1.8.47: 받은 뒤 아주 작은 HEIC를 한 번 디코딩해 워커·WebAssembly 준비를 미리 끝내 둔다.
+      loadHeicFastLib().then(warmHeicFastLib).then(null, function () { /* 오프라인·실패는 무시 */ });
+    }
     var idle = root.requestIdleCallback;
     if (typeof idle === 'function') {
       try { idle(function () { run(); }, { timeout: 4000 }); return true; } catch (e) { /* 아래로 */ }
@@ -746,7 +765,9 @@
         읽어 본다 — 예전처럼 파일 전체를 base64 문자열로 만들지 않는다.
         한 번 못 읽었으면 heicNative=false로 기억해 다음 사진부터는 건너뛴다.
      2) 못 읽으면 heic-to(빠른 길) → 그래도 안 되면 heic2any(예전 길). */
-  function prepareHeic(file, onConvert) {
+  var HEIC_THUMB_FIRST_WAIT = 700; // v1.8.47: 본 사진 변환 전에 썸네일을 기다리는 최대 시간(ms)
+
+  function prepareHeic(file, onConvert, thumbFirst) {
     var tryNative;
     if (heicNative === false) {
       tryNative = Promise.resolve('');
@@ -764,7 +785,10 @@
       if (kept) { heicNative = true; return kept; }
       heicNative = false;
       onConvert();
-      return convertHeicFast(file).then(function (fast) {
+      /* v1.8.47: heic-to는 워커 하나에서 차례로 디코딩한다. 본 사진(1~2초)을 먼저 넣으면
+         미리보기용 썸네일이 그 뒤에 줄을 서므로, 썸네일을 잠깐(최대 0.7초) 먼저 끝내게 한다. */
+      var waitThumb = thumbFirst ? withTimeout(thumbFirst, HEIC_THUMB_FIRST_WAIT, '') : Promise.resolve('');
+      return waitThumb.then(function () { return convertHeicFast(file); }).then(function (fast) {
         return fast || convertHeicLegacy(file);
       }, function () {
         return convertHeicLegacy(file);
@@ -887,6 +911,275 @@
     }).then(null, function () { return ''; });
   }
 
+  /* ================= HEIC 내장 HEVC 썸네일 (v1.8.47) =================
+     갤럭시 HEIC에는 JPEG 썸네일이 없다. 대신 HEIF 규격의 썸네일 그림(item, 'thmb' 참조)이
+     HEVC로 들어 있다(예: 본 사진 5712×4284 = 512px 조각 108개, 썸네일 512×384 · 17KB 1장).
+     본 사진 전체를 디코딩(1~2초)하지 않고:
+       1) 파일 맨 위 상자들의 머리만 읽어 'meta' 상자를 찾고(갤럭시는 사진 데이터 뒤에 둔다),
+       2) meta에서 대표 그림(pitm)을 가리키는 썸네일 item의 위치(iloc)·속성(ipco/ipma)을 찾아,
+       3) 그 썸네일만 담은 작은 HEIF 파일을 새로 만들어 heic-to로 디코딩한다(조각 1개 · 수십 ms).
+     규격에 맞지 않거나 썸네일이 없으면 ''를 돌려주고, 부르는 쪽은 예전 길(JPEG 찾기·⏳)로 간다.
+     결과 주소는 화면 전용 blob:이며 저장·broadcast에 넣지 않는다(v1.8.33 규칙 그대로). */
+  var HEIF_META_MAX = 1024 * 1024;  // meta 상자는 보통 수 KB — 이보다 크면 읽지 않는다
+  var HEIF_THUMB_MAX = 512 * 1024;  // 썸네일 데이터 상한
+  var HEIF_TOP_BOXES = 16;          // 맨 위 상자를 이만큼까지만 훑는다
+
+  function heifU32(b, p) { return ((b[p] << 24) >>> 0) + (b[p + 1] << 16) + (b[p + 2] << 8) + b[p + 3]; }
+  function heifU16(b, p) { return (b[p] << 8) + b[p + 1]; }
+  function heifUN(b, p, n) {
+    var v = 0;
+    for (var i = 0; i < n; i++) v = v * 256 + b[p + i];
+    return v;
+  }
+  function heifType(b, p) {
+    return String.fromCharCode(b[p], b[p + 1], b[p + 2], b[p + 3]);
+  }
+
+  /* b[start, end) 안의 상자 목록: [{ type, start, body, end }] */
+  function heifBoxes(b, start, end) {
+    var out = [], p = start;
+    while (p + 8 <= end && out.length < 4096) {
+      var size = heifU32(b, p), hdr = 8;
+      if (size === 1) { size = heifUN(b, p + 8, 8); hdr = 16; }
+      else if (size === 0) size = end - p;
+      if (size < hdr || p + size > end) break;
+      out.push({ type: heifType(b, p + 4), start: p, body: p + hdr, end: p + size });
+      p += size;
+    }
+    return out;
+  }
+  function heifFind(list, type) {
+    for (var i = 0; i < list.length; i++) if (list[i].type === type) return list[i];
+    return null;
+  }
+
+  /* 파일 맨 위 상자 머리를 차례로 읽어 meta 상자 바이트를 돌려준다(없으면 null). */
+  function readHeifMeta(file) {
+    var size = 0;
+    try { size = Number(file && file.size) || 0; } catch (e) { size = 0; }
+    var pos = 0, n = 0;
+    function step() {
+      if (pos + 8 > size || n++ >= HEIF_TOP_BOXES) return Promise.resolve(null);
+      return readSliceBuffer(file, pos, Math.min(size, pos + 16)).then(function (buf) {
+        if (!buf) return null;
+        var h = new Uint8Array(buf);
+        if (h.length < 8) return null;
+        var len = heifU32(h, 0);
+        if (len === 1 && h.length >= 16) len = heifUN(h, 8, 8);
+        else if (len === 0) len = size - pos;
+        if (len < 8 || pos + len > size) return null;
+        var type = heifType(h, 4);
+        if (n === 1 && type !== 'ftyp') return null; // HEIF는 ftyp로 시작한다
+        if (type === 'meta') {
+          if (len > HEIF_META_MAX) return null;
+          return readSliceBuffer(file, pos, pos + len).then(function (m) { return m ? new Uint8Array(m) : null; });
+        }
+        pos += len;
+        return step();
+      });
+    }
+    return step().then(null, function () { return null; });
+  }
+
+  /* meta 바이트 → 썸네일 정보 { extents:[[off,len]], props:[Uint8Array], essential:[bool] } 또는 null */
+  function heifThumbInfo(m) {
+    var top = heifBoxes(m, 0, m.length);
+    var meta = heifFind(top, 'meta');
+    if (!meta) return null;
+    var kids = heifBoxes(m, meta.body + 4, meta.end); // meta는 FullBox(version·flags 4바이트)
+    var pitm = heifFind(kids, 'pitm'), iinf = heifFind(kids, 'iinf'), iloc = heifFind(kids, 'iloc');
+    var iref = heifFind(kids, 'iref'), iprp = heifFind(kids, 'iprp');
+    if (!pitm || !iinf || !iloc || !iref || !iprp) return null;
+    var primary = m[pitm.body] === 0 ? heifU16(m, pitm.body + 4) : heifU32(m, pitm.body + 4);
+
+    // 1) 대표 그림을 가리키는 썸네일(thmb) 후보
+    var refVer = m[iref.body], w = refVer === 0 ? 2 : 4, thumbs = [];
+    heifBoxes(m, iref.body + 4, iref.end).forEach(function (r) {
+      if (r.type !== 'thmb') return;
+      var from = heifUN(m, r.body, w), cnt = heifU16(m, r.body + w);
+      for (var i = 0; i < cnt; i++) {
+        if (heifUN(m, r.body + w + 2 + i * w, w) === primary) { thumbs.push(from); break; }
+      }
+    });
+    if (!thumbs.length) return null;
+
+    // 2) 후보 중 HEVC('hvc1') item
+    var types = {};
+    var infVer = m[iinf.body];
+    var infStart = iinf.body + 4 + (infVer === 0 ? 2 : 4);
+    heifBoxes(m, infStart, iinf.end).forEach(function (e) {
+      if (e.type !== 'infe') return;
+      var v = m[e.body];
+      if (v < 2) return;
+      var idLen = v === 2 ? 2 : 4;
+      var id = heifUN(m, e.body + 4, idLen);
+      types[id] = heifType(m, e.body + 4 + idLen + 2);
+    });
+    var thumbId = 0;
+    for (var t = 0; t < thumbs.length; t++) { if (types[thumbs[t]] === 'hvc1') { thumbId = thumbs[t]; break; } }
+    if (!thumbId) return null;
+
+    // 3) 위치(iloc) — 파일 안 절대 위치(construction_method 0)만 받는다
+    var lv = m[iloc.body], q = iloc.body + 4;
+    var offSize = m[q] >> 4, lenSize = m[q] & 15, baseSize = m[q + 1] >> 4;
+    var idxSize = (lv === 1 || lv === 2) ? (m[q + 1] & 15) : 0;
+    q += 2;
+    var count = lv < 2 ? heifU16(m, q) : heifU32(m, q);
+    q += lv < 2 ? 2 : 4;
+    var extents = null;
+    for (var c = 0; c < count && q < iloc.end; c++) {
+      var id = lv < 2 ? heifU16(m, q) : heifU32(m, q);
+      q += lv < 2 ? 2 : 4;
+      var method = 0;
+      if (lv === 1 || lv === 2) { method = heifU16(m, q) & 15; q += 2; }
+      q += 2; // data_reference_index
+      var base = heifUN(m, q, baseSize); q += baseSize;
+      var ec = heifU16(m, q); q += 2;
+      var list = [];
+      for (var e2 = 0; e2 < ec; e2++) {
+        q += idxSize;
+        var off = heifUN(m, q, offSize); q += offSize;
+        var len = heifUN(m, q, lenSize); q += lenSize;
+        list.push([base + off, len]);
+      }
+      if (id === thumbId) { extents = (method === 0) ? list : null; break; }
+    }
+    if (!extents || !extents.length) return null;
+    var total = 0;
+    extents.forEach(function (x) { total += x[1]; });
+    if (!(total > 0) || total > HEIF_THUMB_MAX) return null;
+
+    // 4) 속성(ipco) 중 썸네일에 붙은 것(ipma) — 순서·필수 표시 그대로
+    var pk = heifBoxes(m, iprp.body, iprp.end);
+    var ipco = heifFind(pk, 'ipco'), ipma = heifFind(pk, 'ipma');
+    if (!ipco || !ipma) return null;
+    var props = heifBoxes(m, ipco.body, ipco.end);
+    var mv = m[ipma.body], flags = m[ipma.body + 3], p = ipma.body + 4;
+    var entries = heifU32(m, p); p += 4;
+    var out = null;
+    for (var k = 0; k < entries && p < ipma.end; k++) {
+      var iid = mv < 1 ? heifU16(m, p) : heifU32(m, p);
+      p += mv < 1 ? 2 : 4;
+      var na = m[p]; p += 1;
+      var assoc = [];
+      for (var a = 0; a < na; a++) {
+        var val, idx, ess;
+        if (flags & 1) { val = heifU16(m, p); p += 2; idx = val & 0x7fff; ess = !!(val & 0x8000); }
+        else { val = m[p]; p += 1; idx = val & 0x7f; ess = !!(val & 0x80); }
+        assoc.push([idx, ess]);
+      }
+      if (iid === thumbId) { out = assoc; break; }
+    }
+    if (!out) return null;
+    var propBytes = [], essential = [], hasHvcc = false;
+    for (var j = 0; j < out.length; j++) {
+      var pr = props[out[j][0] - 1];
+      if (!out[j][0] || !pr) return null;
+      if (pr.type === 'hvcC') hasHvcc = true;
+      propBytes.push(m.subarray(pr.start, pr.end));
+      essential.push(out[j][1]);
+    }
+    if (!hasHvcc || propBytes.length > 120) return null;
+    return { extents: extents, props: propBytes, essential: essential, size: total };
+  }
+
+  /* 상자 하나: [size(4) type(4) ...parts] */
+  function heifBox(type, parts) {
+    var len = 8;
+    parts.forEach(function (x) { len += x.length; });
+    var out = new Uint8Array(len);
+    out[0] = (len >>> 24) & 255; out[1] = (len >>> 16) & 255; out[2] = (len >>> 8) & 255; out[3] = len & 255;
+    for (var i = 0; i < 4; i++) out[4 + i] = type.charCodeAt(i);
+    var p = 8;
+    parts.forEach(function (x) { out.set(x, p); p += x.length; });
+    return out;
+  }
+  function heifBytes(list) { return new Uint8Array(list); }
+  function heifU32Bytes(v) { return [(v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255]; }
+
+  /* 썸네일 정보 + 썸네일 데이터 → 썸네일 한 장짜리 HEIF 파일(Uint8Array, item_ID 1) */
+  function buildThumbHeif(info, data) {
+    var ftyp = heifBox('ftyp', [heifBytes([104, 101, 105, 99, 0, 0, 0, 0, 109, 105, 102, 49, 104, 101, 105, 99])]); // heic · mif1 heic
+    var hdlr = heifBox('hdlr', [heifBytes([0, 0, 0, 0, 0, 0, 0, 0, 112, 105, 99, 116, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])]);
+    var pitm = heifBox('pitm', [heifBytes([0, 0, 0, 0, 0, 1])]);
+    var infe = heifBox('infe', [heifBytes([2, 0, 0, 0, 0, 1, 0, 0, 104, 118, 99, 49, 0])]); // v2 · id 1 · 'hvc1'
+    var iinf = heifBox('iinf', [heifBytes([0, 0, 0, 0, 0, 1]), infe]);
+    var ipco = heifBox('ipco', info.props);
+    var assoc = [0, 0, 0, 0].concat(heifU32Bytes(1), [0, 1, info.props.length]);
+    info.essential.forEach(function (ess, i) { assoc.push((ess ? 0x80 : 0) | (i + 1)); });
+    var ipma = heifBox('ipma', [heifBytes(assoc)]);
+    var iprp = heifBox('iprp', [ipco, ipma]);
+    // iloc v0 · offset/length 4바이트 · base 없음 · item 1개 · extent 1개(오프셋은 아래에서 채운다)
+    var ilocBody = heifBytes([0, 0, 0, 0, 0x44, 0x00, 0, 1, 0, 1, 0, 0, 0, 1].concat([0, 0, 0, 0], heifU32Bytes(data.length)));
+    var iloc = heifBox('iloc', [ilocBody]);
+    var meta = heifBox('meta', [heifBytes([0, 0, 0, 0]), hdlr, pitm, iinf, iprp, iloc]);
+    var offset = ftyp.length + meta.length + 8;
+    var ilocAt = ftyp.length + meta.length - iloc.length; // iloc은 meta의 마지막 상자
+    var mdat = heifBox('mdat', [data]);
+    var out = new Uint8Array(ftyp.length + meta.length + mdat.length);
+    out.set(ftyp, 0);
+    out.set(meta, ftyp.length);
+    out.set(mdat, ftyp.length + meta.length);
+    out.set(heifU32Bytes(offset), ilocAt + 8 + 14); // 상자 머리 8 + (FullBox 4 · 크기 2 · 개수 2 · id 2 · dref 2 · extent 수 2)
+    return out;
+  }
+
+  /* HEIC 파일 → 썸네일만 담은 작은 HEIF 바이트(Uint8Array) 또는 null */
+  function extractHeifThumb(file) {
+    if (!file || typeof Uint8Array !== 'function') return Promise.resolve(null);
+    return readHeifMeta(file).then(function (m) {
+      if (!m) return null;
+      var info = heifThumbInfo(m);
+      if (!info) return null;
+      return Promise.all(info.extents.map(function (x) {
+        return readSliceBuffer(file, x[0], x[0] + x[1]);
+      })).then(function (bufs) {
+        var data = new Uint8Array(info.size), p = 0;
+        for (var i = 0; i < bufs.length; i++) {
+          if (!bufs[i]) return null;
+          var part = new Uint8Array(bufs[i]);
+          if (part.length !== info.extents[i][1]) return null;
+          data.set(part, p);
+          p += part.length;
+        }
+        return buildThumbHeif(info, data);
+      });
+    }).then(null, function () { return null; });
+  }
+
+  /* 그린 그림(ImageBitmap) → 화면용 blob:(없으면 data:) 주소 */
+  function bitmapToUrl(bitmap) {
+    return new Promise(function (resolve) {
+      var w = bitmap && (bitmap.width || 0), h2 = bitmap && (bitmap.height || 0);
+      if (!w || !h2 || !document.createElement) { resolve(''); return; }
+      var canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h2;
+      var ctx = canvas.getContext && canvas.getContext('2d');
+      if (!ctx) { resolve(''); return; }
+      ctx.drawImage(bitmap, 0, 0);
+      try { if (typeof bitmap.close === 'function') bitmap.close(); } catch (e) { /* 무시 */ }
+      if (typeof canvas.toBlob === 'function') {
+        try {
+          canvas.toBlob(function (blob) { resolve(blob ? objectUrlOf(blob) : ''); }, 'image/jpeg', 0.85);
+          return;
+        } catch (e2) { /* 아래로 */ }
+      }
+      try { resolve(String(canvas.toDataURL('image/jpeg', 0.85) || '')); } catch (e3) { resolve(''); }
+    });
+  }
+
+  /* HEIC 파일 → 내장 HEVC 썸네일을 디코딩한 화면용 주소(없으면 ''). heic-to가 필요하다. */
+  function extractHevcThumb(file) {
+    return extractHeifThumb(file).then(function (bytes) {
+      if (!bytes) return '';
+      return loadHeicFastLib().then(function (lib) {
+        if (typeof lib !== 'function' || typeof root.Blob !== 'function') return '';
+        return lib({ blob: new root.Blob([bytes], { type: 'image/heic' }), type: 'bitmap' }).then(bitmapToUrl);
+      });
+    }).then(null, function () { return ''; });
+  }
+
   /* 사진 한 장을 1600px 이하 WebP/JPEG data URL로 만든다.
      0) v1.8.28: HEIC가 아닌 일반 사진은 파일을 base64 문자열로 읽지 않고
         URL.createObjectURL로 바로 디코딩한다(원본의 약 1.33배 문자열을 만들지 않아
@@ -918,7 +1211,7 @@
         });
       }
     }
-    if (heic) return prepareHeic(file, onConvert); // v1.8.46: base64 없이 직접 읽기 → heic-to → heic2any
+    if (heic) return prepareHeic(file, onConvert, opts && opts.thumbFirst); // v1.8.46: base64 없이 직접 읽기 → heic-to → heic2any
     return preparePhotoData(file, false, onConvert);
   }
 
@@ -1210,7 +1503,13 @@
     var file = slot.file;
     /* v1.8.46: 썸네일 찾기가 끝나는 시점을 slot.thumbDone으로 남긴다 —
        상대에게 미리보기를 먼저 보낼 때(sendNotePreview) 이것을 잠깐 기다린다. */
-    slot.thumbDone = extractEmbeddedJpeg(file).then(function (url) {
+    /* v1.8.47: HEIC를 직접 못 읽는 브라우저(안드로이드 크롬 등)는 먼저 HEIF 규격의 HEVC 썸네일을
+       꺼내 디코딩한다(갤럭시 HEIC는 JPEG 썸네일이 없다). 없거나 실패하면 예전처럼 JPEG 조각을 찾는다. */
+    var hevcFirst = !(heicNative === true || likelyNativeHeic());
+    var first = hevcFirst ? extractHevcThumb(file) : Promise.resolve('');
+    slot.thumbDone = first.then(function (url) {
+      return url || extractEmbeddedJpeg(file);
+    }).then(function (url) {
       if (!url) return '';
       if (slot.dropped || slot.settled || slot.state !== 'converting' || slot.src) {
         revokeObjectUrl(url);
@@ -1293,6 +1592,9 @@
           h('span', { text: '⏳' })
         ]));
       }
+      /* v1.8.47: HEIC 썸네일이 이미 보이면 '변환 중' 배지·흐림 없이 그대로 보여 준다
+         (고화질 변환은 뒤에서 계속되고, 그동안 전송도 막지 않는다). */
+      if (converting && slot.thumbUrl && slot.src === slot.thumbUrl && !slot.broken) converting = false;
       if (converting) kids.push(h('span', { className: 'strip-badge', text: '변환 중' }));
       kids.push(h('button', {
         className: 'photo-remove',
@@ -1341,6 +1643,8 @@
     }, function (i) {
       return {
         blobUrl: (slots[i] && slots[i].objectUrl) || '',
+        thumbFirst: (slots[i] && slots[i].thumbDone) || null, // v1.8.47: 썸네일 디코딩을 먼저 끝내게
+
         onConvert: function () {
           var slot = slots[i];
           if (slot && !slot.dropped) { slot.state = 'converting'; renderNotePhotoStrip(); }
