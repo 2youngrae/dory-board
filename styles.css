@@ -928,6 +928,8 @@ main {
 /* v1.8.21: 이모지 고르개가 열려 있는 동안에는 목록 아래에 여유를 둔다.
    맨 아래 쪽지의 고르개도 입력줄(.chat-composer) 위로 끝까지 올라와 온전히 보이게. */
 .chat.has-picker { padding-bottom: 18px; }
+/* v1.8.51: 보관함에서 불러온 쪽지는 읽기 전용 */
+.msg.archived .msg-react { pointer-events: none; }
 .chat-day { display: flex; justify-content: center; margin: 8px 0 2px; }
 .chat-day span {
   font-size: 11px;

@@ -1,5 +1,5 @@
 -- ============================================================
---  우리 보드 (couple-board) · Supabase 스키마 v1.8.14
+--  우리 보드 (couple-board) · Supabase 스키마 v1.8.48
 --
 --  사용법
 --   1) https://supabase.com 에서 무료 프로젝트를 만든다 (2분)
@@ -199,6 +199,29 @@ grant select, insert, delete on public.push_photos to service_role;
 --   );
 -- $cron$);
 --
+-- 7-d) 안 쓰는 사진 정리 (v1.8.49) -------------------------
+--  지운 항목·바꾼 사진처럼 보드 어디에서도 쓰지 않는 board-photos 파일을
+--  Edge Function cleanup-photos 가 하루 한 번 지웁니다(올린 지 7일 지난 것만).
+--  먼저 한 번 dry_run 으로 지울 목록을 확인해 보세요:
+--    select net.http_post(url := 'https://<PROJECT_REF>.supabase.co/functions/v1/cleanup-photos',
+--      headers := jsonb_build_object('Content-Type','application/json','Authorization','Bearer <ANON_KEY>'),
+--      body := '{"dry_run":true}'::jsonb);
+--    select status_code, content from net._http_response order by created desc limit 1;
+--
+-- select cron.unschedule('dory-photo-cleanup')
+--   where exists (select 1 from cron.job where jobname = 'dory-photo-cleanup');
+-- select cron.schedule('dory-photo-cleanup', '17 19 * * *', $cron$   -- 매일 04:17 KST(19:17 UTC)
+--   select net.http_post(
+--     url     := 'https://<PROJECT_REF>.supabase.co/functions/v1/cleanup-photos',
+--     headers := jsonb_build_object(
+--       'Content-Type', 'application/json',
+--       'Authorization', 'Bearer <ANON_KEY>'
+--     ),
+--     body    := '{}'::jsonb,
+--     timeout_milliseconds := 30000
+--   );
+-- $cron$);
+--
 --  확인: select jobname, schedule, active from cron.job;
 --       select status, return_message, start_time from cron.job_run_details order by start_time desc limit 5;
 -- 9) 앱이 쓰는 함수(RPC) — v1.8.14 보안 잠금 ----------------
@@ -312,17 +335,78 @@ begin
 end;
 $fn$;
 
+-- 9-b) 충돌 감지 저장 (v1.8.48) ------------------------------
+--  dory_upsert_board는 무조건 덮어써서, 두 폰이 거의 동시에 저장하면
+--  먼저 저장한 쪽의 변경이 사라질 수 있었습니다.
+--  이 함수는 '내가 읽었던 updated_at(p_expected)'이 서버 값과 같을 때만 저장합니다.
+--  · p_expected가 null이면 방이 아직 없을 때만 새로 만듭니다.
+--  · 다르면 저장하지 않고 conflict = true와 서버의 현재 updated_at을 돌려줍니다.
+--    앱은 그때 서버 보드를 다시 받아 합친 뒤 다시 저장합니다.
+--  · UPDATE ... WHERE updated_at = p_expected 는 행 잠금 뒤 조건을 다시 보므로
+--    동시에 들어온 두 저장 중 하나만 성공합니다.
+--  예전 앱을 위해 dory_upsert_board는 그대로 둡니다.
+create or replace function public.dory_upsert_board_if(
+  p_room text, p_data jsonb, p_updated_by text default null, p_expected text default null
+)
+returns table (updated_at timestamptz, conflict boolean)
+language plpgsql
+security definer
+set search_path = public
+as $fn$
+#variable_conflict use_column
+declare
+  v_expected timestamptz;
+  v_stamp    timestamptz;
+begin
+  if p_room is null or btrim(p_room) = '' then
+    raise exception 'dory: room is required' using errcode = '22023';
+  end if;
+  if p_data is null then
+    raise exception 'dory: data is required' using errcode = '22023';
+  end if;
+  if p_expected is not null and btrim(p_expected) <> '' then
+    v_expected := p_expected::timestamptz;
+  end if;
+
+  if v_expected is null then
+    insert into public.couple_board as cb (room, data, updated_by, updated_at)
+    values (p_room, p_data, p_updated_by, now())
+    on conflict (room) do nothing
+    returning cb.updated_at into v_stamp;
+  else
+    update public.couple_board as cb
+       set data = p_data, updated_by = p_updated_by, updated_at = now()
+     where cb.room = p_room and cb.updated_at = v_expected
+    returning cb.updated_at into v_stamp;
+  end if;
+
+  if v_stamp is not null then
+    return query select v_stamp, false;
+    return;
+  end if;
+
+  -- 저장하지 않았다: 그 사이 다른 기기가 저장했거나(또는 방이 사라졌다)
+  return query
+    select cb.updated_at, true from public.couple_board cb where cb.room = p_room;
+  if not found then
+    return query select null::timestamptz, true;
+  end if;
+end;
+$fn$;
+
 revoke all on function public.dory_get_board_stamp(text) from public;
 revoke all on function public.dory_get_board(text) from public;
 revoke all on function public.dory_upsert_board(text, jsonb, text) from public;
 revoke all on function public.dory_upsert_push_sub(text, text, text, text, text) from public;
 revoke all on function public.dory_delete_push_sub(text, text) from public;
+revoke all on function public.dory_upsert_board_if(text, jsonb, text, text) from public;
 
 grant execute on function public.dory_get_board_stamp(text) to anon, authenticated;
 grant execute on function public.dory_get_board(text) to anon, authenticated;
 grant execute on function public.dory_upsert_board(text, jsonb, text) to anon, authenticated;
 grant execute on function public.dory_upsert_push_sub(text, text, text, text, text) to anon, authenticated;
 grant execute on function public.dory_delete_push_sub(text, text) to anon, authenticated;
+grant execute on function public.dory_upsert_board_if(text, jsonb, text, text) to anon, authenticated;
 
 --  확인: anon으로 표를 직접 읽으면 거절되고(빈 결과·권한 오류), 함수는 동작한다.
 --    select * from public.dory_get_board('테스트-방');
@@ -359,6 +443,231 @@ from storage.buckets where id = 'board-photos';
 
 -- 확인: anon으로 목록을 보려 하면 거절되어야 합니다(빈 결과·권한 오류 모두 정상).
 --   select * from storage.objects where bucket_id = 'board-photos' limit 1;
+
+-- ============================================================
+-- 11) 오래된 쪽지 보관함 (v1.8.51) ----------------------------
+--  쪽지가 쌓일수록 보드 JSON이 커져, 저장·동기화마다 통째로 오가는 양이 늘어납니다.
+--  최근 쪽지만 보드에 두고 오래된 쪽지는 이 표에 한 행씩 옮겨 둡니다.
+--  · 보드에 남기는 것: 최근 p_keep_count개(기본 500) 또는 최근 p_keep_days일(기본 90일) 중 더 많은 쪽.
+--  · 보드에는 기준 시각 data.notesArchive.before 만 남고, 앱은 그보다 먼저 쓴 쪽지를
+--    보드에서 늘 뺍니다(상대 폰에 남은 쪽지가 합치기로 되살아나지 않게).
+--  · 채팅 탭 맨 위 '이전 대화 더 보기'가 dory_get_archived_notes로 100개씩 불러옵니다(읽기 전용).
+--  · 옮기기는 보드 행을 잠근 채 한 번에 하므로 중간에 쪽지가 사라지지 않습니다.
+--  · 앱(anon)은 표를 직접 읽거나 쓰지 못하고 아래 두 함수만 부릅니다.
+
+create table if not exists public.couple_board_notes_archive (
+  room        text        not null,
+  id          text        not null,
+  created_at  bigint      not null,   -- 쪽지 createdAt(ms)
+  data        jsonb       not null,   -- 쪽지 한 건(앱 형식 그대로)
+  archived_at timestamptz not null default now(),
+  primary key (room, id)
+);
+
+comment on table public.couple_board_notes_archive is '우리 보드: 보드에서 옮긴 오래된 쪽지(한 행 = 쪽지 한 건)';
+
+create index if not exists couple_board_notes_archive_room_time_idx
+  on public.couple_board_notes_archive (room, created_at desc);
+
+alter table public.couple_board_notes_archive enable row level security;
+revoke all on public.couple_board_notes_archive from anon, authenticated;
+grant select, insert, update, delete on public.couple_board_notes_archive to service_role;
+
+create or replace function public.dory_archive_notes(
+  p_room text, p_keep_count int default 500, p_keep_days int default 90
+)
+returns table (moved int, archive_before bigint, updated_at timestamptz)
+language plpgsql
+security definer
+set search_path = public
+as $fn$
+#variable_conflict use_column
+declare
+  v_data    jsonb;
+  v_notes   jsonb;
+  v_keep    int := greatest(coalesce(p_keep_count, 500), 100);
+  v_days    int := greatest(coalesce(p_keep_days, 90), 30);
+  v_since   bigint := (extract(epoch from now()) * 1000)::bigint - v_days::bigint * 86400000;
+  v_old     bigint;
+  v_cut     bigint;
+  v_moved   int := 0;
+  v_stale   int := 0;
+  v_stamp   timestamptz;
+begin
+  if p_room is null or btrim(p_room) = '' then
+    raise exception 'dory: room is required' using errcode = '22023';
+  end if;
+
+  select cb.data, cb.updated_at into v_data, v_stamp
+    from public.couple_board cb where cb.room = p_room for update;
+  if not found then
+    return query select 0, 0::bigint, null::timestamptz;
+    return;
+  end if;
+
+  v_notes := case when jsonb_typeof(v_data->'notes') = 'array' then v_data->'notes' else '[]'::jsonb end;
+  v_old := case when jsonb_typeof(v_data->'notesArchive'->'before') = 'number'
+                then floor((v_data->'notesArchive'->>'before')::numeric)::bigint else 0 end;
+
+  -- 남길 쪽지 중 가장 오래된 것의 시각 = 새 기준. (지운 쪽지는 세지 않는다)
+  select min(t) into v_cut from (
+    select floor((n->>'createdAt')::numeric)::bigint as t,
+           row_number() over (order by floor((n->>'createdAt')::numeric)::bigint desc) as rk
+      from jsonb_array_elements(v_notes) n
+     where jsonb_typeof(n) = 'object'
+       and coalesce((n->>'deleted')::boolean, false) = false
+       and jsonb_typeof(n->'createdAt') = 'number'
+  ) k
+  where k.rk <= v_keep or k.t >= v_since;
+
+  -- 쪽지가 기준 개수보다 적으면(모두 남김) 옮길 것이 없다.
+  if v_cut is null or (select count(*) from jsonb_array_elements(v_notes) n
+                        where jsonb_typeof(n) = 'object'
+                          and coalesce((n->>'deleted')::boolean, false) = false) <= v_keep then
+    v_cut := v_old;
+  end if;
+  v_cut := greatest(coalesce(v_cut, 0), v_old);
+  if v_cut <= 0 then
+    return query select 0, 0::bigint, v_stamp;
+    return;
+  end if;
+
+  -- 기준보다 먼저 쓴, 지우지 않은 쪽지를 보관함으로(이미 있으면 더 새 것으로)
+  with old as (
+    select n
+      from jsonb_array_elements(v_notes) n
+     where jsonb_typeof(n) = 'object'
+       and coalesce((n->>'deleted')::boolean, false) = false
+       and jsonb_typeof(n->'createdAt') = 'number'
+       and floor((n->>'createdAt')::numeric)::bigint < v_cut
+       and coalesce(n->>'id', '') <> ''
+  ), ins as (
+    insert into public.couple_board_notes_archive as a (room, id, created_at, data)
+    select p_room, n->>'id', floor((n->>'createdAt')::numeric)::bigint, n from old
+    on conflict (room, id) do update
+      set data = excluded.data, archived_at = now()
+      where coalesce((excluded.data->>'updatedAt')::numeric, 0) >= coalesce((a.data->>'updatedAt')::numeric, 0)
+    returning 1
+  )
+  select count(*) into v_moved from ins;
+
+  -- 아무것도 옮기지 않았으면 기준을 앞당기지 않는다.
+  if v_moved = 0 then
+    v_cut := v_old;
+  end if;
+  -- 기준보다 먼저 쓴 쪽지가 보드에 남아 있는지(예전 앱이 되살린 쪽지·오래된 삭제 기록)
+  select count(*) into v_stale
+    from jsonb_array_elements(v_notes) n
+   where jsonb_typeof(n) = 'object'
+     and jsonb_typeof(n->'createdAt') = 'number'
+     and floor((n->>'createdAt')::numeric)::bigint < v_cut;
+  if v_moved = 0 and v_stale = 0 then
+    return query select 0, v_old, v_stamp;   -- 바꿀 것이 없으면 보드를 건드리지 않는다
+    return;
+  end if;
+
+  -- 보드에서 기준보다 먼저 쓴 쪽지(지운 기록 포함)를 빼고 기준을 적는다.
+  update public.couple_board as cb
+     set data = jsonb_set(
+                  jsonb_set(cb.data, '{notes}', coalesce((
+                    select jsonb_agg(n order by ord)
+                      from jsonb_array_elements(v_notes) with ordinality as e(n, ord)
+                     where not (jsonb_typeof(n) = 'object'
+                                and jsonb_typeof(n->'createdAt') = 'number'
+                                and floor((n->>'createdAt')::numeric)::bigint < v_cut)
+                  ), '[]'::jsonb)),
+                  '{notesArchive}', jsonb_build_object('before', v_cut)),
+         updated_at = now()
+   where cb.room = p_room
+  returning cb.updated_at into v_stamp;
+
+  return query select v_moved, v_cut, v_stamp;
+end;
+$fn$;
+
+create or replace function public.dory_get_archived_notes(p_room text, p_before bigint, p_limit int default 100)
+returns table (data jsonb)
+language plpgsql
+stable
+security definer
+set search_path = public
+as $fn$
+#variable_conflict use_column
+begin
+  if p_room is null or btrim(p_room) = '' then
+    raise exception 'dory: room is required' using errcode = '22023';
+  end if;
+  return query
+    select a.data
+      from public.couple_board_notes_archive a
+     where a.room = p_room and a.created_at < coalesce(p_before, 9223372036854775807)
+     order by a.created_at desc
+     limit least(greatest(coalesce(p_limit, 100), 1), 200);
+end;
+$fn$;
+
+revoke all on function public.dory_archive_notes(text, int, int) from public;
+revoke all on function public.dory_get_archived_notes(text, bigint, int) from public;
+grant execute on function public.dory_archive_notes(text, int, int) to anon, authenticated;
+grant execute on function public.dory_get_archived_notes(text, bigint, int) to anon, authenticated;
+
+-- ============================================================
+-- 12) 예약 알림 대상만 골라 주는 함수 (v1.8.54) -----------------
+--  send-due-reminders 는 1분마다 돌며, 예전에는 모든 방의 보드 JSON을 통째로 받아
+--  (하루 1,440번) 함수 안에서 알림 시각이 지난 할 일을 찾았습니다.
+--  이 함수는 그 일을 DB 안에서 해서, 보낼 차례인 할 일 몇 줄만 돌려줍니다.
+--  · 대상: 할 일(shopping) 중 완료·삭제되지 않았고, remindAt 이 지금 이전이며,
+--    todo_reminder_log 에 아직 기록이 없는 것(이미 보냈거나 너무 늦어 기록만 한 것은 제외).
+--  · service_role 전용입니다(앱 anon 키로는 부를 수 없음).
+--  · 아직 실행하지 않았으면 send-due-reminders 가 예전 방식(보드 전체 읽기)으로 동작합니다.
+
+create or replace function public.dory_try_timestamptz(p text)
+returns timestamptz
+language plpgsql
+stable
+set search_path = public
+as $fn$
+begin
+  if p is null or btrim(p) = '' then return null; end if;
+  return p::timestamptz;
+exception when others then
+  return null;   -- 깨진 시각은 알림 대상이 아니다(예전 함수의 Date.parse 실패와 같음)
+end;
+$fn$;
+
+create or replace function public.dory_due_reminders(p_now timestamptz default now(), p_limit int default 500)
+returns table (room text, todo_id text, title text, memo text, remind_at timestamptz, target_user text)
+language sql
+stable
+security definer
+set search_path = public
+as $fn$
+  select cb.room,
+         coalesce(x->>'id', ''),
+         left(coalesce(x->>'name', ''), 80),
+         left(coalesce(x->>'memo', ''), 120),
+         t.ts,
+         left(coalesce(nullif(x->>'remindTo', ''), '모두'), 20)
+    from public.couple_board cb
+    cross join lateral jsonb_array_elements(
+      case when jsonb_typeof(cb.data->'shopping') = 'array' then cb.data->'shopping' else '[]'::jsonb end) x
+    cross join lateral (select public.dory_try_timestamptz(x->>'remindAt') as ts) t
+   where jsonb_typeof(x) = 'object'
+     and coalesce(x->>'deleted', '') in ('', 'false', '0')
+     and coalesce(x->>'done', '') in ('', 'false', '0')
+     and t.ts is not null
+     and t.ts <= p_now
+     and not exists (
+       select 1 from public.todo_reminder_log l
+        where l.room = cb.room and l.todo_id = coalesce(x->>'id', '') and l.remind_at = t.ts)
+   order by t.ts
+   limit greatest(1, least(coalesce(p_limit, 500), 2000));
+$fn$;
+
+revoke all on function public.dory_try_timestamptz(text) from public;
+revoke all on function public.dory_due_reminders(timestamptz, int) from public, anon, authenticated;
+grant execute on function public.dory_try_timestamptz(text) to service_role;
+grant execute on function public.dory_due_reminders(timestamptz, int) to service_role;
 
 -- ============================================================
 --  보안 참고 (꼭 읽어 주세요)

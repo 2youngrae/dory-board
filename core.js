@@ -975,7 +975,32 @@
     out.versions = normVersions(raw.versions);
     // 쪽지 읽음 시각(사용자별). 없거나 깨진 값은 빈 값으로 두고 나머지는 살린다.
     out.chatRead = normChatRead(raw.chatRead);
+    // v1.8.51: 쪽지 보관 기준 — 이 시각보다 먼저 쓴 쪽지는 서버 보관함에 있다(보드에서 뺀다).
+    var before = archiveBefore(raw);
+    if (before) {
+      out.notesArchive = { before: before };
+      out.notes = dropArchivedNotes(out.notes, before);
+    }
     return out;
+  }
+
+  /* ---------- 쪽지 보관함 (v1.8.51) ----------
+     오래된 쪽지는 서버 함수 dory_archive_notes가 보드에서 빼서 따로 보관한다.
+     보드에는 기준 시각 notesArchive.before만 남는다. 두 폰의 보드를 합칠 때
+     (항목 합집합) 상대 폰에 남은 오래된 쪽지가 되살아나지 않도록, 이 시각보다 먼저 쓴
+     쪽지는 언제나 보드에서 뺀다. 기준은 늘 더 늦은 쪽으로만 움직인다. */
+  function archiveBefore(b) {
+    var a = b && b.notesArchive;
+    if (!a || typeof a !== 'object') return 0;
+    var t = Math.floor(num(a.before));
+    // 2020년 이후 · 지금부터 하루 뒤까지만 받는다(깨진 값이 쪽지를 모두 숨기지 않게)
+    if (!isFinite(t) || t < 1577836800000 || t > Date.now() + DAY) return 0;
+    return t;
+  }
+
+  function dropArchivedNotes(list, before) {
+    if (!before) return list || [];
+    return (list || []).filter(function (n) { return !n || num(n.createdAt) >= before; });
   }
 
   /* ---------- 병합 (항목 단위 최신 우선 + 30일 삭제 기록) ---------- */
@@ -1036,6 +1061,12 @@
     merged.versions = mergeVersions(base && base.versions, incoming && incoming.versions);
     // 쪽지 읽음 시각: 사용자별로 더 늦은 값을 남긴다(오래된 기기가 되돌리지 못하게).
     merged.chatRead = mergeChatRead(base && base.chatRead, incoming && incoming.chatRead);
+    // v1.8.51: 보관 기준은 더 늦은 쪽을 남기고, 그보다 먼저 쓴 쪽지는 합친 보드에서 뺀다.
+    var before = Math.max(archiveBefore(base), archiveBefore(incoming));
+    if (before) {
+      merged.notesArchive = { before: before };
+      merged.notes = dropArchivedNotes(merged.notes, before);
+    }
     return merged;
   }
 
@@ -1674,6 +1705,7 @@
     safePhotos: safePhotos,
     notePhotos: notePhotos,
     searchNotes: searchNotes,
+    archiveBefore: archiveBefore,
     safeNote: safeNote,
     photoEntries: photoEntries
   };

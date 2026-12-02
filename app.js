@@ -16,11 +16,12 @@
   var LS_THEME = 'couple-board:theme:v1'; // 화면 테마: system | light | dark (기본 system)
   var LS_WEATHER = 'couple-board:weather:v1'; // 헤더 날씨 캐시(좌표·기온·코드·시각)
   var LS_PUSH_USER = 'couple-board:push-user:v1'; // 알림 구독에 마지막으로 적어 둔 사용자 이름
+  var LS_ARCHIVE_TRY = 'couple-board:archive-try:v1'; // v1.8.51: 마지막으로 쪽지 보관을 시도한 시각
   var LS_OUTBOX = 'couple-board:outbox:v1'; // v1.8.24: 오프라인에서 보낸 쪽지의 전송 대기열
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.8.47';
+  var APP_VERSION = 'v1.8.56';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -556,7 +557,23 @@
     });
   }
 
-  /* 캔버스 한 번 그려서 data URL로 뽑기 (WebP 우선, 안 되면 JPEG) */
+  /* 캔버스 한 번 그려서 data URL로 뽑기 (WebP를 만들 수 있으면 WebP, 아니면 JPEG)
+     v1.8.55: 아이폰 사파리는 WebP로 저장하지 못해 toDataURL('image/webp')가 수 MB짜리 PNG를 만든다.
+     예전에는 그 PNG를 만들고 버린 뒤 JPEG를 다시 만들었고, 줄이는 단계마다 되풀이했다.
+     이제 처음 한 번 1×1 캔버스로 WebP를 만들 수 있는지 보고, 못 하면 곧바로 JPEG로 만든다.
+     (안드로이드 크롬은 WebP 그대로 — JPEG로 바꾸면 빨라지는 만큼 파일이 커져 이득이 없었다) */
+  var canWebp = null;
+  function webpEncodable() {
+    if (canWebp !== null) return canWebp;
+    canWebp = false;
+    try {
+      var c = document.createElement('canvas');
+      c.width = 1; c.height = 1;
+      canWebp = String(c.toDataURL('image/webp', 0.8) || '').indexOf('data:image/webp') === 0;
+    } catch (e) { canWebp = false; }
+    return canWebp;
+  }
+
   function drawPhoto(img, maxSide, quality) {
     var w = img.naturalWidth || img.width || 0;
     var h = img.naturalHeight || img.height || 0;
@@ -577,7 +594,9 @@
     } catch (e) { /* 무시 */ }
     ctx.drawImage(img, 0, 0, tw, th);
     var out = '';
-    try { out = String(canvas.toDataURL('image/webp', quality) || ''); } catch (e2) { out = ''; }
+    if (webpEncodable()) {
+      try { out = String(canvas.toDataURL('image/webp', quality) || ''); } catch (e2) { out = ''; }
+    }
     if (out.indexOf('data:image/webp') !== 0) {
       try { out = String(canvas.toDataURL('image/jpeg', quality) || ''); } catch (e3) { out = ''; }
     }
@@ -1300,6 +1319,272 @@
     }, function (err) {
       return { src: src, error: err && err.message === 'timeout' ? 'offline' : 'network' };
     });
+  }
+
+  /* ================= 보드 안 사진 → Storage로 옮기기 (v1.8.50) =================
+     v1.8.24 전에 붙인 사진과, 오프라인·업로드 실패로 data URL 그대로 들어간 사진은
+     보드 JSON 안에 base64로 남아 보드를 수백 KB로 키운다(저장·동기화마다 통째로 오간다).
+     동기화가 끝난 뒤 조용히 몇 장씩 올리고, 그 자리를 공개 주소로 바꾼다.
+     - 항목의 updatedAt은 건드리지 않는다. 그래서 그사이 상대가 고친 내용(더 새 updatedAt)을
+       덮어쓰지 않고, 시각이 같으면 core.mergeBoards의 문자열 비교에서 'https:'가 'data:'보다
+       커서 주소 쪽으로 수렴한다(두 기기가 같은 사진을 함께 옮겨도 한쪽으로 맞춰진다).
+     - 전송 대기열(outbox)의 쪽지는 그쪽이 올리므로 건드리지 않는다. 지운 항목도 건너뛴다.
+     - 올리는 사이 항목이 바뀌었으면(사진이 이미 다른 값) 바꾸지 않는다(올린 파일은 cleanup-photos가 정리).
+     - 네트워크·서버 실패면 10분 뒤에, 크기·형식 문제로 못 올리는 사진은 이 실행 동안 다시 시도하지 않는다. */
+  var MIGRATE_PER_RUN = 8;
+  var MIGRATE_RETRY_MS = 10 * 60 * 1000;
+  var MIGRATE_IDLE_MS = 60 * 1000;
+  var migrate = { busy: false, timer: 0, waitUntil: 0, skip: {}, moved: 0 };
+
+  function migrateKey(job) { return job.id + ':' + job.src.length + ':' + job.src.slice(-24); }
+
+  function inlinePhotoJobs() {
+    var jobs = [];
+    var pending = {};
+    var seen = {};
+    (outbox.items || []).forEach(function (e) { if (e && e.id) pending[e.id] = true; });
+    ['shopping', 'plans', 'notes'].forEach(function (sec) {
+      (board[sec] || []).forEach(function (it) {
+        if (!it || !it.id || it.deleted || pending[it.id]) return;
+        var list = sec === 'notes' ? C.notePhotos(it) : (it.photo ? [it.photo] : []);
+        list.forEach(function (src) {
+          if (!photoUploadable(src)) return;
+          var job = { sec: sec, id: it.id, src: src };
+          var k = migrateKey(job);
+          if (seen[k] || migrate.skip[k]) return;
+          seen[k] = true;
+          jobs.push(job);
+        });
+      });
+    });
+    return jobs;
+  }
+
+  function replaceInlinePhoto(job, url) {
+    var list = board[job.sec] || [];
+    for (var i = 0; i < list.length; i++) {
+      var it = list[i];
+      if (!it || it.id !== job.id) continue;
+      if (it.deleted) return false;
+      var hit = false;
+      if (it.photo === job.src) { it.photo = url; hit = true; }
+      if (Array.isArray(it.photos)) {
+        it.photos = it.photos.map(function (p) {
+          if (p === job.src) { hit = true; return url; }
+          return p;
+        });
+      }
+      return hit;
+    }
+    return false;
+  }
+
+  function migrateInlinePhotos() {
+    if (migrate.busy || !syncConfigured()) return Promise.resolve(0);
+    if (Date.now() < migrate.waitUntil) return Promise.resolve(0);
+    if (root.navigator && root.navigator.onLine === false) return Promise.resolve(0);
+    var jobs = inlinePhotoJobs();
+    if (!jobs.length) {
+      migrate.waitUntil = Date.now() + MIGRATE_IDLE_MS; // 옮길 것이 없으면 1분 동안 다시 훑지 않는다
+      return Promise.resolve(0);
+    }
+    jobs = jobs.slice(0, MIGRATE_PER_RUN);
+    migrate.busy = true;
+    var room = roomCode();
+    var moved = 0;
+    var i = 0;
+    function step() {
+      if (i >= jobs.length || roomCode() !== room) return Promise.resolve();
+      var job = jobs[i++];
+      return uploadPhoto(job.src).then(function (r) {
+        if (roomCode() !== room) return;
+        if (!r.error && C.isPhotoUrl(r.src)) {
+          if (replaceInlinePhoto(job, r.src)) moved++;
+          return step();
+        }
+        if (r.error === 'size' || r.error === 'invalid') {
+          migrate.skip[migrateKey(job)] = true; // 다시 해도 안 된다 — 다음 사진으로
+          return step();
+        }
+        migrate.waitUntil = Date.now() + MIGRATE_RETRY_MS; // 오프라인·네트워크·서버: 나중에
+      });
+    }
+    return step().then(function () {
+      migrate.busy = false;
+      if (moved && roomCode() === room) {
+        migrate.moved += moved;
+        saveData();
+        renderAll();
+        /* 네 구간 지문이 그대로라 '읽음만 바뀐 저장'(readOnly)으로 알려지면 상대가 내려받지 않는다.
+           지문을 잊어 바뀐 구간으로 알리고, '안 올린 변경 있음'으로 표시해 가벼운 확인(updated_at만)이
+           아니라 전체 확인 → 합치기 → 올리기를 타게 한 뒤 곧 올린다. */
+        sync.sigs = null;
+        sync.dirty = true;
+        schedulePush();
+      }
+      return moved;
+    }, function () {
+      migrate.busy = false;
+      migrate.waitUntil = Date.now() + MIGRATE_RETRY_MS;
+      return moved;
+    });
+  }
+
+  /* 동기화가 성공한 뒤 잠깐 쉬었다가 옮긴다(입력·화면 그리기와 겹치지 않게). */
+  function scheduleMigrate() {
+    if (migrate.timer || migrate.busy) return;
+    if (Date.now() < migrate.waitUntil) return;
+    migrate.timer = setTimeout(function () {
+      migrate.timer = 0;
+      migrateInlinePhotos();
+    }, 3000);
+  }
+
+  /* ================= 오래된 쪽지 보관함 (v1.8.51) =================
+     쪽지가 쌓일수록 보드가 커져 저장·동기화가 느려진다. 최근 500개(또는 최근 90일 중 더 많은 쪽)만
+     보드에 두고, 오래된 쪽지는 서버 함수 dory_archive_notes가 보관 표로 옮긴다.
+     - 옮기기는 서버가 보드 행을 잠근 채 한 번에 한다(이 기기는 부르기만 한다).
+     - 보드에는 기준 시각 notesArchive.before만 남고, core가 그보다 오래된 쪽지를 늘 뺀다.
+     - 채팅을 위로 올리면 맨 위에 닿기 전에 100개씩 미리 불러와 위에 붙인다(v1.8.52 버튼 없음,
+       v1.8.53 '불러오는 중'·'처음 대화' 표시도 없이 카톡처럼). 채팅 탭을 벗어나면 불러온 것을 비워
+       다시 들어오면 보드의 최근 쪽지만 보인다. 불러온 쪽지는 읽기 전용이다
+       (보드에 없으므로 꾹 누르기·답장·반응을 달지 않는다).
+     - 서버에 함수가 아직 없으면(schema.sql 11) 미실행) 조용히 아무것도 하지 않는다. */
+  var ARCHIVE_KEEP_COUNT = 500;
+  var ARCHIVE_KEEP_DAYS = 90;
+  var ARCHIVE_SLACK = 50;                      // 500개를 조금 넘었다고 매번 옮기지 않게
+  var ARCHIVE_CHECK_MS = 6 * 60 * 60 * 1000;   // 한 기기에서 6시간에 한 번만 시도
+  var ARCHIVE_PAGE = 100;
+  var archiveRun = { busy: false, missing: false };
+  var archiveView = { room: '', items: [], loading: false, done: false, error: '', failAt: 0 };
+  /* v1.8.53: 실패하면 조용히 두고, 3초 뒤부터 다시 스크롤하면 그때 다시 부른다. */
+  var ARCHIVE_SCROLL_RETRY_MS = 3000;
+  var ARCHIVE_AUTO_RETRY_MS = 10000; // 화면이 덜 차서 스크롤할 수 없을 때의 자동 재시도 간격
+
+  function archiveViewNow() {
+    var room = syncConfigured() ? roomCode() : '';
+    if (archiveView.room !== room) {
+      archiveView = { room: room, items: [], loading: false, done: false, error: '', failAt: 0 };
+    }
+    return archiveView;
+  }
+
+  function maybeArchiveNotes() {
+    if (archiveRun.busy || archiveRun.missing || !syncConfigured()) return Promise.resolve(0);
+    if (visible(board.notes).length <= ARCHIVE_KEEP_COUNT + ARCHIVE_SLACK) return Promise.resolve(0);
+    if (sync.dirty || sync.pushTimer || outbox.items.length) return Promise.resolve(0); // 안 올린 변경이 있으면 다음에
+    var last = Number(readLS(LS_ARCHIVE_TRY)) || 0;
+    if (Date.now() - last < ARCHIVE_CHECK_MS) return Promise.resolve(0);
+    writeLS(LS_ARCHIVE_TRY, String(Date.now()));
+    archiveRun.busy = true;
+    var room = roomCode();
+    return rpcCall('dory_archive_notes', {
+      p_room: room, p_keep_count: ARCHIVE_KEEP_COUNT, p_keep_days: ARCHIVE_KEEP_DAYS
+    }, 20000).then(function (res) {
+      archiveRun.busy = false;
+      if (isMissingFn(res)) { archiveRun.missing = true; return 0; }
+      var row = (res && res.ok && Array.isArray(res.data)) ? res.data[0] : null;
+      var moved = row ? (Number(row.moved) || 0) : 0;
+      // 서버 보드가 바뀌었으니 곧바로 받아 합친다(합치면서 오래된 쪽지가 이 기기 보드에서도 빠진다).
+      if (moved > 0 && roomCode() === room) syncNow({ silent: true, force: true });
+      return moved;
+    }, function () {
+      archiveRun.busy = false;
+      return 0;
+    });
+  }
+
+  /* 보관함에서 지금 보이는 가장 오래된 쪽지보다 앞선 100개를 불러와 채팅 맨 위에 붙인다. */
+  function loadOlderNotes() {
+    var av = archiveViewNow();
+    if (av.loading || av.done || !av.room) return Promise.resolve(0);
+    var before = av.items.length ? Number(av.items[0].createdAt) || 0 : C.archiveBefore(board);
+    if (!before) { av.done = true; return Promise.resolve(0); }
+    av.loading = true;
+    av.error = '';
+    return rpcCall('dory_get_archived_notes', {
+      p_room: av.room, p_before: before, p_limit: ARCHIVE_PAGE
+    }, 20000).then(function (res) {
+      if (archiveView !== av) return 0;   // 그사이 방이 바뀌었다
+      av.loading = false;
+      if (!res || !res.ok) {
+        av.error = isMissingFn(res) ? 'missing' : 'failed';
+        av.failAt = Date.now();
+        return 0;
+      }
+      var rows = Array.isArray(res.data) ? res.data : [];
+      var have = {};
+      av.items.forEach(function (x) { have[x.id] = true; });
+      var got = [];
+      rows.forEach(function (r) {
+        var raw = r && r.data;
+        if (!raw || typeof raw !== 'object') return;
+        var it = C.normalizeBoard({ notes: [raw] }).notes[0];
+        if (!it || it.deleted || have[it.id]) return;
+        it._archived = true;   // 화면 전용 표시(보드에는 들어가지 않는다)
+        have[it.id] = true;
+        got.push(it);
+      });
+      got.sort(function (a, b) { return (a.createdAt || 0) - (b.createdAt || 0); });
+      av.items = got.concat(av.items);
+      if (rows.length < ARCHIVE_PAGE) av.done = true;
+      if (got.length && ui.tab === 'notes') renderNotesKeepTop();
+      return got.length;
+    }, function () {
+      if (archiveView !== av) return 0;
+      av.loading = false;
+      av.error = 'failed';
+      av.failAt = Date.now();
+      return 0;
+    });
+  }
+
+  /* 위쪽에 쪽지를 붙여도 보던 자리가 그대로 보이게 스크롤을 맞춘다. */
+  function renderNotesKeepTop() {
+    var box = $id('noteList');
+    var h0 = box && typeof box.scrollHeight === 'number' ? box.scrollHeight : 0;
+    var t0 = box && typeof box.scrollTop === 'number' ? box.scrollTop : 0;
+    chatKeepScroll = true;
+    try { renderNotes(); } finally { chatKeepScroll = false; }
+    if (box && typeof box.scrollHeight === 'number') box.scrollTop = Math.max(0, box.scrollHeight - h0 + t0);
+  }
+
+  /* v1.8.53: 채팅 탭을 벗어나면 불러온 이전 대화를 비운다(다시 들어오면 보드의 최근 쪽지만). */
+  function resetArchiveView() {
+    var av = archiveViewNow();
+    if (!av.items.length && !av.done && !av.loading) return false;
+    archiveView = { room: av.room, items: [], loading: false, done: false, error: '', failAt: 0 };
+    renderNotes();
+    return true;
+  }
+
+  function archiveCanAutoLoad() {
+    if (ui.tab !== 'notes') return false;
+    if (String(ui.noteQuery || '').trim() || ui.searchOpen) return false; // 검색 중에는 부르지 않는다
+    var av = archiveViewNow();
+    if (!av.room || av.loading || av.done || av.error === 'missing') return false;
+    if (av.failAt && Date.now() - av.failAt < ARCHIVE_SCROLL_RETRY_MS) return false;
+    return !!C.archiveBefore(board);
+  }
+
+  /* 채팅 스크롤: 맨 위까지 화면 1.5개쯤 남으면 미리 부른다(맨 위에 닿을 즈음엔 이미 붙어 있게).
+     불러오는 중에는 다시 부르지 않고, 붙인 뒤에는 보던 자리가 아래로 밀려 자연히 멀어진다. */
+  function onChatScrollArchive() {
+    var box = $id('noteList');
+    if (!box || typeof box.scrollTop !== 'number') return;
+    var near = Math.max(600, (Number(box.clientHeight) || 0) * 1.5);
+    if (box.scrollTop > near) return;
+    if (!archiveCanAutoLoad()) return;
+    loadOlderNotes();
+  }
+
+  /* 쪽지가 적어 화면이 덜 차면 스크롤할 수 없으니, 그릴 때 바로 한 번 부른다(실패 뒤에는 10초 쉼). */
+  function archiveFillIfShort(box) {
+    if (!box || typeof box.scrollHeight !== 'number' || typeof box.clientHeight !== 'number') return;
+    if (!box.clientHeight || box.scrollHeight > box.clientHeight + 4) return;
+    if (!archiveCanAutoLoad()) return;
+    if (Date.now() - archiveView.failAt < ARCHIVE_AUTO_RETRY_MS) return;
+    setTimeout(function () { if (archiveCanAutoLoad()) loadOlderNotes(); }, 0);
   }
 
   /* 고르거나 찍은 사진 → 보드에 넣을 값(주소가 되면 주소, 안 되면 data URL). */
@@ -3406,7 +3691,11 @@
   /* 원본 쪽지로 스크롤 + 잠깐 강조(인용 블록·알림에서 이동할 때) */
   function scrollToNote(id) {
     var node = noteNode(id);
-    if (!node) { toast('그 채팅은 지워졌어요'); return false; }
+    if (!node) {
+      // v1.8.51: 보관함으로 옮긴 오래된 쪽지일 수 있다
+      toast(C.archiveBefore(board) ? '오래된 채팅이라 보관함에 있어요 · 위로 올리면 불러와요' : '그 채팅은 지워졌어요');
+      return false;
+    }
     var box = $id('noteList');
     if (node.scrollIntoView) {
       try { node.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
@@ -3625,19 +3914,22 @@
       bubbleKids.push(h('div', { className: 'msg-photos', attrs: { 'data-count': photos.length } },
         photos.map(function (src, idx) {
           if (!src) return photoWaitingTile(idx);
-          return photoThumb(src, it.author + ' 님 사진 ' + (idx + 1), photos, idx, !!live);
+          var tile = photoThumb(src, it.author + ' 님 사진 ' + (idx + 1), photos, idx, !!live);
+          return live ? tile : applyPhotoPlaceholder(tile, photoPlaceholderOf(it.id, idx)); // v1.8.55
         })));
     } else if (photos.length === 1) {
-      bubbleKids.push(photos[0]
+      var one = photos[0]
         ? photoThumb(photos[0], it.author + ' 님 사진', undefined, 0, !!live)
-        : photoWaitingTile(0));
+        : photoWaitingTile(0);
+      bubbleKids.push((!live && photos[0]) ? applyPhotoPlaceholder(one, photoPlaceholderOf(it.id, 0)) : one); // v1.8.55
     }
     if (it.text) bubbleKids.push(h('div', { className: 'body', text: it.text }));
     var bubble = h('div', { className: 'bubble' + (photos.length ? ' photo' : '') }, bubbleKids);
     /* v1.8.20: 꾹 누르면(0.45초) 이 쪽지의 이모지 고르개가 열린다.
        v1.8.30: 좌우로 밀면 답장 — 미는 동안 뒤에 ↩ 힌트가 보이도록 말풍선을 감싼다.
        v1.8.33: 아직 보드에 없는 전송 준비 중인 말풍선은 메뉴·답장을 달지 않는다. */
-    if (!live) bindBubbleLongPress(bubble, it.id);
+    // v1.8.51: 보관 쪽지는 보드에 없어 메뉴·답장·반응을 달지 않는다(읽기 전용).
+    if (!live && !it._archived) bindBubbleLongPress(bubble, it.id);
     var bubbleWrap = h('div', { className: 'bubble-wrap' }, [
       h('span', { className: 'msg-swipe-hint', text: '↩', attrs: { 'aria-hidden': 'true' } }),
       bubble
@@ -3648,7 +3940,7 @@
     kids.push(row);
     kids.push(renderNoteReactions(it));
     return h('div', {
-      className: 'msg ' + (mine ? 'mine' : 'theirs'),
+      className: 'msg ' + (mine ? 'mine' : 'theirs') + (it._archived ? ' archived' : ''),
       attrs: { 'data-note-id': it.id }
     }, kids);
   }
@@ -3660,7 +3952,16 @@
     renderReplyBar();
     prunePeerPreviews(); // v1.8.46: 진짜 쪽지가 이미 들어온 미리보기는 정리
     // 오래된 것부터 아래로 쌓는다(맨 아래가 최신).
-    var all = visible(board.notes).slice().sort(function (a, b) {
+    var all = visible(board.notes).slice();
+    /* v1.8.51: '이전 대화 더 보기'로 불러온 보관 쪽지(읽기 전용)도 같은 흐름에 시간 순서로 그린다. */
+    var av = archiveViewNow();
+    var hasArchive = !!(av.room && C.archiveBefore(board));
+    if (av.items.length) {
+      var inBoard = {};
+      all.forEach(function (x) { inBoard[x.id] = true; });
+      av.items.forEach(function (x) { if (!inBoard[x.id]) all.push(x); });
+    }
+    all.sort(function (a, b) {
       return (a.createdAt || 0) - (b.createdAt || 0);
     });
     var q = String(ui.noteQuery || '').trim();
@@ -3678,7 +3979,8 @@
     // 입력줄 위로 끝까지 올라와 온전히 보이게 한다(아래 .chat.has-picker 규칙).
     box.className = 'chat' + (list.length ? ' filled' : '') + (ui.reactOpen ? ' has-picker' : '');
     var count = $id('noteCount');
-    if (count) count.textContent = list.length ? list.length + '개' : '';
+    var shown = list.filter(function (x) { return !x._archived; }).length;
+    if (count) count.textContent = shown ? shown + '개' : '';
     var searchCount = $id('noteSearchCount');
     if (searchCount) searchCount.textContent = ui.searchOpen && q ? list.length + '건' : '';
 
@@ -3702,6 +4004,7 @@
     // v1.8.23: 상대가 입력 중이면 말풍선 흐름의 맨 끝에 '...' 말풍선을 붙인다(새 쪽지가 오면 자동 해제).
     renderTypingBubble();
     if (!chatKeepScroll) scrollChatToEnd();
+    if (!q && hasArchive) archiveFillIfShort(box); // v1.8.52
   }
 
   /* ================= 말풍선 1개만 붙이기·고치기 (v1.8.32) =================
@@ -3846,6 +4149,39 @@
   var peerPreviews = [];
   var PEER_PREVIEW_TTL = 180000;
 
+  /* v1.8.55: 미리보기 → 고화질로 바꿀 때 사진 칸이 잠깐 비지 않게, 미리보기를 칸의 배경으로 깔아 둔다.
+     고화질 그림이 다 내려받아지면 그 위를 덮는다. 쪽지 id별로 5분만 들고 있는다(화면 전용). */
+  var photoHolds = {};
+  var PHOTO_HOLD_TTL = 5 * 60 * 1000;
+
+  function holdPhotoPlaceholders(id, thumbs) {
+    var list = (thumbs || []).map(function (t) { return (t && C.isDataPhoto(t)) ? t : ''; });
+    if (!id || !list.some(function (t) { return !!t; })) return false;
+    var key = String(id);
+    if (photoHolds[key] && photoHolds[key].timer) clearTimeout(photoHolds[key].timer);
+    photoHolds[key] = {
+      thumbs: list,
+      timer: setTimeout(function () { delete photoHolds[key]; }, PHOTO_HOLD_TTL)
+    };
+    return true;
+  }
+
+  function photoPlaceholderOf(id, index) {
+    var hold = photoHolds[String(id || '')];
+    return (hold && hold.thumbs[index]) || '';
+  }
+
+  /* 사진 칸(.thumb)에 미리보기를 배경으로 깐다(그 위에 고화질 img가 그려진다). */
+  function applyPhotoPlaceholder(node, dataUrl) {
+    if (!node || !node.style || !dataUrl) return node;
+    try {
+      node.style.backgroundImage = 'url("' + dataUrl + '")';
+      node.style.backgroundSize = 'cover';
+      node.style.backgroundPosition = 'center';
+    } catch (e) { /* 무시 */ }
+    return node;
+  }
+
   function peerPreviewOf(id) {
     var want = String(id || '');
     if (!want) return null;
@@ -3861,6 +4197,7 @@
     if (!pv) return null;
     peerPreviews.splice(peerPreviews.indexOf(pv), 1);
     if (pv.timer) { clearTimeout(pv.timer); pv.timer = 0; }
+    holdPhotoPlaceholders(pv.id, pv.thumbs); // v1.8.55: 진짜 쪽지의 고화질이 뜰 때까지 밑에 깐다
     return pv;
   }
 
@@ -4020,9 +4357,10 @@
      - 보내는 것은 data:만이다(blob:은 절대 내보내지 않는 v1.8.33 규칙 그대로).
      - 받는 쪽은 미리보기를 보드·폰 저장·DB에 넣지 않는다(화면 전용).
      - 예전 버전 앱은 모르는 신호라 그냥 무시한다(지금처럼 진짜 쪽지만 받는다). */
-  var PREVIEW_SIDE = 320;          // 미리보기 긴 변(px)
-  var PREVIEW_QUALITY = 0.6;
-  var PREVIEW_MAX_LEN = 45000;     // 한 장 data URL 최대 길이(약 33KB)
+  /* v1.8.55: 미리보기를 320px → 640px로 키웠다(고화질이 오기 전에도 흐릿하지 않게).
+     한 신호 예산(PREVIEW_BUDGET)을 장수로 나눠, 넘치면 480 → 320 → 240px로 줄인다. */
+  var PREVIEW_STEPS = [[640, 0.7], [480, 0.62], [320, 0.6], [240, 0.5]];
+  var PREVIEW_MAX_LEN = 120000;    // 한 장 data URL 최대 길이(약 90KB)
   var PREVIEW_BUDGET = 180000;     // 한 신호에 싣는 사진 전체 길이(Realtime 메시지 한도보다 넉넉히 작게)
   var PREVIEW_WAIT = 800;          // 썸네일이 아직이면 이만큼만 기다리고 보낸다(ms)
 
@@ -4041,8 +4379,9 @@
     });
   }
 
-  /* 화면에 그릴 수 있는 주소(blob:·data:·https:) → 작은 미리보기 data URL. 못 하면 ''. */
-  function makePreviewData(src) {
+  /* 화면에 그릴 수 있는 주소(blob:·data:·https:) → 미리보기 data URL(maxLen 이하). 못 하면 ''. */
+  function makePreviewData(src, maxLen) {
+    var limit = Math.min(PREVIEW_MAX_LEN, Number(maxLen) > 0 ? Number(maxLen) : PREVIEW_MAX_LEN);
     return new Promise(function (resolve) {
       if (!src || !root.Image || !document.createElement) { resolve(''); return; }
       var img = new root.Image();
@@ -4057,11 +4396,13 @@
       img.onload = function () {
         var out = '';
         try {
-          out = drawPhoto(img, PREVIEW_SIDE, PREVIEW_QUALITY);
-          if (out.length > PREVIEW_MAX_LEN) out = drawPhoto(img, 240, 0.5);
+          for (var k = 0; k < PREVIEW_STEPS.length; k++) {
+            out = drawPhoto(img, PREVIEW_STEPS[k][0], PREVIEW_STEPS[k][1]);
+            if (out && out.length <= limit) break;
+          }
         } catch (e) { out = ''; }
         out = C.safePhoto(out);
-        finish((out && C.isDataPhoto(out) && out.length <= PREVIEW_MAX_LEN) ? out : '');
+        finish((out && C.isDataPhoto(out) && out.length <= limit) ? out : '');
       };
       img.onerror = function () { finish(''); };
       try { img.src = src; } catch (e) { finish(''); }
@@ -4069,12 +4410,12 @@
   }
 
   /* 칸 하나의 미리보기 data URL — HEIC면 내장 썸네일을 잠깐 기다린다. */
-  function slotPreviewData(slot) {
+  function slotPreviewData(slot, maxLen) {
     if (!slot || slot.failed || slot.dropped) return Promise.resolve('');
     var wait = (slot.heic && slot.thumbDone && !slot.src) ? slot.thumbDone : Promise.resolve('');
     return withTimeout(wait, PREVIEW_WAIT, '').then(function () {
       var src = (slot.src && !slot.broken) ? slot.src : '';
-      return src ? withTimeout(makePreviewData(src), 2000, '') : '';
+      return src ? withTimeout(makePreviewData(src, maxLen), 2500, '') : '';
     });
   }
 
@@ -4084,7 +4425,8 @@
     var slots = (entry.slots || []).filter(function (s) { return !!(s && !s.failed && !s.dropped); })
       .slice(0, C.NOTE_PHOTOS_MAX);
     if (!slots.length) return false;
-    Promise.all(slots.map(slotPreviewData)).then(function (thumbs) {
+    var each = Math.floor(PREVIEW_BUDGET / slots.length); // v1.8.55: 장수만큼 예산을 나눈다
+    Promise.all(slots.map(function (s) { return slotPreviewData(s, each); })).then(function (thumbs) {
       if (pendingSends.indexOf(entry) < 0) return; // 그사이 다 끝나 진짜 쪽지가 이미 갔다
       var used = 0;
       thumbs = thumbs.map(function (t) {
@@ -4093,6 +4435,7 @@
         return t;
       });
       if (!entry.text && !used) return;            // 보여 줄 것이 없다 — 진짜 쪽지를 기다리게 둔다
+      holdPhotoPlaceholders(entry.id, thumbs);     // v1.8.55: 내 화면도 고화질이 뜰 때까지 이걸 밑에 깐다
       var item = {
         id: entry.id, author: cfg.user, text: entry.text,
         createdAt: entry.createdAt, updatedAt: entry.createdAt
@@ -5813,7 +6156,48 @@
     };
   }
 
-  function pushRemote() {
+  /* v1.8.48: 충돌 감지 저장.
+     expected = 이번 동기화에서 읽은 서버 updated_at(서버 표기 그대로), 방이 없었으면 null.
+     서버(dory_upsert_board_if)는 그 사이 다른 기기가 저장했으면 덮어쓰지 않고 conflict를 돌려준다.
+     schema.sql을 아직 다시 실행하지 않은 서버(함수 없음)면 예전 저장(dory_upsert_board)으로 돌아간다. */
+  var MAX_CONFLICT_RETRY = 3;
+  function isMissingFn(res) {
+    if (!res || res.ok) return false;
+    var body = res.data || {};
+    var msg = String((body && (body.message || body.hint || body.details)) || '').toLowerCase();
+    return res.status === 404 || msg.indexOf('could not find the function') >= 0 || body.code === 'PGRST202';
+  }
+  function upsertBoard(expected) {
+    var args = { p_room: roomCode(), p_data: board, p_updated_by: cfg.user };
+    if (sync.casMissing) return rpcCall('dory_upsert_board', args);
+    var casArgs = { p_room: args.p_room, p_data: args.p_data, p_updated_by: args.p_updated_by,
+      p_expected: expected ? String(expected) : null };
+    return rpcCall('dory_upsert_board_if', casArgs).then(function (res) {
+      if (isMissingFn(res)) {
+        sync.casMissing = true;
+        return rpcCall('dory_upsert_board', args);
+      }
+      var rows = (res && res.ok && Array.isArray(res.data)) ? res.data : [];
+      if (rows.length && rows[0].conflict === true) {
+        return { ok: false, conflict: true, status: 409, data: res.data };
+      }
+      return res;
+    });
+  }
+  function conflictError() {
+    return new SyncError('다른 기기와 저장이 겹쳤어요. 잠시 뒤 다시 맞출게요');
+  }
+  /* 저장이 겹쳤으면 서버 보드를 다시 받아 합친 뒤 다시 저장한다(합치기는 항목 단위라 여러 번 해도 안전). */
+  function retryAfterConflict(opts, epoch) {
+    var n = (opts && opts._conflicts) || 0;
+    if (n + 1 >= MAX_CONFLICT_RETRY) throw conflictError();
+    var next = {};
+    Object.keys(opts || {}).forEach(function (k) { next[k] = opts[k]; });
+    next._conflicts = n + 1;
+    return fullSync(next, epoch);
+  }
+
+  function pushRemote(expected) {
     /* v1.8.32: 이번에 올리는 보드에서 지난번 올린 때와 달라진 구간과 쪽지 상태 요약을
        함께 계산해 둔다(무거운 전체 지문 없이 배열 한 번씩만 훑는다). */
     var sig = boardSigs(board);
@@ -5826,11 +6210,7 @@
        그런 저장은 상대가 600KB대 보드를 다시 내려받을 이유가 없다(readOnly 힌트로 알린다). */
     var readOnly = !!prev && changed.length === 0;
     sync.dirty = true; // 올리는 중·올리지 못한 변경이 있다
-    return rpcCall('dory_upsert_board', {
-      p_room: roomCode(),
-      p_data: board,
-      p_updated_by: cfg.user
-    }).then(function (res) {
+    return upsertBoard(expected).then(function (res) {
       /* v1.8.23: 저장이 끝났으면 같은 방의 다른 기기에 '바뀌었어' 신호만 보낸다.
          (보드 내용은 싣지 않는다 — 상대는 신호를 받고 기존 RPC로 직접 내려받는다)
          v1.8.32: 무엇이 바뀌었는지(changed)와 쪽지 요약(notesAt·noteCount)·서버 시각(stamp)을
@@ -5883,6 +6263,8 @@
     setSyncState('syncing');
     var running = runSync(opts, epoch).then(function (v) {
       if (epoch === sync.epoch) sync.inFlight = false;
+      if (v === true) scheduleMigrate(); // v1.8.50: 보드 안 사진을 Storage로
+      if (v === true) maybeArchiveNotes(); // v1.8.51: 오래된 쪽지를 보관함으로
       return v;
     }, function (err) {
       if (epoch !== sync.epoch) return false;
@@ -5929,7 +6311,7 @@
           setSyncState('live');
           /* v1.8.37: 읽음 시각만 바뀌었으면 서버가 그대로인 것을 확인했으니
              보드를 내려받지 않고 올리기만 한다(읽을 때마다 600KB대를 받지 않도록). */
-          if (sync.readPending) return pushReadOnly(epoch);
+          if (sync.readPending) return pushReadOnly(epoch, rows[0].updated_at, opts);
           return true;
         }
         // 상대가 고쳤거나 행이 생기거나 사라졌다 → 전체 확인
@@ -5949,8 +6331,9 @@
       }
       var rows = Array.isArray(res.data) ? res.data : [];
       if (!rows.length) {
-        return pushRemote().then(function (pr) {
+        return pushRemote(null).then(function (pr) {
           if (epoch !== sync.epoch) return false;
+          if (pr.conflict) return retryAfterConflict(opts, epoch); // v1.8.48: 그 사이 상대가 방을 만들었다
           if (!pr.ok) throw new SyncError(friendlyError(pr.status, pr.data));
           rememberSynced(pushedStamp(pr));
           cfg.lastSyncAt = Date.now();
@@ -5982,8 +6365,9 @@
       //   v1.8.37: 여기서는 읽음을 알리기만 하고, 서버 저장은 이 동기화의 push가 함께 한다.
       var markedRead = markChatReadIfVisible({ noPush: true });
       if (mergedFp !== remoteFp || markedRead || needStampPush) {
-        return pushRemote().then(function (pr) {
+        return pushRemote(remoteStamp).then(function (pr) {
           if (epoch !== sync.epoch) return false;
+          if (pr.conflict) return retryAfterConflict(opts, epoch); // v1.8.48: 읽은 뒤 상대가 저장했다
           if (!pr.ok) throw new SyncError(friendlyError(pr.status, pr.data));
           rememberSynced(pushedStamp(pr));
           cfg.lastSyncAt = Date.now();
@@ -6004,9 +6388,10 @@
 
   /* v1.8.37: 읽음 시각만 올리는 저장 — 방금 가벼운 확인으로 '서버가 그대로'임을 확인했으므로
      전체 보드를 내려받지 않고 올리기만 한다(실패는 예전과 같이 오류 상태로 남긴다). */
-  function pushReadOnly(epoch) {
-    return pushRemote().then(function (pr) {
+  function pushReadOnly(epoch, stamp, opts) {
+    return pushRemote(stamp).then(function (pr) {
       if (epoch !== sync.epoch) return false;
+      if (pr && pr.conflict) return retryAfterConflict(opts || {}, epoch); // v1.8.48
       if (!pr || !pr.ok) throw new SyncError(friendlyError(pr && pr.status, pr && pr.data));
       rememberSynced(pushedStamp(pr));
       cfg.lastSyncAt = Date.now();
@@ -6047,6 +6432,9 @@
   function stopPolling() {
     if (sync.timer) { clearInterval(sync.timer); sync.timer = null; }
     clearTimeout(sync.pushTimer);
+    /* v1.8.51: 취소한 타이머 번호가 남아 있으면 '안 올린 변경이 있다'로 계속 읽혀
+       가벼운 확인(updated_at만)이 영영 막히고 매번 보드 전체를 내려받았다. 0으로 되돌린다. */
+    sync.pushTimer = 0;
     rtStop(); // v1.8.23: Realtime 연결도 함께 끊는다
   }
 
@@ -6167,8 +6555,72 @@
     typing: { on: false, last: 0, timer: 0 },        // 내가 보내는 '입력 중'
     peer: { on: false, user: '', timer: 0, notes: 0 }, // 받은 '입력 중' 말풍선
     // v1.8.24: Phoenix Presence — 같은 채널에 붙어 있는 기기들의 상태(키 → metas 배열)
-    presence: { map: {}, on: false, tracked: false, user: '' }
+    presence: { map: {}, on: false, tracked: false, user: '' },
+    queue: [],     // v1.8.56: 연결이 없을 때 보내려던 신호(다시 붙으면 보낸다)
+    hiddenAt: 0    // v1.8.56: 화면이 가려진 시각
   };
+
+  /* ---- 신호 대기열 · 화면 복귀 시 새로 붙기 (v1.8.56) ----
+     아이폰 사파리는 앱이 잠깐 가려지면(사진 고르기·다른 앱) 소켓이 실제로는 끊겨도 한동안
+     '연결됨'으로 남는다. 그 사이 보낸 미리보기·쪽지 신호는 조용히 사라져, 상대는 30초 안전망
+     확인이나 5초 폴링으로 뒤늦게 받았다(사진 쪽지가 미리보기 없이 몇 초 뒤에 보임).
+     - 화면이 RT_STALE_HIDDEN_MS보다 오래 가려졌다 돌아오면 상태를 믿지 않고 소켓을 새로 연다.
+     - 연결이 없거나 보내기에 실패한 쪽지·미리보기·반응·읽음·동기화 신호는 모아 두었다가
+       다시 붙는 즉시 보낸다(1분 지난 것은 버린다. '입력 중'은 지나면 의미가 없어 모으지 않는다).
+     - 같은 쪽지가 신호와 DB로 두 번 와도 받는 쪽은 이미 있는 쪽지를 무시한다(updatedAt 비교). */
+  var RT_STALE_HIDDEN_MS = 2000;
+  var RT_QUEUE_TTL = 60000;
+  var RT_QUEUE_MAX = 40;
+  var RT_QUEUE_EVENTS = { note: 1, note_preview: 1, note_preview_drop: 1, react: 1, read: 1, sync: 1 };
+
+  function rtQueuePush(name, payload) {
+    if (!RT_QUEUE_EVENTS[name] || !syncConfigured()) return false;
+    var now = Date.now();
+    var chan = rt.chan || rtChannelName();
+    rt.queue = rt.queue.filter(function (q) {
+      if (now - q.at >= RT_QUEUE_TTL) return false;
+      // 동기화·읽음 신호는 마지막 하나만 의미가 있다
+      if ((name === 'sync' || name === 'read') && q.name === name) return false;
+      return true;
+    });
+    rt.queue.push({ name: name, payload: payload || {}, at: now, chan: chan });
+    if (rt.queue.length > RT_QUEUE_MAX) rt.queue.splice(0, rt.queue.length - RT_QUEUE_MAX);
+    return true;
+  }
+
+  /* 다시 붙었을 때 모아 둔 신호를 차례대로 보낸다(다른 방의 것·1분 지난 것은 버린다). */
+  function rtFlushQueue() {
+    if (rt.state !== 'joined' || !rt.queue.length) return 0;
+    var now = Date.now();
+    var list = rt.queue;
+    rt.queue = [];
+    var sent = 0;
+    list.forEach(function (q) {
+      if (now - q.at >= RT_QUEUE_TTL || q.chan !== rt.chan) return;
+      if (rtBroadcast(q.name, q.payload)) sent++;
+    });
+    return sent;
+  }
+
+  /* 상태를 믿지 않고 소켓을 새로 연다(화면 복귀·네트워크 변경). */
+  function rtRestart() {
+    if (!rtAvailable()) return false;
+    if (rt.state === 'joined' || rt.state === 'connecting') {
+      rtStopSocket();
+      rtSetState('off');
+    }
+    if (rt.retryTimer) { clearTimeout(rt.retryTimer); rt.retryTimer = 0; }
+    rt.retry = 0;
+    return rtStart();
+  }
+
+  /* 화면으로 돌아왔을 때: 오래 가려져 있었으면 새로 붙고, 아니면 끊겼을 때만 붙는다. */
+  function rtOnVisible() {
+    var hiddenFor = rt.hiddenAt ? Date.now() - rt.hiddenAt : 0;
+    rt.hiddenAt = 0;
+    if (hiddenFor > RT_STALE_HIDDEN_MS) return rtRestart();
+    return rtStart();
+  }
 
   /* ---- 방 코드 → 채널 이름 (SHA-256 앞 16자) ----
      crypto.subtle은 비동기이고 보안 컨텍스트에서만 쓸 수 있어, 두 폰이 서로 다른 채널
@@ -6390,6 +6842,7 @@
         rtSetState('joined');
         rtTrackPresence(); // v1.8.24: '접속 중' 표시를 위해 내 상태를 올린다
         rtAnnounceRead();  // v1.8.37: 새로 붙으면 지금까지 읽은 위치를 한 번 알린다
+        rtFlushQueue();    // v1.8.56: 끊긴 동안 보내려던 신호를 지금 보낸다
         return true;
       }
       rt.lastError = 'join ' + status;
@@ -6593,15 +7046,17 @@
 
   /* 신호 보내기(브로드캐스트). 연결돼 있지 않으면 조용히 false. */
   function rtBroadcast(name, payload) {
-    if (rt.state !== 'joined') return false;
+    if (rt.state !== 'joined') { rtQueuePush(name, payload); return false; } // v1.8.56: 다시 붙으면 보낸다
     rt.ref = rt.ref + 1;
-    return rtSendMsg({
+    var ok = rtSendMsg({
       topic: rtTopic(),
       event: 'broadcast',
       payload: { type: 'broadcast', event: String(name), payload: payload || {} },
       ref: String(rt.ref),
       join_ref: rt.joinRef
     });
+    if (!ok) rtQueuePush(name, payload); // 소켓이 이미 닫혔다 — 다시 붙은 뒤 보낸다
+    return ok;
   }
   /* 보드가 바뀌었다는 신호(내용 없음). v1.8.32: 무엇이 바뀌었는지 힌트를 함께 실을 수 있다. */
   function rtSendSync(hint) {
@@ -7855,6 +8310,7 @@
     ui.tab = tab;
     // v1.8.16: 다른 탭으로 가면 쪽지 입력 중(탭바 감춤) 상태를 바로 푼다.
     if (tab !== 'notes') setChatTyping(false);
+    if (tab !== 'notes') resetArchiveView(); // v1.8.53: 다시 들어오면 최근 쪽지만
     Array.prototype.forEach.call(document.querySelectorAll('.view'), function (v) { v.classList.remove('active'); });
     var target = $id('view-' + tab);
     if (target) target.classList.add('active');
@@ -7876,6 +8332,8 @@
       if (markChatReadIfVisible() && syncConfigured()) schedulePush();
       renderBadges();
       scrollChatToEnd();
+      /* v1.8.52: 목록은 탭이 숨겨진 채(높이 0) 그려졌을 수 있다. 탭이 보인 뒤에 화면이 덜 찼는지 다시 본다. */
+      setTimeout(function () { archiveFillIfShort($id('noteList')); }, 0);
     }
     if (root.scrollTo) root.scrollTo({ top: 0, behavior: 'smooth' });
     // v1.8.18: 화면마다 자기 안에서 스크롤한다(문서는 고정). 탭을 바꾸면 새 화면은 맨 위부터.
@@ -8368,7 +8826,8 @@
     if (chatBox && chatBox.addEventListener) {
       chatBox.addEventListener('scroll', function () {
         if (chatTypingOn()) typingNearEnd = chatAtEnd();
-      });
+        onChatScrollArchive(); // v1.8.52: 맨 위 근처면 이전 대화를 불러온다
+      }, { passive: true });
     }
 
     // v1.8.34: 설정은 탭이라 닫기(×)·배경 클릭 없이 탭바로만 오간다.
@@ -8783,6 +9242,7 @@
     // 화면 복귀/네트워크 복귀 시 동기화 + 날짜·날씨 새로고침
     document.addEventListener('visibilitychange', function () {
       if (document.hidden) {
+        rt.hiddenAt = Date.now(); // v1.8.56: 오래 가려졌다 돌아오면 Realtime을 새로 붙인다
         flushSaveData(); // v1.8.32: 미뤄 둔 저장을 먼저 폰에 쓴다(가려지기 전에)
         rtSendTyping(false); // v1.8.23: 가려지면 '...'를 지운다
         rtUntrackPresence(); // v1.8.24: 가려지면 '접속 중'을 내린다(다른 앱을 쓰는 중이므로)
@@ -8795,13 +9255,13 @@
       clearBoardNotifications();
       renderDateWeather();
       refreshWeather(false);
-      if (syncConfigured()) rtStart(); // v1.8.23: Realtime이 끊겼으면 다시 붙는다
+      if (syncConfigured()) rtOnVisible(); // v1.8.23 · v1.8.56: 오래 가려졌으면 '연결됨'을 믿지 않고 새로 붙는다
       if (syncConfigured()) syncNow({ silent: true });
       flushOutbox(); // v1.8.24: 돌아오면 대기 중인 쪽지를 보낸다
       sumCycleSync(); // v1.8.36: 돌아오면 배지 순환을 다시 켠다
     });
     root.addEventListener('online', function () {
-      if (syncConfigured()) rtStart(); // v1.8.23: 네트워크가 돌아오면 다시 붙는다
+      if (syncConfigured()) rtRestart(); // v1.8.23 · v1.8.56: 네트워크가 바뀌면 예전 소켓은 믿지 않고 새로 붙는다
       if (syncConfigured()) syncNow({ silent: true });
       flushOutbox(); // v1.8.24: 네트워크가 돌아오면 대기 중인 쪽지를 보낸다
     });
@@ -9071,6 +9531,38 @@
     init: init,
     _debug: {
       board: function () { return board; },
+      rtq: { // v1.8.56
+        queue: function () { return rt.queue.map(function (q) { return q.name; }); },
+        state: function () { return rt.state; },
+        visible: rtOnVisible,
+        setHiddenAt: function (t) { rt.hiddenAt = t; },
+        restart: rtRestart,
+        flush: rtFlushQueue,
+        broadcast: rtBroadcast
+      },
+      photoPipe: { // v1.8.55
+        prepare: preparePhoto,
+        previewData: makePreviewData,
+        peerPreview: rtOnPeerNotePreview,
+        peerNote: rtOnPeerNote,
+        holds: function () { return Object.keys(photoHolds); },
+        placeholder: photoPlaceholderOf
+      },
+      archive: {
+        run: function () { writeLS(LS_ARCHIVE_TRY, '0'); return maybeArchiveNotes(); },
+        more: loadOlderNotes,
+        why: function () {
+          return { busy: archiveRun.busy, missing: archiveRun.missing, notes: visible(board.notes).length,
+            dirty: !!sync.dirty, pushTimer: !!sync.pushTimer, outbox: outbox.items.length,
+            last: Number(readLS(LS_ARCHIVE_TRY)) || 0 };
+        },
+        view: function () { var av = archiveViewNow(); return { items: av.items.length, done: av.done, loading: av.loading, error: av.error, before: C.archiveBefore(board) }; }
+      },
+      migrate: {
+        jobs: function () { return inlinePhotoJobs().length; },
+        run: function () { migrate.waitUntil = 0; return migrateInlinePhotos(); },
+        state: function () { return { busy: migrate.busy, moved: migrate.moved, waitUntil: migrate.waitUntil }; }
+      },
       cfg: function () { return cfg; },
       tab: function () { return ui.tab; },
       setTab: switchTab,

@@ -14,6 +14,13 @@
      · VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY / VAPID_SUBJECT  (notify-room 과 같은 값)
    SUPABASE_URL / SUPABASE_SERVICE_ROLE_KEY 는 런타임이 자동으로 넣어 줍니다.
 
+   v1.8.54: 보드 전체를 받지 않는다
+     예전에는 1분마다 모든 방의 보드 JSON(couple_board?select=room,data)을 통째로 받아
+     여기서 알림 시각이 지난 할 일을 찾았다(하루 1,440번 × 보드 크기).
+     이제 DB 함수 dory_due_reminders(schema.sql 12)가 보낼 차례인 할 일만 몇 줄 돌려준다.
+     그 함수가 아직 없으면(SQL 미실행) 예전 방식으로 돌아가 알림이 끊기지 않는다.
+     응답의 source 가 'sql'이면 새 방식, 'board'면 예전 방식이다.
+
    요청 (POST /functions/v1/send-due-reminders)
      { }                       정상 발송
      { "dry_run": true }       보내지 않고 무엇이 대상인지만 돌려준다
@@ -248,7 +255,52 @@ function cronAllowed(req: Request): boolean {
   return (req.headers.get('x-cron-secret') || '') === want;
 }
 
-async function collectDue(): Promise<{ due: Due[]; rooms: number; items: number; skipped: number }> {
+type Scan = { due: Due[]; rooms: number | null; items: number | null; skipped: number; source: 'sql' | 'board' };
+
+/* v1.8.54: DB가 고른 '보낼 차례인 할 일'만 받는다. 함수가 없으면 null(예전 방식으로). */
+async function collectDueSql(): Promise<Scan | null> {
+  const res = await fetchT(supaRest('rpc/dory_due_reminders'), {
+    method: 'POST',
+    headers: serviceHeaders(),
+    body: JSON.stringify({ p_limit: 500 }),
+  });
+  if (!res.ok) {
+    let body: any = null;
+    try { body = await res.json(); } catch (_) { body = null; }
+    const msg = String((body && (body.message || body.hint)) || '').toLowerCase();
+    if (res.status === 404 || body?.code === 'PGRST202' || msg.indexOf('could not find the function') >= 0) return null;
+    throw new Error('due_read_failed:' + res.status);
+  }
+  const rows = (await res.json()) as Array<Record<string, unknown>>;
+  const due: Due[] = [];
+  let skipped = 0;
+  const now = Date.now();
+  for (const r of Array.isArray(rows) ? rows : []) {
+    const ms = Date.parse(String(r?.remind_at || ''));
+    if (!isFinite(ms)) continue;
+    if (now - ms > MAX_LATE_MS) skipped++;
+    due.push({
+      room: String(r.room || ''),
+      todo_id: String(r.todo_id || ''),
+      title: String(r.title || '').slice(0, 80),
+      memo: String(r.memo || '').slice(0, 120),
+      remind_at: new Date(ms).toISOString(),
+      remind_ms: ms,
+      target_user: String(r.target_user || '모두').slice(0, 20),
+    });
+  }
+  // 보드 수·알림 걸린 할 일 수는 이 방식에서는 세지 않는다(점검용 숫자일 뿐).
+  return { due, rooms: null, items: null, skipped, source: 'sql' };
+}
+
+async function collectDue(): Promise<Scan> {
+  const fast = await collectDueSql();
+  if (fast) return fast;
+  return collectDueFromBoards();
+}
+
+/* 예전 방식: 모든 방의 보드를 통째로 받아 찾는다(dory_due_reminders가 없을 때만). */
+async function collectDueFromBoards(): Promise<Scan> {
   const res = await fetchT(supaRest('couple_board?select=room,data'), { headers: serviceHeaders() });
   if (!res.ok) throw new Error('board_read_failed:' + res.status);
   const rows = (await res.json()) as Array<{ room: string; data: any }>;
@@ -283,7 +335,7 @@ async function collectDue(): Promise<{ due: Due[]; rooms: number; items: number;
       });
     }
   }
-  return { due, rooms: Array.isArray(rows) ? rows.length : 0, items, skipped };
+  return { due, rooms: Array.isArray(rows) ? rows.length : 0, items, skipped, source: 'board' };
 }
 
 async function sentLog(room: string, ids: string[]): Promise<Set<string>> {
@@ -363,7 +415,7 @@ Deno.serve(async (req: Request) => {
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
   if (!supaUrl || !serviceKey) return json({ ok: false, error: 'server_misconfigured' }, 500);
 
-  let scan: { due: Due[]; rooms: number; items: number; skipped: number };
+  let scan: Scan;
   try {
     scan = await collectDue();
   } catch (e) {
@@ -389,6 +441,7 @@ Deno.serve(async (req: Request) => {
     return json({
       ok: true,
       dry_run: true,
+      source: scan.source,
       rooms: scan.rooms,
       todo_with_reminder: scan.items,
       due_total: candidates.length + tooLate.length,
@@ -465,6 +518,7 @@ Deno.serve(async (req: Request) => {
 
   return json({
     ok: true,
+    source: scan.source,
     rooms: scan.rooms,
     todo_with_reminder: scan.items,
     due: candidates.length + tooLate.length,

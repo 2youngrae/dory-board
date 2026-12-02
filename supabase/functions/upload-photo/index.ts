@@ -32,7 +32,7 @@ const corsHeaders: Record<string, string> = {
   'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
 };
 
-const FN_VERSION = 'v1.8.24';
+const FN_VERSION = 'v1.8.57';
 const BUCKET = 'board-photos';
 const ROOM_RE = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 const ROOM_HASH_RE = /^[a-f0-9]{16}$/;
@@ -137,8 +137,12 @@ Deno.serve(async (req: Request) => {
      · 프로젝트 키는 두 모양이 있다 — 예전 anon JWT(eyJ…), 새 publishable 키(sb_publishable_…).
        어느 쪽이든 앱 설정에 들어 있는 그 키를 그대로 받아 준다(런타임 env가 어느 쪽을 주든 상관없게).
      · 키 자체는 공개 값이라 비밀은 아니고, 무작위 호출을 조금 줄이는 용도다.
-     · 검사은 프로젝트 REST 루트(/rest/v1/)에 그 키로 한 번 물어보는 방식이라 키를 코드에 박지 않는다.
-       한 번 확인한 키는 메모리에 기억해 매 업로드마다 묻지 않는다(엣지 인스턴스가 열려 있는 동안). */
+     · 검사는 프로젝트 Auth 설정 주소(/auth/v1/settings)에 그 키로 한 번 물어보는 방식이라 키를 코드에 박지 않는다.
+       진짜 공개 키(예전 anon JWT·새 publishable)는 200, 아니면 401이다.
+       한 번 확인한 키는 메모리에 기억해 매 업로드마다 묻지 않는다(엣지 인스턴스가 열려 있는 동안).
+     · v1.8.57: 예전에는 REST 루트(/rest/v1/)에 물었는데, Supabase가 그 주소를 공개 키에 막아
+       (어떤 공개 키든 401) 환경 변수와 똑같은 키가 아니면 모두 거절했다. 그래서 예전 anon 키를 쓰는
+       앱의 사진이 Storage에 올라가지 못하고 보드 JSON 안에 data URL로 들어갔다. */
   async function keyIsProjectKey(key: string, base: string): Promise<boolean> {
     if (!key) return false;
     if (anonKey && key === anonKey) return true;
@@ -146,11 +150,13 @@ Deno.serve(async (req: Request) => {
     if (hit !== undefined) return hit;
     let ok = false;
     try {
-      const res = await fetch(`${base}/rest/v1/`, {
+      const res = await fetch(`${base}/auth/v1/settings`, {
         headers: { apikey: key, Accept: 'application/json' },
       });
-      // 401·403만 '이 프로젝트의 키가 아님'. 그 밖(200·400·404)은 게이트웨이가 키를 받아들인 것이다.
-      ok = res.status !== 401 && res.status !== 403;
+      try { await res.body?.cancel(); } catch (_) { /* 무시 */ }
+      ok = res.ok; // 진짜 공개 키만 200
+      // 네트워크·서버 오류(5xx)는 '키가 틀림'이 아니므로 기억하지 않고 다음에 다시 묻는다.
+      if (!ok && res.status >= 500) return false;
     } catch (_) {
       ok = false;
     }
