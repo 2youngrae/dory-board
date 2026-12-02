@@ -20,7 +20,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.8.40';
+  var APP_VERSION = 'v1.8.41';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -5709,7 +5709,10 @@
     var rec = perfFind(item.id);
     var out = rtBroadcast('note', {
       user: cfg.user, item: item, sentAt: Date.now(),
-      clickAt: rec ? rec.wall0 : 0
+      clickAt: rec ? rec.wall0 : 0,
+      /* v1.8.41: 내가 어디까지 읽었는지도 함께 싣는다 — 받는 쪽은 이 쪽지를 받는 것만으로
+         내 앞선 쪽지들이 읽힌 것을 안다(읽음 브로드캐스트를 놓쳐도). */
+      readAt: C.chatReadAt(board, cfg.user)
     });
     if (out) perfMark(item.id, 'B'); // B: 버튼 → 브로드캐스트 호출
     return out;
@@ -5804,6 +5807,17 @@
     rtHidePeerTyping(); // 새 쪽지가 왔으니 '...' 말풍선은 지운다
     upsertNoteLocal(item);
     saveDataSoon();  // v1.8.32: 저장은 화면을 그린 다음 차례로(647KB 문자열화가 표시를 막지 않게)
+    /* v1.8.41: 상대가 이 쪽지를 써서 보냈다 = 적어도 이 쪽지를 쓰기 전까지는 채팅을 읽고 보낸 것이다.
+       상대 폰이 예전 버전이라 'read' 브로드캐스트(readAt)가 오지 않아도, 새 쪽지 하나만 도착하면
+       앞선 내 쪽지들을 바로 'read'(채운 원 2개)로 바꾼다(말풍선은 그대로, 시간 줄만 교체). */
+    var peer = String(data.user || '');
+    var knownPeer = (peer === '모고도리' || peer === '도리'); // 모르는 이름은 읽음 시각을 건드리지 않는다
+    var peerReadTs = Math.max(Math.floor(Number(data.readAt) || 0), Math.floor(Number(item.createdAt) || 0));
+    var prevPeerRead = knownPeer ? C.chatReadAt(board, peer) : 0;
+    if (knownPeer && peerReadTs > prevPeerRead) {
+      board.chatRead = C.nextChatRead(board.chatRead, peer, peerReadTs);
+      paintReadNotes(prevPeerRead, peerReadTs);
+    }
     markChatReadIfVisible({ defer: true }); // 보고 있는 중이면 바로 읽음으로(상대 쪽지의 '1'이 빨리 사라짐)
     /* v1.8.32: 네 탭 전체를 다시 그리지 않고, 이 쪽지의 말풍선 1개만 붙이거나 바꿉니다.
        조건이 안 맞으면 예전처럼 renderNotes로 돌아갑니다(정확성 우선).
@@ -5978,7 +5992,13 @@
     if (who === cfg.user) return false;                    // 내 신호(다른 기기)는 무시
     /* v1.8.37: 타이핑 신호에 함께 실린 읽음 시각도 반영한다(읽음 신호를 놓쳐도 여기서 지워진다). */
     if (data.readAt) rtOnPeerRead({ user: who, at: data.readAt });
-    if (data.typing) { rtShowPeerTyping(who); return true; }
+    if (data.typing) {
+      /* v1.8.41: 구버전(readAt 없음)이라도 상대가 채팅창에 입력 중이면 이미 채팅을 보고 있다.
+         방금(1초 이내) 보낸 쪽지는 아직 못 봤을 수 있으니 그 앞까지만 읽음으로 올려
+         앞선 내 쪽지가 '안 읽음'(빈 원 2개)으로 남지 않게 한다. */
+      if (!data.readAt) rtOnPeerRead({ user: who, at: Math.max(0, Date.now() - 1000) });
+      rtShowPeerTyping(who); return true;
+    }
     rtHidePeerTyping();
     return true;
   }
@@ -8489,6 +8509,7 @@
         peerSync: rtOnPeerSync, // v1.8.28: 상대 신호 수신 점검용
         sendNote: rtSendNote,   // v1.8.29: 쪽지 즉시 송신 점검용
         peerNote: rtOnPeerNote, // v1.8.29: 쪽지 즉시 수신 점검용
+        peerTyping: rtOnPeerTyping, // v1.8.41: 상대 '입력 중' 신호 수신 점검용
         peerReact: rtOnPeerReact, // v1.8.29: 반응 즉시 수신 점검용
         sendRead: rtSendRead,   // v1.8.37: 읽음 즉시 송신 점검용
         peerRead: rtOnPeerRead, // v1.8.37: 읽음 즉시 수신 점검용
