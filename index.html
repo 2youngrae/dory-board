@@ -15,7 +15,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="도리 보드">
-<link rel="stylesheet" href="styles.css?v=60">
+<link rel="stylesheet" href="styles.css?v=61">
 </head>
 <body>
 <script>
@@ -311,26 +311,29 @@
         <h2 id="h-settings">⚙️ 설정</h2>
       </div>
 
-      <div class="section">
-        <h3>👤 현재 사용자</h3>
-        <div class="card">
-          <div class="seg" id="userSwitch" role="group" aria-label="현재 사용자">
-            <button type="button" data-user="모고도리" aria-pressed="true">모고도리</button>
-            <button type="button" data-user="도리" aria-pressed="false">도리</button>
+      <!-- v1.8.39: 현재 사용자·화면 테마를 좌우 2열(1fr 1fr)로 나란히 — 세로 길이를 줄여 한 화면에 -->
+      <div class="settings-pair">
+        <div class="section settings-user">
+          <h3>👤 현재 사용자</h3>
+          <div class="card">
+            <div class="seg" id="userSwitch" role="group" aria-label="현재 사용자">
+              <button type="button" data-user="모고도리" aria-pressed="true">모고도리</button>
+              <button type="button" data-user="도리" aria-pressed="false">도리</button>
+            </div>
+            <p class="note-text" id="userHint">기기로 자동 선택</p>
           </div>
-          <p class="note-text" id="userHint">기기(안드로이드=모고도리 · 아이폰=도리)로 자동 선택됨</p>
         </div>
-      </div>
 
-      <div class="section">
-        <h3>🌓 화면 테마</h3>
-        <div class="card">
-          <div class="seg" id="themeSwitch" role="group" aria-label="화면 테마">
-            <button type="button" data-theme-opt="system" aria-pressed="true">시스템</button>
-            <button type="button" data-theme-opt="light" aria-pressed="false">라이트</button>
-            <button type="button" data-theme-opt="dark" aria-pressed="false">다크</button>
+        <div class="section settings-theme">
+          <h3>🌓 화면 테마</h3>
+          <div class="card">
+            <div class="seg" id="themeSwitch" role="group" aria-label="화면 테마">
+              <button type="button" data-theme-opt="system" aria-pressed="true">시스템</button>
+              <button type="button" data-theme-opt="light" aria-pressed="false">라이트</button>
+              <button type="button" data-theme-opt="dark" aria-pressed="false">다크</button>
+            </div>
+            <p class="note-text" id="themeHint">기기 설정을 따라가요</p>
           </div>
-          <p class="note-text" id="themeHint">기기 설정(밝은 화면·어두운 화면)을 따라가요</p>
         </div>
       </div>
 
@@ -411,11 +414,11 @@
             <button type="button" class="btn primary" id="installBtn" hidden>홈 화면에 추가</button>
           </div>
           <p class="note-text" id="installHelp">
-            <b>아이폰(사파리)</b>: 아래 공유 버튼 → <b>홈 화면에 추가</b><br>
-            <b>안드로이드(크롬)</b>: 오른쪽 위 ⋮ → <b>앱 설치</b> 또는 <b>홈 화면에 추가</b><br>
+            <b>아이폰(사파리)</b>: 공유 → <b>홈 화면에 추가</b><br>
+            <b>안드로이드(크롬)</b>: ⋮ → <b>앱 설치</b> · <b>홈 화면에 추가</b><br>
             <b>삼성 인터넷</b>: ≡ 메뉴 → <b>현재 페이지 추가</b> → <b>홈 화면</b>
           </p>
-          <p class="note-text">도리 보드 v1.8.38 · 오프라인에서도 열립니다.</p>
+          <p class="note-text">도리 보드 v1.8.39 · 오프라인에서도 열립니다.</p>
         </div>
       </div>
 
@@ -425,7 +428,7 @@
         <div class="card">
           <div class="version-line">
             <span class="version-who" id="myVersionLabel">내 버전 (모고도리):</span>
-            <span class="version-val" id="myVersionValue">v1.8.38</span>
+            <span class="version-val" id="myVersionValue">v1.8.39</span>
           </div>
           <div class="version-line">
             <span class="version-who" id="peerVersionLabel">상대 버전 (도리):</span>
@@ -521,7 +524,7 @@
   </div>
 </div>
 
-<script src="core.js?v=60"></script>
-<script src="app.js?v=60"></script>
+<script src="core.js?v=61"></script>
+<script src="app.js?v=61"></script>
 </body>
 </html>

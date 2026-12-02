@@ -20,7 +20,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.8.38';
+  var APP_VERSION = 'v1.8.39';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -252,9 +252,9 @@
     }
     var hint = $id('themeHint');
     if (hint) {
-      hint.textContent = cur === 'light' ? '항상 밝은 화면으로 보여요'
-        : cur === 'dark' ? '항상 어두운 화면으로 보여요'
-        : '기기 설정(밝은 화면·어두운 화면)을 따라가요';
+      hint.textContent = cur === 'light' ? '항상 밝은 화면'
+        : cur === 'dark' ? '항상 어두운 화면'
+        : '기기 설정을 따라가요';
     }
   }
 
@@ -2377,8 +2377,8 @@
     var hint = $id('userHint');
     if (hint) {
       hint.textContent = cfg.userManual
-        ? '이 기기에서 직접 선택함 · 기기를 바꾸면 설정에서 다시 골라 주세요'
-        : '기기(안드로이드=모고도리 · 아이폰=도리)로 자동 선택됨';
+        ? '직접 선택함'
+        : '기기로 자동 선택';
     }
     var note = $id('noteText');
     if (note) note.setAttribute('aria-label', OTHER[cfg.user] + ' 님에게 보낼 메시지');
