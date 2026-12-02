@@ -1,0 +1,13 @@
+heic-to 1.6.7 (LGPL-3.0) — https://github.com/hoppergee/heic-to
+HEIC/HEIF → 그림 변환기(최신 libheif WebAssembly 번들, 디코딩은 Web Worker에서).
+
+- 파일: heic-to.js (npm heic-to@1.6.7 의 dist/iife/heic-to.js, 약 3.2MB, 고치지 않은 원본)
+- 전역 이름: HeicTo  →  HeicTo({ blob, type: 'bitmap' }) 가 ImageBitmap을 돌려준다
+- 라이선스: LGPL-3.0 (같은 폴더 heic-to.LICENSE.txt). 안에 든 libheif도 LGPL이다.
+  라이브러리를 수정하지 않고 별도 파일로 그대로 싣고 있으므로, 다른 버전으로 바꿔 끼울 수 있다.
+
+v1.8.46부터 HEIC/HEIF 사진을 브라우저가 직접 못 읽을 때(안드로이드 크롬 등)
+app.js의 loadHeicFastLib()가 이 파일을 동적으로 불러와, 디코딩한 픽셀을 바로
+1600px 캔버스에 그린다(원본 크기 JPEG·base64를 거치지 않는다).
+이 파일을 못 받거나 변환이 실패하면 예전 변환기(heic2any.min.js)로 돌아간다.
+초기 로딩에는 포함되지 않는다(쪽지 탭에 들어오면 유휴 시간에 미리 받는다. 아이폰·맥 사파리는 받지 않음).
