@@ -150,52 +150,79 @@ a { color: var(--accent); }
   border-bottom: 1px solid var(--line);
 }
 
-/* v1.8.17: 새 버전 안내 띠 — 입력 중이라 자동 새로 고침을 미뤘을 때만 보인다.
-   상단 바 안에 있어 스크롤해도 자리를 지키고, 라이트·다크 모두 테마 색을 쓴다. */
-.update-banner {
+/* v1.8.38: 새 버전 안내 — 화면 정중앙 최상단 모달.
+   v1.8.17의 상단 바 안 띠를 대신한다. body 직하위에 있어 앱의 어떤 창보다 위에 뜨고,
+   화면 전체 백드롭이 뒤 화면의 선택·터치를 완전히 막는다(라이트·다크 모두 테마 변수). */
+.update-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;   /* 라이트박스(70)·확인 모달(80)·시트(41)·토스트(60)보다 항상 위 */
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin: 0 0 10px;
-  padding: 8px 8px 8px 12px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--surface-2);
-  color: var(--text);
-  font-size: 13px;
-  line-height: 1.3;
-  box-shadow: var(--shadow);
+  justify-content: center;
+  padding: calc(22px + var(--sat)) 20px calc(22px + var(--sab));
+  background: rgba(18, 10, 14, .58);
+  -webkit-backdrop-filter: blur(7px) saturate(125%);
+  backdrop-filter: blur(7px) saturate(125%);
+  overscroll-behavior: contain;
+  touch-action: none;
 }
-.update-banner .update-msg {
-  flex: 1;
+/* 반투명 흐림을 못 쓰는 브라우저는 어둡게만 덮어 뒤 화면을 확실히 가린다 */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .update-modal { background: rgba(18, 10, 14, .74); }
+}
+.update-card {
+  width: 100%;
+  max-width: 330px;
+  padding: 22px 18px 16px;
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: var(--shadow-lg);
+  text-align: center;
+  animation: update-pop .18s cubic-bezier(.22, .9, .3, 1.1) both;
+}
+.update-title {
+  margin: 0 0 7px;
+  font-size: 17px;
+  letter-spacing: -.02em;
+  word-break: keep-all;
+}
+.update-msg {
+  margin: 0 0 16px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.45;
+  word-break: keep-all;
+}
+.update-actions { display: flex; gap: 8px; }
+.update-later,
+.update-apply {
+  flex: 1 1 0;
   min-width: 0;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 12px;
+  font-size: 14px;
   font-weight: 700;
 }
-.update-banner .update-apply {
-  flex: none;
-  min-height: 36px;
-  padding: 7px 12px;
+.update-later {
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  color: var(--muted);
+}
+.update-apply {
   border: 1px solid var(--accent);
-  border-radius: 10px;
   background: var(--accent);
   color: #fff;
-  font-size: 12.5px;
-  font-weight: 700;
 }
-.update-banner .update-dismiss {
-  flex: none;
-  width: 36px;
-  min-height: 36px;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 18px;
-  line-height: 1;
+.update-later:active,
+.update-apply:active { transform: scale(.98); }
+@keyframes update-pop {
+  from { opacity: 0; transform: scale(.95); }
+  to { opacity: 1; transform: scale(1); }
 }
-.update-banner .update-dismiss:hover,
-.update-banner .update-dismiss:focus-visible { color: var(--text); }
 
 .topbar-row {
   display: flex;

@@ -20,7 +20,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.8.37';
+  var APP_VERSION = 'v1.8.38';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -424,6 +424,8 @@
     confirmUI.resolve = null;
     if (typeof resolve === 'function') resolve(!!ok);
     if (confirmUI.queue.length) nextConfirm();
+    // v1.8.38: 창을 닫았으니 새 버전을 기다리고 있었다면 지금이 빈틈인지 살핀다.
+    else maybeApplyPendingUpdate();
   }
 
   function nextConfirm() {
@@ -1500,6 +1502,8 @@
     // v1.8.34: 설정은 탭이라 배경 스크롤을 잠그지 않는다(수정 시트만 확인한다).
     var edit = $id('editSheet');
     if (!edit || !edit.classList.contains('open')) document.body.style.overflow = '';
+    // v1.8.38: 사진 크게 보기를 닫았으니 새 버전을 기다리고 있었다면 지금이 빈틈인지 살핀다.
+    maybeApplyPendingUpdate();
   }
 
   /* ================= 카카오맵: 장소 검색 · 지도 보기 ================= */
@@ -3238,6 +3242,8 @@
        data:로 남았으면(오프라인·실패) pushNoteNow가 다시 올린 뒤 보낸다. */
     if (!noteHasPendingPhoto(it)) rtSendNote(it);
     outboxQueue(it);
+    // v1.8.38: 사진 변환이 끝나 전송까지 마쳤으니 새 버전을 기다리고 있었다면 지금이 빈틈인지 살핀다.
+    maybeApplyPendingUpdate();
     return true;
   }
 
@@ -3336,6 +3342,8 @@
     if (sheet) { sheet.classList.remove('open'); sheet.setAttribute('aria-hidden', 'true'); }
     if (back) back.classList.remove('open');
     document.body.style.overflow = '';
+    // v1.8.38: 사진 모아보기를 닫았으니 새 버전을 기다리고 있었다면 지금이 빈틈인지 살핀다.
+    maybeApplyPendingUpdate();
     return true;
   }
 
@@ -4233,6 +4241,8 @@
     var gallery = $id('gallerySheet');
     var otherOpen = (light && light.classList.contains('open')) || (gallery && gallery.classList.contains('open'));
     if (!otherOpen) document.body.style.overflow = '';
+    // v1.8.38: 수정 창을 닫았으니 새 버전을 기다리고 있었다면 지금이 빈틈인지 살핀다.
+    maybeApplyPendingUpdate();
   }
 
   function openEdit(sec, id) {
@@ -6838,6 +6848,8 @@
     // v1.8.18: 화면마다 자기 안에서 스크롤한다(문서는 고정). 탭을 바꾸면 새 화면은 맨 위부터.
     var scrolled = $id('view-' + tab);
     if (scrolled && typeof scrolled.scrollTop === 'number') scrolled.scrollTop = 0;
+    // v1.8.38: 탭을 옮겼으니(설정 → 다른 탭 등) 새 버전을 기다리고 있었다면 지금이 빈틈인지 살핀다.
+    maybeApplyPendingUpdate();
   }
 
   /* ＋ 옵션 · 설정 아코디언 버튼: 숨은 영역을 열고 닫는다. */
@@ -7183,6 +7195,8 @@
       outboxQueue(item);   // v1.8.24: 대기열에 넣고 바로 보내 본다(실패하면 화면에 대기 표시)
       el.focus();      // 모바일 대화창처럼 키보드는 그대로 둔다(탭바도 숨긴 채)
       // v1.8.31: 보내자마자 말풍선이 바로 뜨므로 '채팅을 남겼어요' 토스트는 띄우지 않는다.
+      // v1.8.38: 보내고 나면 새 버전을 기다리던 중이어도 잃을 글이 없다(입력칸은 비었다).
+      maybeApplyPendingUpdate();
       return true;
     }
 
@@ -7651,16 +7665,22 @@
       });
     });
 
-    // 새 버전 안내 띠 (v1.8.17) — 입력 중이라 자동 새로 고침을 미뤘을 때만 보인다
+    // 새 버전 안내 (v1.8.17 띠 → v1.8.38 화면 정중앙 모달) — 12초 넘게 입력 중일 때만 뜬다
     if ($id('updateApplyBtn')) {
-      $id('updateApplyBtn').addEventListener('click', function () {
-        swReloading = true;
-        reloadPage();
-      });
+      $id('updateApplyBtn').addEventListener('click', function () { applyPendingUpdate(); });
     }
     if ($id('updateDismissBtn')) {
-      $id('updateDismissBtn').addEventListener('click', hideUpdateBanner);
+      $id('updateDismissBtn').addEventListener('click', function () { dismissUpdateBanner(); });
     }
+    /* v1.8.38: 새 버전을 기다리는 중이면 입력이 끝나는 순간을 바로 잡는다
+       — 입력칸에서 손을 떼거나(focusout) 글을 비우면(input) 그 자리에서 다시 살핀다.
+       아직 입력 중이면 아무 일도 없고, 모달이 떠 있으면 사용자의 선택을 기다린다. */
+    document.addEventListener('focusout', function () {
+      if (swUpdatePending) maybeApplyPendingUpdate();
+    });
+    document.addEventListener('input', function () {
+      if (swUpdatePending) maybeApplyPendingUpdate();
+    });
 
     // 설치
     root.addEventListener('beforeinstallprompt', function (e) {
@@ -7710,18 +7730,28 @@
     root.addEventListener('pagehide', flushSaveData);
   }
 
-  /* ================= 새 버전 감지 · 안전한 새로 고침 (v1.8.17) =================
+  /* ================= 새 버전 감지 · 안전한 새로 고침 (v1.8.17 → v1.8.38) =================
      홈 화면 앱(삼성 인터넷·크롬 웹앱)은 앱을 닫아도 화면을 메모리에 그대로 두는 일이 많아,
      새 버전을 올려도 예전 화면이 한참 그대로 남는다. 그래서 화면으로 돌아올 때마다
      서비스 워커에게 새 버전이 있는지 물어보고(swReg.update), 새 서비스 워커가 자리를 잡으면
-     (controllerchange) (1) 입력 중이 아닐 때는 조용히 새로 고침,
-     (2) 입력 중일 때는 위쪽에 '새 버전이 있어요' 띠를 띄워 사용자가 고르게 한다.
+     (controllerchange) 이렇게 처리한다.
+       ① 입력 중이 아니면 — 지금처럼 그 자리에서 조용히 새로 고침.
+       ② 입력 중이면 — 곧바로 방해하지 않고 기다렸다가, 입력이 끝나는 순간(전송 완료·
+          입력칸에서 손 뗌·글 비움·창 닫힘·탭 이동·사진 변환 끝 등) 조용히 새로 고침한다.
+       ③ 그렇게 미루는 채로 12초가 넘어가면(설정 탭에 오래 머묾·긴 글 작성 등) — 더는
+          조용히 미룰 수 없으니 화면 정중앙 최상단 모달로 한 번 묻는다.
      입력 중에 새로 고치면 쓰던 글이나 열어 둔 창이 사라지기 때문이다. */
   var SW_UPDATE_MIN_GAP = 30000; // 새 버전 확인은 30초에 한 번만
+  var SW_UPDATE_MODAL_DELAY = 12000; // v1.8.38: 이만큼 계속 바빠 미루면 모달로 묻는다
   var swReg = null;              // navigator.serviceWorker.register('sw.js')가 돌려준 등록
   var swHadController = false;   // 앱을 열 때 이미 서비스 워커가 조종하고 있었는지
   var swReloading = false;       // 새로 고침은 한 번만(되풀이 방지)
   var swCheckedAt = 0;           // 마지막으로 새 버전을 확인한 시각
+  var swUpdatePending = false;   // v1.8.38: 새 버전이 와서 적용을 기다리는 중
+  var swUpdateModalShown = false;    // 지금 모달이 떠 있는지
+  var swUpdateModalDismissed = false; // 이번 버전에서 '나중에'를 눌렀는지(다시 묻지 않음)
+  var swUpdateTimer = 0;         // 12초 모달 타이머
+  var swUpdateTick = 0;          // 1초마다 빈틈을 살피는 타이머
 
   function isPanelOpen(id) {
     var el = $id(id);
@@ -7759,23 +7789,116 @@
     try { root.location.reload(); } catch (e) { /* 무시 */ }
   }
 
+  /* v1.8.38: 새 버전 적용을 기다리는 중인지(테스트·점검용으로도 읽는다). */
+  function hasPendingSwUpdate() { return !!swUpdatePending; }
+
+  function clearUpdateTimer() {
+    if (swUpdateTimer) { try { clearTimeout(swUpdateTimer); } catch (e) { /* 무시 */ } }
+    swUpdateTimer = 0;
+  }
+
+  function clearUpdateTick() {
+    if (swUpdateTick) { try { clearTimeout(swUpdateTick); } catch (e) { /* 무시 */ } }
+    swUpdateTick = 0;
+  }
+
+  /* 12초가 지났는데도 아직 입력 중이다 — 이제는 모달로 묻는다.
+     (그사이 입력이 끝났으면 조용히 새로 고침한다.) */
+  function onUpdateModalTimer() {
+    swUpdateTimer = 0;
+    if (!swUpdatePending || swReloading) return false;
+    if (!isBusyForReload()) return applyPendingUpdate();
+    return showUpdateBanner();
+  }
+
+  /* 12초 뒤 모달을 띄울 타이머(한 번만). '나중에'를 이미 눌렀으면 다시 걸지 않는다. */
+  function scheduleUpdateModal() {
+    if (swUpdateTimer || swUpdateModalShown || swUpdateModalDismissed) return false;
+    swUpdateTimer = setTimeout(onUpdateModalTimer, SW_UPDATE_MODAL_DELAY);
+    return true;
+  }
+
+  /* 1초마다 '지금 새로 고쳐도 잃을 게 없는지' 살핀다 — 입력이 끝나는 순간을 놓치지 않게.
+     (버튼·모달 닫기 같은 손이 닿는 곳은 아래 hook이 바로 확인하고, 이 타이머는 안전망이다.) */
+  function scheduleUpdateTick() {
+    if (swUpdateTick || swReloading || swUpdateModalShown || swUpdateModalDismissed) return false;
+    swUpdateTick = setTimeout(function () {
+      swUpdateTick = 0;
+      if (!swUpdatePending || swReloading) return;
+      if (maybeApplyPendingUpdate()) return;
+      if (!swUpdateModalShown && !swUpdateModalDismissed) scheduleUpdateTick();
+    }, 1000);
+    return true;
+  }
+
+  /* 기다리던 새 버전을 지금 적용한다(조용한 새로 고침 한 곳). */
+  function applyPendingUpdate() {
+    if (swReloading) return false;
+    swUpdatePending = false;
+    swUpdateModalShown = false;
+    swUpdateModalDismissed = true; // 다시 묻지 않는다(이 화면은 곧 사라진다)
+    clearUpdateTimer();
+    clearUpdateTick();
+    hideUpdateBanner();
+    /* v1.8.38: 미뤄 둔 폰 저장은 새로 고침 전에 확실히 쓴다(방금 한 일이 사라지지 않게). */
+    flushSaveData();
+    swReloading = true;
+    reloadPage();
+    return true;
+  }
+
+  /* v1.8.38: 적용을 기다리는 새 버전이 있으면 지금이 빈틈인지 본다.
+     빈틈이면 조용히 새로 고침하고, 아직 입력 중이면 12초 타이머·1초 살피기를 걸어 둔다.
+     모달이 떠 있으면 사용자가 고를 때까지 기다린다(모달을 띄워 놓고 제멋대로 새로 고치지 않게). */
+  function maybeApplyPendingUpdate() {
+    if (!swUpdatePending || swReloading) return false;
+    if (swUpdateModalShown) return false;
+    if (isBusyForReload()) { scheduleUpdateModal(); scheduleUpdateTick(); return false; }
+    return applyPendingUpdate();
+  }
+
+  /* 화면 정중앙 최상단 모달을 띄운다(이름은 v1.8.17의 띠와 호환). */
   function showUpdateBanner() {
-    var banner = $id('updateBanner');
-    if (banner) banner.hidden = false;
+    var box = $id('updateBanner');
+    if (!box || swUpdateModalDismissed) return false;
+    box.hidden = false;
+    box.setAttribute('aria-hidden', 'false');
+    swUpdateModalShown = true;
+    clearUpdateTimer();
+    clearUpdateTick();
+    /* 키보드가 올라와 있으면 내리고, 모달의 '지금 적용'에 초점을 둔다. */
+    var apply = $id('updateApplyBtn');
+    if (apply && apply.focus) { try { apply.focus(); } catch (e) { /* 무시 */ } }
+    return true;
   }
 
   function hideUpdateBanner() {
-    var banner = $id('updateBanner');
-    if (banner) banner.hidden = true;
+    var box = $id('updateBanner');
+    if (box) {
+      box.hidden = true;
+      box.setAttribute('aria-hidden', 'true');
+    }
+    swUpdateModalShown = false;
+  }
+
+  /* '나중에' — 모달만 닫고, 입력이 끝나는 대로(또는 앱을 다시 열 때) 적용한다.
+     같은 버전에서는 다시 묻지 않아 입력 중에 또 방해하지 않는다. */
+  function dismissUpdateBanner() {
+    swUpdateModalDismissed = true;
+    hideUpdateBanner();
+    scheduleUpdateTick();
+    return true;
   }
 
   /* 새 서비스 워커가 자리를 잡았을 때(sw.js의 skipWaiting + clients.claim). */
   function onSwControllerChange() {
     if (!swHadController) { swHadController = true; return; } // 처음 설치: 다시 그릴 게 없다
     if (swReloading) return;
-    if (isBusyForReload()) { showUpdateBanner(); return; }
-    swReloading = true;
-    reloadPage();
+    if (!isBusyForReload()) { swReloading = true; reloadPage(); return; }
+    /* v1.8.38: 입력 중 — 바로 방해하지 않고 입력이 끝나는 순간을 기다린다. */
+    swUpdatePending = true;
+    scheduleUpdateModal();
+    scheduleUpdateTick();
   }
 
   /* 새 버전이 있는지 서비스 워커에게 묻는다. 30초에 한 번만 묻는다. */
@@ -8003,7 +8126,7 @@
         sync: syncViewportHeight,
         keyMin: VV_KEYBOARD_MIN
       },
-      /* v1.8.17: 새 버전 감지·안전한 새로 고침 점검용 */
+      /* v1.8.17: 새 버전 감지·안전한 새로 고침 점검용 (v1.8.38: 기다렸다 적용·모달) */
       update: {
         check: checkForSwUpdate,
         busy: isBusyForReload,
@@ -8014,7 +8137,16 @@
         reg: function () { return swReg; },
         lastCheck: function () { return swCheckedAt; },
         setLastCheck: function (ms) { swCheckedAt = ms || 0; },
-        gap: SW_UPDATE_MIN_GAP
+        gap: SW_UPDATE_MIN_GAP,
+        /* v1.8.38: 기다리던 새 버전·모달·빈틈 판단 점검용 */
+        pending: hasPendingSwUpdate,
+        modalShown: function () { return !!swUpdateModalShown; },
+        dismissed: function () { return !!swUpdateModalDismissed; },
+        maybeApply: maybeApplyPendingUpdate,
+        apply: applyPendingUpdate,
+        dismiss: dismissUpdateBanner,
+        onModalTimer: onUpdateModalTimer,
+        modalDelay: SW_UPDATE_MODAL_DELAY
       },
       /* v1.8.19: 쪽지 반응·답장 점검용 */
       note: {

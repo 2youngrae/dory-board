@@ -15,7 +15,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="도리 보드">
-<link rel="stylesheet" href="styles.css?v=59">
+<link rel="stylesheet" href="styles.css?v=60">
 </head>
 <body>
 <script>
@@ -46,12 +46,6 @@
 </script>
 <div class="app">
   <header class="topbar">
-    <!-- v1.8.17: 입력 중이라 자동 새로 고침을 미뤘을 때만 보이는 새 버전 안내 -->
-    <div class="update-banner" id="updateBanner" role="status" aria-live="polite" hidden>
-      <span class="update-msg">새 버전이 있어요</span>
-      <button type="button" class="update-apply" id="updateApplyBtn">지금 적용</button>
-      <button type="button" class="update-dismiss" id="updateDismissBtn" aria-label="새 버전 안내 닫기">×</button>
-    </div>
     <!-- v1.8.27: 아이콘 옆 두 줄 — 위 줄 날짜·날씨, 아래 줄 오늘 요약 배지 -->
     <div class="topbar-row">
       <div class="brand">
@@ -421,7 +415,7 @@
             <b>안드로이드(크롬)</b>: 오른쪽 위 ⋮ → <b>앱 설치</b> 또는 <b>홈 화면에 추가</b><br>
             <b>삼성 인터넷</b>: ≡ 메뉴 → <b>현재 페이지 추가</b> → <b>홈 화면</b>
           </p>
-          <p class="note-text">도리 보드 v1.8.37 · 오프라인에서도 열립니다.</p>
+          <p class="note-text">도리 보드 v1.8.38 · 오프라인에서도 열립니다.</p>
         </div>
       </div>
 
@@ -431,7 +425,7 @@
         <div class="card">
           <div class="version-line">
             <span class="version-who" id="myVersionLabel">내 버전 (모고도리):</span>
-            <span class="version-val" id="myVersionValue">v1.8.37</span>
+            <span class="version-val" id="myVersionValue">v1.8.38</span>
           </div>
           <div class="version-line">
             <span class="version-who" id="peerVersionLabel">상대 버전 (도리):</span>
@@ -511,7 +505,23 @@
 
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="core.js?v=59"></script>
-<script src="app.js?v=59"></script>
+<!-- ============ 새 버전 안내 (v1.8.38: 화면 정중앙 최상단 모달) ============
+     .app 밖(body 직하위)에 두어 앱 안의 어떤 창(시트·라이트박스·확인 모달·토스트)에도
+     가려지지 않는다. z-index 9999 · 화면 전체 백드롭이 뒤 화면의 선택·터치를 막는다.
+     v1.8.38: 입력 중에는 띄우지 않고, 12초 넘게 계속 바쁠 때만 이 모달로 묻는다. -->
+<div class="update-modal" id="updateBanner" role="dialog" aria-modal="true"
+     aria-labelledby="updateTitle" aria-describedby="updateMsg" aria-hidden="true" hidden>
+  <div class="update-card" id="updateCard">
+    <h2 class="update-title" id="updateTitle">✨ 새 버전이 있어요</h2>
+    <p class="update-msg" id="updateMsg">지금 적용하면 최신 기능으로 바로 새로고침됩니다.</p>
+    <div class="update-actions">
+      <button type="button" class="update-later" id="updateDismissBtn">나중에</button>
+      <button type="button" class="update-apply" id="updateApplyBtn">지금 적용</button>
+    </div>
+  </div>
+</div>
+
+<script src="core.js?v=60"></script>
+<script src="app.js?v=60"></script>
 </body>
 </html>
