@@ -20,7 +20,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.8.43';
+  var APP_VERSION = 'v1.8.44';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -646,6 +646,26 @@
     return heicLibPromise;
   }
 
+  /* v1.8.44: 쪽지 탭에 들어오면 heic2any(약 1.4MB)를 조용히 미리 받아 둔다(세션당 1회).
+     첫 HEIC 사진을 골라도 라이브러리 다운로드를 기다리지 않게 한다.
+     유휴 시간(requestIdleCallback)에 하고, 오프라인·실패는 그냥 무시한다. */
+  var heicPreloadArmed = false;
+
+  function preloadHeicLib() {
+    if (heicPreloadArmed) return false;
+    if (root.heic2any) { heicPreloadArmed = true; return false; }
+    heicPreloadArmed = true;
+    function run() { loadHeicLib().then(null, function () { /* 오프라인·실패는 무시 */ }); }
+    var idle = root.requestIdleCallback;
+    if (typeof idle === 'function') {
+      try { idle(function () { run(); }, { timeout: 4000 }); return true; } catch (e) { /* 아래로 */ }
+    }
+    if (typeof root.setTimeout === 'function') {
+      try { root.setTimeout(run, 1200); return true; } catch (e) { /* 무시 */ }
+    }
+    return false;
+  }
+
   /* HEIC/HEIF → JPEG data URL (여러 장이면 첫 장). */
   function convertHeic(file) {
     return loadHeicLib().then(function (lib) {
@@ -674,6 +694,77 @@
       var U = root.URL;
       if (url && U && typeof U.revokeObjectURL === 'function') U.revokeObjectURL(url);
     } catch (e) { /* 무시 */ }
+  }
+
+  /* ================= HEIC 내장 JPEG 썸네일 (v1.8.44) =================
+     아이폰 HEIC 사진은 파일 앞부분에 미리보기용 JPEG 썸네일을 품고 있다.
+     파일 전체(수 MB)를 읽지 않고 앞 512KB만 잘라 읽어 그 JPEG를 그대로 꺼내면,
+     heic2any 변환(1~3초)을 기다리지 않고 곧바로(수십 ms) 미리보기를 띄울 수 있다.
+     꺼낸 blob: 주소는 화면 전용이며 localStorage·DB·broadcast에 넣지 않는다(v1.8.33 규칙).
+     고화질 변환(preparePhoto)이 끝나면 그 주소로 갈아 끼우고 이 썸네일은 정리한다. */
+  var THUMB_SCAN_BYTES = 512 * 1024; // 앞에서 살펴볼 바이트
+  var THUMB_MIN_BYTES = 1024;        // 1KB보다 작은 조각은 썸네일로 보지 않는다
+
+  /* 파일 앞부분 바이트 — arrayBuffer()가 있으면 그걸로, 없으면 FileReader로. */
+  function readHeadBuffer(file) {
+    var head = file;
+    try { if (file && typeof file.slice === 'function') head = file.slice(0, THUMB_SCAN_BYTES); } catch (e) { head = file; }
+    if (!head) return Promise.resolve(null);
+    if (typeof head.arrayBuffer === 'function') {
+      return head.arrayBuffer().then(function (buf) { return buf || null; }, function () { return null; });
+    }
+    return new Promise(function (resolve) {
+      if (!root.FileReader) { resolve(null); return; }
+      try {
+        var reader = new root.FileReader();
+        reader.onload = function () { resolve(reader.result || null); };
+        reader.onerror = function () { resolve(null); };
+        reader.readAsArrayBuffer(head);
+      } catch (e) { resolve(null); }
+    });
+  }
+
+  /* 바이트 안에서 가장 큰 JPEG 조각(FF D8 FF … FF D9)을 찾는다. 없으면 null.
+     한 번만 훑는 선형 탐색이라, 앞 512KB가 무엇으로 채워져 있어도 느려지지 않는다. */
+  function jpegRangeIn(bytes) {
+    var best = null, start = -1, len = bytes.length;
+    for (var i = 0; i + 1 < len; i++) {
+      if (bytes[i] !== 0xFF) continue;
+      if (i + 2 < len && bytes[i + 1] === 0xD8 && bytes[i + 2] === 0xFF) {
+        start = i;   // SOI — 여기서부터 한 장이 시작된다
+        i += 1;
+        continue;
+      }
+      if (bytes[i + 1] === 0xD9 && start >= 0) {
+        var size = i + 2 - start;
+        if (size >= THUMB_MIN_BYTES && (!best || size > best.size)) best = { start: start, end: i + 2, size: size };
+        start = -1;
+        i += 1;
+      }
+    }
+    return best;
+  }
+
+  /* HEIC/HEIF 파일 → 내장 JPEG 썸네일의 화면용 blob: 주소(없으면 '').
+     읽기·탐색은 비동기라 화면을 막지 않는다. Blob·createObjectURL을 못 쓰는 환경은 ''. */
+  function extractEmbeddedJpeg(file) {
+    if (!file) return Promise.resolve('');
+    return readHeadBuffer(file).then(function (buf) {
+      if (!buf) return '';
+      var bytes;
+      try { bytes = new Uint8Array(buf); } catch (e) { return ''; }
+      if (!bytes || !bytes.length) return '';
+      var range = jpegRangeIn(bytes);
+      if (!range) return '';
+      var blob;
+      try {
+        var B = root.Blob;
+        if (typeof B !== 'function') return '';
+        var part = (typeof bytes.slice === 'function') ? bytes.slice(range.start, range.end) : bytes.subarray(range.start, range.end);
+        blob = new B([part], { type: 'image/jpeg' });
+      } catch (e) { return ''; }
+      return blob ? objectUrlOf(blob) : '';
+    }).then(null, function () { return ''; });
   }
 
   /* 사진 한 장을 1600px 이하 WebP/JPEG data URL로 만든다.
@@ -928,6 +1019,8 @@
      절대 넣지 않는다. 보낼 때는 C.safePhotos(data:image/·https:만)로 걸러 낸다. */
   var notePicker = [];
   var noteSlotSeq = 0;
+  /* v1.8.44: 지난번에 그린 사진 칸 수 — 미리보기 줄이 새로 생기거나 늘어났는지 비교한다. */
+  var noteStripShown = 0;
 
   function isBlobUrl(v) { return /^blob:/i.test(String(v || '')); }
 
@@ -947,9 +1040,10 @@
   }
 
   function releaseSlotBlob(slot) {
-    if (!slot || !slot.objectUrl) return;
-    revokeObjectUrl(slot.objectUrl);
-    slot.objectUrl = '';
+    if (!slot) return;
+    if (slot.objectUrl) { revokeObjectUrl(slot.objectUrl); slot.objectUrl = ''; }
+    /* v1.8.44: HEIC 내장 썸네일(blob:)도 함께 정리한다. */
+    if (slot.thumbUrl) { revokeObjectUrl(slot.thumbUrl); slot.thumbUrl = ''; }
   }
 
   function slotSettle(slot, src) {
@@ -967,6 +1061,7 @@
       heic: isHeicFile(file),
       src: '',
       objectUrl: '',
+      thumbUrl: '',   // v1.8.44: HEIC 내장 JPEG 썸네일의 blob: 주소(화면 전용)
       state: 'converting',
       failed: false,
       broken: false,
@@ -976,9 +1071,35 @@
       finalSrc: ''
     };
     slot.done = new Promise(function (resolve) { slot.resolveDone = resolve; });
+    /* v1.8.44: HEIC는 원본 그대로는 화면에 못 그리는 기기가 많다(앤드로이드 크롬 등).
+       파일 전체를 먼저 붙이지 않고, 앞부분의 내장 JPEG 썸네일을 곧바로 띄운다.
+       고화질 변환은 뒤에서 계속되고, 끝나면 data:로 갈아 끼우며 썸네일은 정리한다. */
+    if (slot.heic) {
+      startSlotThumb(slot);
+      return slot;
+    }
     var blob = objectUrlOf(file);
     if (blob) { slot.src = blob; slot.objectUrl = blob; }
     return slot;
+  }
+
+  /* HEIC 한 장의 내장 JPEG 썸네일을 비동기로 꺼내 곧바로 보여 준다(0.05초 목표).
+     그사이 변환이 끝났거나 칸을 빼면 늦게 온 썸네일은 버리고 주소만 정리한다. */
+  function startSlotThumb(slot) {
+    if (!slot || !slot.file) return;
+    var file = slot.file;
+    extractEmbeddedJpeg(file).then(function (url) {
+      if (!url) return;
+      if (slot.dropped || slot.settled || slot.state !== 'converting' || slot.src) {
+        revokeObjectUrl(url);
+        return;
+      }
+      slot.thumbUrl = url;
+      slot.src = url;
+      slot.broken = false;
+      renderNotePhotoStrip();
+      paintPendingSendOf(slot);
+    });
   }
 
   /* 이미 준비된 주소(data:·https:)로 칸을 만든다(점검용·예전 값 복원용) */
@@ -1012,10 +1133,18 @@
       /* v1.8.33: 변환 중에도 사진 버튼은 잠그지 않는다(최대 6장이 찼을 때만 아래에서 안내). */
       btn.disabled = false;
     }
-    if (!box) return;
+    var count = notePicker.length;
+    /* v1.8.44: 미리보기 줄이 새로 생기거나 칸이 늘면 그만큼 대화창이 줄어
+       마지막 쪽지가 줄에 가려진다. 바뀌기 전에 맨 아래를 보고 있었을 때만,
+       그린 직후(과 다음 프레임) 대화창을 다시 맨 아래로 내린다.
+       위에서 지난 대화를 올려 보고 있으면 그 자리를 그대로 지킨다. */
+    var grew = count > noteStripShown;
+    var keepEnd = grew ? chatAtEnd() : false;
+    if (!box) { noteStripShown = count; return; }
     clear(box);
-    box.hidden = !notePicker.length;
-    if (!notePicker.length) return;
+    box.hidden = !count;
+    noteStripShown = count;
+    if (!count) return;
     notePicker.forEach(function (slot, idx) {
       var converting = !!(slot && slot.state === 'converting' && !slot.dropped);
       var failed = !!(slot && slot.failed);
@@ -1053,6 +1182,8 @@
         attrs: { 'data-slot': slot ? slot.key : '' }
       }, kids));
     });
+    /* v1.8.44: 줄이 커진 만큼 대화창을 맨 아래로 되돌린다(바뀌기 전에 맨 아래였을 때만). */
+    if (keepEnd) { scrollChatToEnd(); scrollChatToEndNextFrame(); }
   }
 
   /* 미리보기에서 한 장 뺀다. 뒤에서 돌던 변환·업로드가 늦게 끝나도 결과는 무시하고
@@ -2791,6 +2922,18 @@
     if (!box) return;
     if (ui.tab !== 'notes') return;
     if (typeof box.scrollHeight === 'number') box.scrollTop = box.scrollHeight;
+  }
+
+  /* v1.8.44: 그린 직후 다음 프레임에 한 번 더 맨 아래로 맞춘다.
+     미리보기 줄·입력줄 높이가 한 박자 늦게 반영되는 기기(안드로이드 키보드)에서도
+     마지막 쪽지가 가려지지 않는다. 그사이 사용자가 위로 올렸으면 내리지 않는다. */
+  function scrollChatToEndNextFrame() {
+    var raf = root.requestAnimationFrame;
+    if (typeof raf !== 'function') return false;
+    try {
+      raf(function () { if (chatAtEnd()) scrollChatToEnd(); });
+      return true;
+    } catch (e) { return false; }
   }
 
   /* ================= 쪽지 반응·답장 (v1.8.19) =================
@@ -7083,6 +7226,7 @@
     if (tab === 'settings') showSettings(); // v1.8.34: 설정 상태·버전을 지금 값으로
     if (tab === 'notes') {
       markNotesSeen();
+      preloadHeicLib(); // v1.8.44: 첫 HEIC 사진에서 라이브러리를 기다리지 않게 미리 받아 둔다
       // v1.8.12: 쪽지를 열면 그 자리에서 읽음으로 남기고(상대 기기의 '1' 제거) 바로 동기화
       if (markChatReadIfVisible() && syncConfigured()) schedulePush();
       renderBadges();
@@ -8518,7 +8662,20 @@
         paintMeta: paintNoteMeta,
         append: appendNoteNode,
         paintNode: paintNoteNode,
-        newest: isNewestNote
+        newest: isNewestNote,
+        /* v1.8.44: HEIC 내장 JPEG 썸네일 추출·heic2any 미리 받기·줄 열림 스크롤 점검용 */
+        heic: {
+          extract: extractEmbeddedJpeg,
+          scanBytes: THUMB_SCAN_BYTES,
+          minBytes: THUMB_MIN_BYTES,
+          preload: preloadHeicLib,
+          preloaded: function () { return heicPreloadArmed; },
+          resetPreload: function () { heicPreloadArmed = false; heicLibPromise = null; },
+          strip: function () { return noteStripShown; },
+          atEnd: chatAtEnd,
+          scrollEnd: scrollChatToEnd,
+          scrollEndFrame: scrollChatToEndNextFrame
+        }
       },
       pushState: function () { return push.state; },
       /* v1.8.20: 탭별 알림 분기·알림 정리 점검용 */
