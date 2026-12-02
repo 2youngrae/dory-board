@@ -20,7 +20,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.8.44';
+  var APP_VERSION = 'v1.8.45';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -696,22 +696,24 @@
     } catch (e) { /* 무시 */ }
   }
 
-  /* ================= HEIC 내장 JPEG 썸네일 (v1.8.44) =================
-     아이폰 HEIC 사진은 파일 앞부분에 미리보기용 JPEG 썸네일을 품고 있다.
-     파일 전체(수 MB)를 읽지 않고 앞 512KB만 잘라 읽어 그 JPEG를 그대로 꺼내면,
+  /* ================= HEIC 내장 JPEG 썸네일 (v1.8.44 · v1.8.45) =================
+     아이폰 HEIC 사진은 미리보기용 JPEG 썸네일을 품고 있다. 보통은 파일 앞부분이지만
+     기기에 따라 사진 데이터 뒤(파일 끝쪽)에 두기도 한다.
+     파일 전체(수 MB)를 읽지 않고 앞 512KB를 잘라 그 JPEG를 그대로 꺼내면,
      heic2any 변환(1~3초)을 기다리지 않고 곧바로(수십 ms) 미리보기를 띄울 수 있다.
+     v1.8.45: 앞에서 못 찾으면 뒤 512KB까지 한 번 더 본다.
      꺼낸 blob: 주소는 화면 전용이며 localStorage·DB·broadcast에 넣지 않는다(v1.8.33 규칙).
      고화질 변환(preparePhoto)이 끝나면 그 주소로 갈아 끼우고 이 썸네일은 정리한다. */
-  var THUMB_SCAN_BYTES = 512 * 1024; // 앞에서 살펴볼 바이트
+  var THUMB_SCAN_BYTES = 512 * 1024; // 앞·뒤 각각 살펴볼 바이트
   var THUMB_MIN_BYTES = 1024;        // 1KB보다 작은 조각은 썸네일로 보지 않는다
 
-  /* 파일 앞부분 바이트 — arrayBuffer()가 있으면 그걸로, 없으면 FileReader로. */
-  function readHeadBuffer(file) {
-    var head = file;
-    try { if (file && typeof file.slice === 'function') head = file.slice(0, THUMB_SCAN_BYTES); } catch (e) { head = file; }
-    if (!head) return Promise.resolve(null);
-    if (typeof head.arrayBuffer === 'function') {
-      return head.arrayBuffer().then(function (buf) { return buf || null; }, function () { return null; });
+  /* 파일의 [from, to) 구간 바이트 — arrayBuffer()가 있으면 그걸로, 없으면 FileReader로. */
+  function readSliceBuffer(file, from, to) {
+    var part = file;
+    try { if (file && typeof file.slice === 'function') part = file.slice(from, to); } catch (e) { part = file; }
+    if (!part) return Promise.resolve(null);
+    if (typeof part.arrayBuffer === 'function') {
+      return part.arrayBuffer().then(function (buf) { return buf || null; }, function () { return null; });
     }
     return new Promise(function (resolve) {
       if (!root.FileReader) { resolve(null); return; }
@@ -719,9 +721,21 @@
         var reader = new root.FileReader();
         reader.onload = function () { resolve(reader.result || null); };
         reader.onerror = function () { resolve(null); };
-        reader.readAsArrayBuffer(head);
+        reader.readAsArrayBuffer(part);
       } catch (e) { resolve(null); }
     });
+  }
+
+  /* 파일 앞부분 512KB. */
+  function readHeadBuffer(file) { return readSliceBuffer(file, 0, THUMB_SCAN_BYTES); }
+
+  /* 파일 뒷부분 512KB — 앞에서 못 찾았을 때만 부른다.
+     앞 512KB보다 크지 않은 파일은 이미 앞에서 다 읽었으니 두 번 읽지 않는다. */
+  function readTailBuffer(file) {
+    var size = 0;
+    try { size = Number(file && file.size) || 0; } catch (e) { size = 0; }
+    if (size <= THUMB_SCAN_BYTES) return Promise.resolve(null);
+    return readSliceBuffer(file, Math.max(0, size - THUMB_SCAN_BYTES), size);
   }
 
   /* 바이트 안에서 가장 큰 JPEG 조각(FF D8 FF … FF D9)을 찾는다. 없으면 null.
@@ -745,25 +759,39 @@
     return best;
   }
 
+  /* 바이트 안에서 가장 큰 JPEG 조각을 그대로 image/jpeg blob: 주소로 만든다. 없으면 ''. */
+  function jpegBlobUrl(buf) {
+    if (!buf) return '';
+    var bytes;
+    try { bytes = new Uint8Array(buf); } catch (e) { return ''; }
+    if (!bytes || !bytes.length) return '';
+    var range = jpegRangeIn(bytes);
+    if (!range) return '';
+    var blob;
+    try {
+      var B = root.Blob;
+      if (typeof B !== 'function') return '';
+      var part = (typeof bytes.slice === 'function') ? bytes.slice(range.start, range.end) : bytes.subarray(range.start, range.end);
+      blob = new B([part], { type: 'image/jpeg' });
+    } catch (e) { return ''; }
+    return blob ? objectUrlOf(blob) : '';
+  }
+
   /* HEIC/HEIF 파일 → 내장 JPEG 썸네일의 화면용 blob: 주소(없으면 '').
+     아이폰 HEIC는 썸네일 JPEG를 파일 앞머리에 두는 것이 보통이지만, 기기에 따라
+     사진 데이터(mdat) 뒤인 파일 끝쪽에 두기도 한다. 그래서 앞 512KB에서 못 찾았고
+     파일이 512KB보다 크면 뒤 512KB도 같은 선형 탐색으로 한 번 더 훑는다(v1.8.45).
+     앞 512KB 이하 파일은 앞 한 번만 읽는다. mdat의 우연한 바이트열을 잘라 냈더라도
+     <img>의 onerror가 기존 ⏳ 폴백으로 넘어가므로 화면은 그대로 안전하다.
      읽기·탐색은 비동기라 화면을 막지 않는다. Blob·createObjectURL을 못 쓰는 환경은 ''. */
   function extractEmbeddedJpeg(file) {
     if (!file) return Promise.resolve('');
+    var size = 0;
+    try { size = Number(file.size) || 0; } catch (e) { size = 0; }
     return readHeadBuffer(file).then(function (buf) {
-      if (!buf) return '';
-      var bytes;
-      try { bytes = new Uint8Array(buf); } catch (e) { return ''; }
-      if (!bytes || !bytes.length) return '';
-      var range = jpegRangeIn(bytes);
-      if (!range) return '';
-      var blob;
-      try {
-        var B = root.Blob;
-        if (typeof B !== 'function') return '';
-        var part = (typeof bytes.slice === 'function') ? bytes.slice(range.start, range.end) : bytes.subarray(range.start, range.end);
-        blob = new B([part], { type: 'image/jpeg' });
-      } catch (e) { return ''; }
-      return blob ? objectUrlOf(blob) : '';
+      var found = jpegBlobUrl(buf);
+      if (found || size <= THUMB_SCAN_BYTES) return found; // 찾았거나 더 볼 게 없다 → 한 번만 읽는다
+      return readTailBuffer(file).then(function (tail) { return jpegBlobUrl(tail); });
     }).then(null, function () { return ''; });
   }
 
