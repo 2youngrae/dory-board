@@ -20,7 +20,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.8.39';
+  var APP_VERSION = 'v1.8.40';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -2819,22 +2819,89 @@
     ]);
   }
 
-  /* 시간·안 읽음 1·전송 대기 표시 — 배지만 바뀔 때는 이 부분만 다시 만든다. */
+  /* ================= 쪽지 전송·읽음 상태 아이콘 (v1.8.40) =================
+     구글 메시지식 '동그라미 + 체크' 3단계로 통일한다(예전의 노란 '1'과 '전송 대기 중' 글자를 대신한다).
+       pending : 빈 동그라미 1개 + ✓          — 아직 서버에 저장 전(연결되면 자동으로 보낸다)
+       sent    : 빈 동그라미 2개 겹침 + ✓✓      — 저장됨 · 상대가 아직 읽지 않음
+       read    : 채운 동그라미 2개 겹침 + ✓✓    — 상대가 읽음
+     글자 대신 인라인 SVG로 그려 어떤 배율에서도 선이 또렷하고, 색은 CSS 변수(테마)를 따른다. */
+  var SVG_NS = 'http://www.w3.org/2000/svg';
+  var STATUS_W = { pending: 13, sent: 22, read: 22 }; // 상태별 그림 폭(높이는 13)
+  var STATUS_H = 13;
+
+  /* SVG 요소 만들기 — createElementNS가 없는 환경(테스트 스텁)에서는 createElement로 대신한다. */
+  function svgNode(tag, attrs) {
+    var node = null;
+    if (document.createElementNS) {
+      try { node = document.createElementNS(SVG_NS, tag); } catch (e) { node = null; }
+    }
+    if (!node) node = document.createElement(tag);
+    if (attrs) {
+      Object.keys(attrs).forEach(function (k) {
+        if (attrs[k] === null || attrs[k] === undefined) return;
+        node.setAttribute(k, attrs[k]);
+      });
+    }
+    return node;
+  }
+
+  /* 동그라미 안의 ✓ — 중심 (cx, cy) 기준으로 작게 그린다. */
+  function statusTick(cx, cy) {
+    return svgNode('path', {
+      'class': 'tick',
+      d: 'M' + (cx - 2.05) + ' ' + (cy + 0.05) +
+         'L' + (cx - 0.5) + ' ' + (cy + 1.6) +
+         'L' + (cx + 2.15) + ' ' + (cy - 1.75)
+    });
+  }
+
+  /* 상태 아이콘 1개(pending 1개 / sent·read 2개 겹침). */
+  function msgStatusNode(state) {
+    var w = STATUS_W[state] || STATUS_W.pending;
+    var svg = svgNode('svg', {
+      'class': 'status-svg',
+      viewBox: '0 0 ' + w + ' ' + STATUS_H,
+      width: w, height: STATUS_H,
+      'aria-hidden': 'true', focusable: 'false'
+    });
+    var cy = STATUS_H / 2, r = 5.2;
+    if (state !== 'pending') {
+      // 뒤 원(왼쪽) → 그 위에 앞 원(오른쪽)이 살짝 겹친다
+      svg.appendChild(svgNode('circle', { cx: 6.7, cy: cy, r: r, 'class': 'ring back' }));
+      svg.appendChild(statusTick(6.7, cy));
+    }
+    var front = (state === 'pending') ? 6.5 : 15.3;
+    svg.appendChild(svgNode('circle', { cx: front, cy: cy, r: r, 'class': 'ring front' }));
+    svg.appendChild(statusTick(front, cy));
+    return svg;
+  }
+
+  /* 내 쪽지의 상태: pending → sent → read. 상대 쪽지는 ''(표시 없음). */
+  function noteStatusState(it, mine, other) {
+    if (!mine) return '';
+    /* v1.8.24: 오프라인·전송 실패로 대기 중 — 연결되면 자동으로 보낸다.
+       v1.8.31: 온라인에서 보내는 중에는 표시하지 않는다(저장이 끝나면 곧 sent가 된다). */
+    if (outboxHas(it.id) && outbox.sending !== it.id) return 'pending';
+    if (C.unreadBy(board.chatRead, other, it.createdAt)) return 'sent';
+    return 'read';
+  }
+
+  function noteStatusLabel(state, other) {
+    if (state === 'pending') return '전송 대기 중 (연결되면 자동으로 보내요)';
+    if (state === 'sent') return other + ' 님이 아직 읽지 않았어요';
+    return other + ' 님이 읽었어요';
+  }
+
+  /* 시간·전송/읽음 상태 — 상태만 바뀔 때는 이 부분만 다시 만든다(paintNoteMeta). */
   function noteMetaNode(it, mine, other) {
+    var state = noteStatusState(it, mine, other);
+    var label = state ? noteStatusLabel(state, other) : '';
     return h('div', { className: 'msg-meta' }, [
-      // v1.8.12: 상대가 아직 안 읽은 내 쪽지에 카톡처럼 노란 '1'
-      (mine && C.unreadBy(board.chatRead, other, it.createdAt))
-        ? h('span', { className: 'chat-unread', text: '1', attrs: { title: other + ' 님이 아직 읽지 않았어요', 'aria-label': other + ' 님이 아직 읽지 않았어요' } })
-        : null,
-      /* v1.8.24: 오프라인·전송 실패로 대기 중인 내 쪽지 — 연결되면 자동으로 보낸다.
-         v1.8.31: 온라인에서 보내는 중('전송 중…')에는 아무 표시도 하지 않는다.
-         실제로 오프라인이거나 전송이 실패해 재시도로 남아 있을 때만 '전송 대기 중'을 보여 준다. */
-      (mine && outboxHas(it.id) && outbox.sending !== it.id)
+      state
         ? h('span', {
-          className: 'msg-pending',
-          text: '전송 대기 중',
-          attrs: { 'data-pending': '1', title: '연결되면 자동으로 보내요' }
-        })
+          className: 'msg-status',
+          attrs: { 'data-state': state, title: label, 'aria-label': label, role: 'img' }
+        }, [msgStatusNode(state)])
         : null,
       h('span', { className: 'time', text: chatTime(it.createdAt) })
     ]);
@@ -8109,6 +8176,12 @@
           var it = findItem('notes', id);
           return !!it && C.unreadBy(board.chatRead, OTHER[cfg.user], it.createdAt);
         },
+        /* v1.8.40: 말풍선 상태(pending·sent·read)를 데이터로 본 값 */
+        status: function (id) {
+          var it = findItem('notes', id);
+          if (!it) return '';
+          return noteStatusState(it, it.author === cfg.user, OTHER[cfg.user] || '');
+        },
         onScreen: chatOnScreen
       },
       /* v1.8.16: 입력 중 키보드 공간(탭바 감춤·입력칸 늘어남) */
@@ -8543,10 +8616,16 @@
         lastErr: function () { return outbox.lastErr; },
         timer: function () { return !!outbox.timer; },
         storageKey: LS_OUTBOX,
+        /* v1.8.40: 말풍선 상태 아이콘의 상태(pending·sent·read)·안내 문구 */
+        status: function (id) {
+          var n = noteNode(id);
+          var el = n && n.querySelector ? n.querySelector('.msg-status') : null;
+          return el ? String(el.getAttribute('data-state') || '') : '';
+        },
         label: function (id) {
           var n = noteNode(id);
-          var el = n && n.querySelector ? n.querySelector('[data-pending]') : null;
-          return el ? el.textContent : '';
+          var el = n && n.querySelector ? n.querySelector('.msg-status') : null;
+          return el ? String(el.getAttribute('aria-label') || '') : '';
         }
       },
       /* v1.8.24: 쪽지 검색·사진 모아보기 점검용 */

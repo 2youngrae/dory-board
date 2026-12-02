@@ -456,19 +456,36 @@ main {
 .note-search-count { font-size: 11.5px; color: var(--muted); font-weight: 700; flex: none; white-space: nowrap; }
 .note-search-close { width: 30px; height: 30px; font-size: 13px; flex: none; }
 
-/* v1.8.24: 전송 대기 중 표시 */
-.msg-pending {
+/* v1.8.40: 전송·읽음 상태 — 동그라미 체크 아이콘(pending 빈 원 1개 / sent 빈 원 2개 / read 채운 원 2개)
+   - 글자 대신 SVG라 어떤 배율에서도 또렷하고, 색은 테마 변수를 따른다.
+   - 앞 원 테두리를 배경색으로 그려 두 원이 겹친 경계가 다크·라이트 모두에서 보인다. */
+.msg-status {
+  display: inline-flex;
+  align-items: center;
   flex: none;
-  font-size: 10px;
-  font-weight: 700;
+  line-height: 0;
   color: var(--muted);
-  background: var(--surface-2);
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  padding: 1px 6px;
-  white-space: nowrap;
 }
-.msg-pending.sending { color: var(--accent); border-color: var(--accent-2); }
+.msg-status .status-svg { display: block; overflow: visible; }
+.msg-status .ring {
+  fill: var(--bg);
+  stroke: currentColor;
+  stroke-width: 1.4;
+}
+.msg-status .tick {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+/* 전송 대기: 아직 저장 전이라는 느낌으로 조금 흐리게 — 빈 원 1개 */
+.msg-status[data-state="pending"] { opacity: .65; }
+/* 채워진 읽음: 초록 원 2개 + 배경색 체크(라이트·다크 모두 대비 확보) */
+.msg-status[data-state="read"] { color: var(--ok); }
+.msg-status[data-state="read"] .ring { fill: var(--ok); stroke: var(--ok); }
+.msg-status[data-state="read"] .ring.front { stroke: var(--bg); stroke-width: 1.5; }
+.msg-status[data-state="read"] .tick { stroke: var(--bg); }
 
 /* ---------- 카드 ---------- */
 .card {
@@ -903,25 +920,9 @@ main {
 .msg-who { font-size: 11.5px; font-weight: 700; color: var(--muted); margin: 0 3px 1px; }
 .msg-row { display: flex; align-items: flex-end; gap: 5px; max-width: 94%; }
 .msg.mine .msg-row { justify-content: flex-end; }
-.msg-meta { display: flex; flex-direction: row; align-items: center; gap: 2px; flex: none; padding-bottom: 2px; }
+.msg-meta { display: flex; flex-direction: row; align-items: center; gap: 3px; flex: none; padding-bottom: 2px; }
 .msg.mine .msg-meta { justify-content: flex-end; }
 .msg-meta .time { font-size: 10.5px; color: var(--muted); white-space: nowrap; }
-/* v1.8.12: 상대가 아직 안 읽은 내 쪽지 — 카톡처럼 노란 '1' (라이트·다크 모두 읽히게 자체 배경) */
-.chat-unread {
-  display: inline-grid;
-  place-items: center;
-  flex: none;
-  min-width: 15px;
-  height: 15px;
-  padding: 0 3px;
-  border-radius: 999px;
-  background: #ffe14d;
-  color: #3a2f00;
-  font-size: 9.5px;
-  font-weight: 800;
-  line-height: 15px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, .18);
-}
 /* v1.8.30: 말풍선 옆 ↩·⋯ 버튼은 없어졌다 — 답장은 좌우 스와이프, 수정·삭제는 꾹 누르기 통합 메뉴.
    말풍선은 .bubble-wrap 안에 들어가고, 뒤에 ↩ 힌트가 깔린다(미는 동안 말풍선이 손가락을 따라 움직임). */
 .bubble-wrap { position: relative; display: flex; min-width: 0; max-width: 100%; }
