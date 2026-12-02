@@ -20,7 +20,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.8.41';
+  var APP_VERSION = 'v1.8.42';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -1173,6 +1173,58 @@
     }
     renderNotePhotoStrip();
     startNoteSlotPrep(slots);  // 변환·업로드는 뒤에서
+  }
+
+  /* ================= 사진 붙이기 메뉴 (v1.8.42) =================
+     입력줄의 📷을 누르면 '📷 사진 촬영'과 '🖼️ 앨범에서 선택' 중에서 고른다.
+     촬영한 사진도 앨범과 같은 길(즉시 미리보기 → 비동기 압축·업로드)을 탄다. */
+  function notePhotoMenuEl() { return $id('notePhotoMenu'); }
+
+  /* 이 노드가 root 안에 있는지 — DOM contains·closest 없이 parentNode로 올라가며 본다 */
+  function nodeWithin(node, root) {
+    while (node) {
+      if (node === root) return true;
+      node = node.parentNode;
+    }
+    return false;
+  }
+
+  function notePhotoMenuOpen() {
+    var m = notePhotoMenuEl();
+    return !!(m && !m.hidden);
+  }
+
+  function setNotePhotoMenu(open) {
+    var m = notePhotoMenuEl(), btn = $id('notePhotoBtn');
+    if (m) m.hidden = !open;
+    if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+    return open;
+  }
+
+  function closeNotePhotoMenu() { return setNotePhotoMenu(false); }
+
+  /* 📷 버튼: 6장이 다 찼으면 안내만 하고 메뉴를 열지 않는다. 열려 있으면 닫는다. */
+  function toggleNotePhotoMenu() {
+    if (notePhotoMenuOpen()) return closeNotePhotoMenu();
+    if (notePicker.length >= C.NOTE_PHOTOS_MAX) {
+      toast('사진은 한 장에 ' + C.NOTE_PHOTOS_MAX + '장까지 붙일 수 있어요');
+      return false;
+    }
+    return setNotePhotoMenu(true);
+  }
+
+  /* 📷 사진 촬영 — 메뉴를 닫고 카메라 입력을 연다(capture=environment) */
+  function startNoteCamera() {
+    closeNotePhotoMenu();
+    var input = $id('noteCameraInput');
+    if (input) input.click();
+  }
+
+  /* 🖼️ 앨범에서 선택 — 메뉴를 닫고 여러 장 고를 수 있는 입력을 연다 */
+  function startNoteAlbum() {
+    closeNotePhotoMenu();
+    var input = $id('notePhoto');
+    if (input) input.click();
   }
 
   /* 보낼 때: 저장·전송에 넣어도 되는 주소만 꺼내고 미리보기 칸은 비운다. */
@@ -6907,6 +6959,8 @@
     if (tab !== ui.tab) ui.lastTab = ui.tab; // 설정에서 Escape로 돌아갈 곳
     // v1.8.31: 채팅을 떠나면 미니 수정창은 접는다(저장하지 않은 글은 버린다).
     if (tab !== 'notes' && noteEditOpen()) closeNoteEdit();
+    // v1.8.42: 다른 탭으로 가면 사진 붙이기 메뉴도 접는다.
+    if (tab !== 'notes' && notePhotoMenuOpen()) closeNotePhotoMenu();
     ui.tab = tab;
     // v1.8.16: 다른 탭으로 가면 쪽지 입력 중(탭바 감춤) 상태를 바로 푼다.
     if (tab !== 'notes') setChatTyping(false);
@@ -7419,6 +7473,8 @@
       // 확인 모달이 떠 있는 Escape는 그 모달만 닫는다(위 핸들러).
       // 그대로 두면 삭제 확인을 취소했는데 뒤의 수정 시트까지 닫혀 고친 내용을 잃는다.
       if (confirmUI.open || e.doryConfirmClosed) return;
+      // v1.8.42: 사진 붙이기 메뉴가 떠 있으면 Escape는 그것만 닫는다.
+      if (notePhotoMenuOpen()) { closeNotePhotoMenu(); return; }
       // v1.8.31: 미니 수정창이 떠 있으면 Escape는 그것만 닫는다.
       if (noteEditOpen()) { closeNoteEdit(); return; }
       closeLightbox();
@@ -7434,6 +7490,8 @@
       var input = $id(ids.input), btn = $id(ids.btn);
       if (btn) {
         btn.addEventListener('click', function () {
+          /* v1.8.42: 쪽지 사진 버튼은 촬영·앨범을 고르는 메뉴를 연다 */
+          if (sec === 'notes') { toggleNotePhotoMenu(); return; }
           if (input) input.click();
         });
       }
@@ -7449,6 +7507,26 @@
         });
       }
       renderPhotoPreview(sec);
+    });
+
+    /* v1.8.42: 사진 촬영 · 앨범에서 선택 메뉴 */
+    var photoCamBtn = $id('notePhotoCamBtn'), photoAlbumBtn = $id('notePhotoAlbumBtn');
+    if (photoCamBtn) photoCamBtn.addEventListener('click', startNoteCamera);
+    if (photoAlbumBtn) photoAlbumBtn.addEventListener('click', startNoteAlbum);
+    var photoCamInput = $id('noteCameraInput');
+    if (photoCamInput) {
+      photoCamInput.addEventListener('change', function () {
+        /* 찍은 사진도 앨범과 같은 길: 고른 즉시 미리보기 칸 → 뒤에서 축소·업로드 */
+        pickNotePhotos(photoCamInput.files);
+        photoCamInput.value = '';
+      });
+    }
+    /* 메뉴 바깥(대화 목록·입력줄 다른 곳·탭바)을 누르면 닫는다 */
+    document.addEventListener('click', function (e) {
+      if (!notePhotoMenuOpen()) return;
+      var t = e && e.target;
+      if (nodeWithin(t, notePhotoMenuEl()) || nodeWithin(t, $id('notePhotoBtn'))) return;
+      closeNotePhotoMenu();
     });
 
     // 사진 크게 보기: 배경 탭·✕·‹ ›·손가락 넘김(v1.8.14) · 핀치/더블 탭 확대·끌기(v1.8.15)

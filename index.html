@@ -15,7 +15,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="도리 보드">
-<link rel="stylesheet" href="styles.css?v=63">
+<link rel="stylesheet" href="styles.css?v=64">
 </head>
 <body>
 <script>
@@ -295,9 +295,16 @@
           </div>
         </div>
         <div class="chat-composer">
+          <!-- v1.8.42: 사진 버튼을 누르면 입력줄 위에 📷 사진 촬영 · 🖼️ 앨범에서 선택 메뉴가 뜬다 -->
+          <div class="photo-menu" id="notePhotoMenu" role="menu" aria-label="사진 붙이기" hidden>
+            <button type="button" class="photo-menu-item" id="notePhotoCamBtn" role="menuitem">📷 사진 촬영</button>
+            <button type="button" class="photo-menu-item" id="notePhotoAlbumBtn" role="menuitem">🖼️ 앨범에서 선택</button>
+          </div>
           <!-- v1.8.13: 쪽지는 여러 장을 한 번에 고를 수 있다(최대 6장, app.js가 제한) -->
           <input type="file" id="notePhoto" class="photo-input" accept="image/*,.heic,.heif" multiple hidden>
-          <button type="button" class="icon-btn photo-icon" id="notePhotoBtn" aria-pressed="false" aria-label="사진 붙이기">📷</button>
+          <!-- v1.8.42: 카메라로 바로 찍기 — capture=environment라 뒤 카메라가 열린다 -->
+          <input type="file" id="noteCameraInput" class="photo-input" accept="image/*" capture="environment" hidden>
+          <button type="button" class="icon-btn photo-icon" id="notePhotoBtn" aria-pressed="false" aria-haspopup="menu" aria-expanded="false" aria-label="사진 붙이기">📷</button>
           <!-- v1.8.16: input → textarea(한 줄에서 시작해 두 줄까지 늘어남 · Enter는 전송) -->
           <textarea id="noteText" rows="1" maxlength="300" autocomplete="off" data-lpignore="true" data-1p-ignore="true" enterkeyhint="send" aria-label="메시지" placeholder="메시지 입력…"></textarea>
           <button class="btn primary send" type="submit">전송</button>
@@ -418,7 +425,7 @@
             <b>안드로이드(크롬)</b>: ⋮ → <b>앱 설치</b> · <b>홈 화면에 추가</b><br>
             <b>삼성 인터넷</b>: ≡ 메뉴 → <b>현재 페이지 추가</b> → <b>홈 화면</b>
           </p>
-          <p class="note-text">도리 보드 v1.8.41 · 오프라인에서도 열립니다.</p>
+          <p class="note-text">도리 보드 v1.8.42 · 오프라인에서도 열립니다.</p>
         </div>
       </div>
 
@@ -428,7 +435,7 @@
         <div class="card">
           <div class="version-line">
             <span class="version-who" id="myVersionLabel">내 버전 (모고도리):</span>
-            <span class="version-val" id="myVersionValue">v1.8.41</span>
+            <span class="version-val" id="myVersionValue">v1.8.42</span>
           </div>
           <div class="version-line">
             <span class="version-who" id="peerVersionLabel">상대 버전 (도리):</span>
@@ -524,7 +531,7 @@
   </div>
 </div>
 
-<script src="core.js?v=63"></script>
-<script src="app.js?v=63"></script>
+<script src="core.js?v=64"></script>
+<script src="app.js?v=64"></script>
 </body>
 </html>

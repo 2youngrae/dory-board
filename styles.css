@@ -1010,6 +1010,7 @@ main {
 /* 입력바: 쪽지 탭 맨 아래에 고정된 채팅 입력줄 */
 .chat-form { flex: none; margin-top: 8px; }
 .chat-composer {
+  position: relative;   /* v1.8.42: 사진 메뉴(#notePhotoMenu)의 기준점 */
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1029,6 +1030,65 @@ main {
   font-size: 16px;
 }
 .chat-composer .photo-icon[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent-2); }
+.chat-composer .photo-icon[aria-expanded="true"] { background: var(--accent-soft); border-color: var(--accent-2); }
+
+/* ---------- v1.8.42: 사진 붙이기 메뉴 (📷 사진 촬영 · 🖼️ 앨범에서 선택) ----------
+   📷 버튼 바로 위(입력줄 왼쪽 위)에 말풍선처럼 뜬다. 테마 색(--surface·--line·--text·--shadow)만
+   쓰고, 항목은 손가락으로 누르기 좋게 44px 높이를 지킨다. */
+.photo-menu {
+  position: absolute;
+  left: 4px;
+  bottom: calc(100% + 9px);
+  z-index: 45;            /* 대화 목록보다 위, 수정 시트(41)·토스트(60)보다 아래 */
+  display: flex;
+  flex-direction: column;
+  min-width: 172px;
+  padding: 5px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--shadow-lg);
+}
+/* 말풍선 꼬리 — 📷 버튼 쪽을 가리킨다 */
+.photo-menu::before {
+  content: '';
+  position: absolute;
+  left: 17px;
+  bottom: -6px;
+  width: 10px;
+  height: 10px;
+  background: var(--surface);
+  border-right: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  border-bottom-right-radius: 3px;
+  transform: rotate(45deg);
+}
+.photo-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-align: left;
+  white-space: nowrap;
+}
+.photo-menu-item + .photo-menu-item { margin-top: 2px; }
+.photo-menu-item:active { background: var(--surface-2); }
+@media (hover: hover) { .photo-menu-item:hover { background: var(--surface-2); } }
+/* 누르는 동안 OS 글자 선택·도구창이 뜨지 않게 */
+.photo-menu,
+.photo-menu * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
 .chat-composer #noteText {
   flex: 1 1 auto;
   min-width: 0;
