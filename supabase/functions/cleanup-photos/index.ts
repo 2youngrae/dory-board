@@ -37,7 +37,7 @@ const corsHeaders: Record<string, string> = {
   'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
 };
 
-const FN_VERSION = 'v1.8.51';
+const FN_VERSION = 'v1.8.58';
 const BUCKET = 'board-photos';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_GRACE_DAYS = 7;
@@ -219,7 +219,9 @@ Deno.serve(async (req: Request) => {
   if (rooms === 0) return json({ ok: true, dry_run: dryRun, rooms, objects: objects.length, deleted: 0, note: 'no_boards' });
 
   const cutoff = Date.now() - graceDays() * DAY_MS;
-  const orphans = objects.filter((o) => !refs.has(o.path));
+  // v1.8.58: 썸네일(<이름>_t.<확장자>)은 원본(<이름>.<확장자>)을 쓰고 있으면 함께 쓰는 것으로 본다.
+  const isUsed = (path: string) => refs.has(path) || refs.has(path.replace(/_t\.(webp|jpe?g|png)$/i, '.$1'));
+  const orphans = objects.filter((o) => !isUsed(o.path));
   const old = orphans.filter((o) => o.createdMs < cutoff).map((o) => o.path);
   const target = old.slice(0, MAX_DELETE);
 

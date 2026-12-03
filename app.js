@@ -16,12 +16,13 @@
   var LS_THEME = 'couple-board:theme:v1'; // 화면 테마: system | light | dark (기본 system)
   var LS_WEATHER = 'couple-board:weather:v1'; // 헤더 날씨 캐시(좌표·기온·코드·시각)
   var LS_PUSH_USER = 'couple-board:push-user:v1'; // 알림 구독에 마지막으로 적어 둔 사용자 이름
-  var LS_ARCHIVE_TRY = 'couple-board:archive-try:v1'; // v1.8.51: 마지막으로 쪽지 보관을 시도한 시각
+  var LS_ARCHIVE_TRY = 'couple-board:archive-try:v1';
+  var LS_PHOTO_HEALTH = 'couple-board:photo-health:v1'; // v1.8.58: 사진 업로드 성공·실패 기록(설정 경고용) // v1.8.51: 마지막으로 쪽지 보관을 시도한 시각
   var LS_OUTBOX = 'couple-board:outbox:v1'; // v1.8.24: 오프라인에서 보낸 쪽지의 전송 대기열
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.8.56';
+  var APP_VERSION = 'v1.8.58';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -116,6 +117,7 @@
 
   function loadAll() {
     var rawData = readLS(LS_DATA);
+    lastBoardChars = rawData ? rawData.length : 0; // v1.8.58: 설정의 보드 크기 표시용
     if (rawData) {
       try { board = C.normalizeBoard(JSON.parse(rawData)); } catch (e) { board = C.emptyBoard(); }
     }
@@ -145,8 +147,11 @@
     return C.detectDeviceUser(nav.userAgent || '', nav.maxTouchPoints);
   }
 
+  var lastBoardChars = 0; // v1.8.58: 마지막으로 저장한 보드 JSON 길이(설정에 보드 크기로 보여 준다)
   function saveData() {
-    if (!writeLS(LS_DATA, JSON.stringify(board))) warnOnceStorage();
+    var text = JSON.stringify(board);
+    lastBoardChars = text.length;
+    if (!writeLS(LS_DATA, text)) warnOnceStorage();
   }
 
   /* v1.8.32: 화면을 먼저 그리고 저장은 그 다음 차례로 미룬다.
@@ -1308,18 +1313,138 @@
     if (!syncConfigured()) return Promise.resolve({ src: src, error: 'local' });
     if (root.navigator && root.navigator.onLine === false) return Promise.resolve({ src: src, error: 'offline' });
     if (src.length > UPLOAD_MAX_LEN) return Promise.resolve({ src: src, error: 'size' });
-    return fetchJSON(sbBase() + '/functions/v1/' + UPLOAD_FN, {
-      method: 'POST',
-      headers: sbHeaders(),
-      body: JSON.stringify({ room: roomCode(), photo: src })
-    }, 45000).then(function (res) {
+    // v1.8.58: 목록·채팅용 작은 썸네일(긴 변 480px)을 함께 올린다(못 만들면 원본만).
+    return withTimeout(makeThumbData(src), 2500, '').then(function (thumb) {
+      var payload = { room: roomCode(), photo: src };
+      if (thumb) payload.thumb = thumb;
+      return fetchJSON(sbBase() + '/functions/v1/' + UPLOAD_FN, {
+        method: 'POST',
+        headers: sbHeaders(),
+        body: JSON.stringify(payload)
+      }, 45000);
+    }).then(function (res) {
       var url = (res && res.ok && res.data && res.data.url) ? String(res.data.url) : '';
-      if (C.isPhotoUrl(url)) return { src: url, error: '' };
+      if (C.isPhotoUrl(url)) {
+        notePhotoUpload(true, 0);
+        if (!(res.data && res.data.thumb)) markThumbMissing(url); // 썸네일 없이 올라갔다 — 원본을 쓴다
+        return { src: url, error: '' };
+      }
+      notePhotoUpload(false, res ? res.status : 0); // v1.8.58: 서버가 거절했다(설정에 경고)
       return { src: src, error: 'server' };
     }, function (err) {
       return { src: src, error: err && err.message === 'timeout' ? 'offline' : 'network' };
     });
   }
+
+  /* ---- 사진 썸네일 (v1.8.58) ----
+     Storage에는 원본(<이름>.<확장자>)과 함께 썸네일(<이름>_t.<확장자>)을 올린다. 보드에는 원본 주소만 남고,
+     목록·채팅·모아보기는 원본 주소에서 썸네일 주소를 계산해 쓴다(크게 보기는 원본).
+     썸네일이 없는 예전 사진은 한 번 실패하면 기억해 두고 원본을 쓴다. */
+  var THUMB_SIDE = 480;
+  var THUMB_QUALITY = 0.7;
+  var LS_THUMB_MISSING = 'couple-board:thumb-missing:v1';
+  var thumbMissing = null;
+
+  function thumbMissingSet() {
+    if (thumbMissing) return thumbMissing;
+    thumbMissing = {};
+    try {
+      var list = JSON.parse(readLS(LS_THUMB_MISSING) || '[]');
+      if (Array.isArray(list)) list.forEach(function (u) { thumbMissing[String(u)] = true; });
+    } catch (e) { /* 무시 */ }
+    return thumbMissing;
+  }
+
+  function markThumbMissing(fullUrl) {
+    var set = thumbMissingSet();
+    if (!fullUrl || set[fullUrl]) return;
+    set[fullUrl] = true;
+    var keys = Object.keys(set);
+    if (keys.length > 300) keys = keys.slice(keys.length - 300);
+    writeLS(LS_THUMB_MISSING, JSON.stringify(keys));
+  }
+
+  /* 원본 Storage 주소 → 썸네일 주소(없다고 알려진 사진·다른 주소는 그대로). */
+  function thumbUrlOf(url) {
+    var s = String(url || '');
+    if (!C.isPhotoUrl(s) || /_t\.(?:webp|jpe?g|png)$/i.test(s)) return s;
+    if (thumbMissingSet()[s]) return s;
+    return s.replace(/\.(webp|jpe?g|png)$/i, '_t.$1');
+  }
+
+  /* 썸네일을 그리는 <img> — 썸네일이 없으면(404) 원본으로 바꿔 그리고 기억해 둔다. */
+  function thumbImg(fullSrc, attrs) {
+    var shown = thumbUrlOf(fullSrc);
+    var a = attrs || {};
+    a.src = shown;
+    var img = h('img', { attrs: a });
+    if (shown !== fullSrc && img.addEventListener) {
+      img.addEventListener('error', function onErr() {
+        img.removeEventListener('error', onErr);
+        markThumbMissing(fullSrc);
+        img.src = fullSrc;
+      });
+    }
+    return img;
+  }
+
+  /* data: 사진 → 썸네일 data:(긴 변 480px). 원본이 이미 작으면 ''(썸네일 없이 원본을 쓴다). */
+  function makeThumbData(src) {
+    return new Promise(function (resolve) {
+      if (!src || !root.Image || !document.createElement) { resolve(''); return; }
+      var img = new root.Image();
+      img.onload = function () {
+        var w = img.naturalWidth || img.width || 0, hh = img.naturalHeight || img.height || 0;
+        if (Math.max(w, hh) <= THUMB_SIDE * 1.2) { resolve(''); return; }
+        var out = '';
+        try { out = drawPhoto(img, THUMB_SIDE, THUMB_QUALITY); } catch (e) { out = ''; }
+        resolve(C.isDataPhoto(out) && out.length < 270000 ? out : '');
+      };
+      img.onerror = function () { resolve(''); };
+      try { img.src = src; } catch (e) { resolve(''); }
+    });
+  }
+
+  /* ---- 사진 업로드 상태 (v1.8.58) ----
+     업로드가 서버에서 거절되면(예: 401) 사진이 보드 JSON에 data URL로 들어가 보드가 커진다.
+     예전에는 이게 조용히 일주일 넘게 이어졌다. 성공·실패를 기록해 ⚙️ 설정에 경고를 띄운다.
+     (오프라인·시간 초과는 정상적인 일이라 세지 않는다) */
+  function photoHealth() {
+    try {
+      var v = JSON.parse(readLS(LS_PHOTO_HEALTH) || '{}');
+      return (v && typeof v === 'object') ? v : {};
+    } catch (e) { return {}; }
+  }
+
+  function notePhotoUpload(ok, status) {
+    var v = photoHealth();
+    if (ok) { v.okAt = Date.now(); v.fails = 0; v.status = 0; }
+    else { v.failAt = Date.now(); v.fails = (Number(v.fails) || 0) + 1; v.status = Number(status) || 0; }
+    writeLS(LS_PHOTO_HEALTH, JSON.stringify(v));
+    if (ui.tab === 'settings') renderSyncHealth();
+  }
+
+  /* 설정의 동기화 카드 아래 한 줄: 보드 크기 · 사진 업로드 상태 */
+  function renderSyncHealth() {
+    var box = $id('syncHealth');
+    if (!box) return;
+    if (!syncConfigured()) { box.hidden = true; return; }
+    var v = photoHealth();
+    var failing = (Number(v.fails) || 0) >= 2 && !(Number(v.okAt) > Number(v.failAt));
+    var kb = lastBoardChars > 0 ? Math.ceil(lastBoardChars / 1024) : 0;
+    var big = kb > 500;
+    var parts = [];
+    if (failing) {
+      parts.push('⚠️ 사진이 서버에 올라가지 않고 있어요' + (v.status ? ' (오류 ' + v.status + ')' : '') +
+        ' · 사진이 보드에 그대로 들어가 동기화가 느려지고 사용량이 늘어요');
+    }
+    if (kb) parts.push((big ? '⚠️ ' : '') + '보드 크기 ' + kb + 'KB' + (big ? ' · 평소보다 커요' : ''));
+    box.textContent = parts.join('\n');
+    box.hidden = !parts.length;
+    box.setAttribute('data-warn', (failing || big) ? 'true' : 'false');
+  }
+
+
 
   /* ================= 보드 안 사진 → Storage로 옮기기 (v1.8.50) =================
      v1.8.24 전에 붙인 사진과, 오프라인·업로드 실패로 data URL 그대로 들어간 사진은
@@ -2163,7 +2288,7 @@
           else openLightbox(src, label || '사진', !!live);
         }
       }
-    }, [h('img', { attrs: { src: src, alt: '', loading: 'lazy', decoding: 'async' } })]);
+    }, [thumbImg(src, { alt: '', loading: 'lazy', decoding: 'async' })]); // v1.8.58: 작은 칸에는 썸네일
   }
 
   /* v1.8.33: 사진이 아직 변환 중인 자리(말풍선 안의 빈 칸) */
@@ -4627,7 +4752,7 @@
           }
         }
       }, [
-        h('img', { attrs: { src: e.src, alt: '', loading: 'lazy', decoding: 'async' } }),
+        thumbImg(e.src, { alt: '', loading: 'lazy', decoding: 'async' }), // v1.8.58: 모아보기도 썸네일
         e.at ? h('span', { className: 'g-date', text: photoDateLabel(e.at) }) : null
       ]));
     });
@@ -5893,6 +6018,7 @@
       else if (sync.state === 'syncing') detail.textContent = '서버와 맞추는 중…';
       else if (sync.state === 'error') detail.textContent = sync.lastError || '연결을 확인해 주세요';
       else detail.textContent = '곧 연결합니다';
+      renderSyncHealth(); // v1.8.58
     }
     // 연결된 뒤에는 '지금 동기화' 한 줄만 두고, 입력칸은 '연결 설정' 접기 안에 둔다.
     var quick = $id('syncQuickRow');
@@ -5945,6 +6071,8 @@
     var mine = $id('myVersionLabel'), myVal = $id('myVersionValue');
     if (mine) mine.textContent = '내 버전 (' + cfg.user + '):';
     if (myVal) { myVal.textContent = APP_VERSION; myVal.removeAttribute('data-unknown'); }
+    var note = $id('appVersionNote'); // v1.8.58: 앱 설치 칸의 버전도 실제 버전으로(예전에는 v1.8.47로 고정돼 있었다)
+    if (note) note.textContent = APP_VERSION;
     var peer = $id('peerVersionLabel'), peerVal = $id('peerVersionValue');
     if (peer) peer.textContent = '상대 버전 (' + (other || '상대') + '):';
     if (peerVal) {
@@ -7989,9 +8117,10 @@
     };
     // v1.8.9: 사진이 있으면 서버가 짧은 주소의 미리보기(image)로 바꿔 보낸다.
     //   (data URL을 push payload에 직접 넣으면 4KB 제한을 넘으므로 서버에 맡긴다)
-    // v1.8.24: Storage 주소(https)는 notify-room이 받지 않으므로 data URL만 보낸다.
+    // v1.8.58: Storage 주소(https)도 보낸다 — notify-room이 그 공개 주소(썸네일이 있으면 썸네일)를 알림 사진으로 쓴다.
+    //   (예전 notify-room은 주소를 무시하고 사진 없이 보낸다)
     var photo = C.safePhoto(item && item.photo);
-    if (C.isDataPhoto(photo)) body.photo = photo;
+    if (C.isDataPhoto(photo) || C.isPhotoUrl(photo)) body.photo = photo;
     postNotifyRoom(body);
   }
 
@@ -9539,6 +9668,14 @@
         restart: rtRestart,
         flush: rtFlushQueue,
         broadcast: rtBroadcast
+      },
+      thumbs: { // v1.8.58
+        url: thumbUrlOf,
+        make: makeThumbData,
+        missing: function () { return Object.keys(thumbMissingSet()); },
+        health: photoHealth,
+        noteUpload: notePhotoUpload,
+        upload: uploadPhoto
       },
       photoPipe: { // v1.8.55
         prepare: preparePhoto,

@@ -42,7 +42,7 @@ const ALLOWED_URLS = new Set([
   './#tab=todos', './#tab=plans', './#tab=notes',
 ]);
 
-const FN_VERSION = 'v1.8.19';
+const FN_VERSION = 'v1.8.58';
 
 /* v1.8.19: 쪽지 하나로 바로 가는 주소 — ./#tab=notes&n=<쪽지 id>
    쪽지 id는 앱이 만드는 영숫자·-·_ 1~40자만 통과시킨다(주소 조작 차단). */
@@ -213,6 +213,25 @@ function randomToken(): string {
   return bytesToB64u(crypto.getRandomValues(new Uint8Array(32))); // 43자, 추측 불가
 }
 
+/* v1.8.58: 이 프로젝트 Storage의 board-photos 공개 주소만 받는다(다른 사이트 주소는 알림 사진으로 쓰지 않는다).
+   썸네일(<이름>_t.<확장자>)이 있으면 그 주소를, 없으면 원본 주소를 돌려준다. */
+const STORAGE_PATH_RE = /^\/storage\/v1\/object\/public\/board-photos\/[A-Za-z0-9_-]{1,40}\/[A-Za-z0-9_-]{1,80}\.(?:webp|jpe?g|png)$/i;
+async function storageImage(photo: unknown, supaUrl: string): Promise<string> {
+  const s = String(photo || '').trim();
+  if (!s || s.length > 400 || s.indexOf('https://') !== 0) return '';
+  let u: URL, base: URL;
+  try { u = new URL(s); base = new URL(supaUrl); } catch (_) { return ''; }
+  if (u.protocol !== 'https:' || u.host !== base.host || u.search || u.hash) return '';
+  if (!STORAGE_PATH_RE.test(u.pathname)) return '';
+  if (/_t\.(?:webp|jpe?g|png)$/i.test(u.pathname)) return u.href;
+  const thumb = u.href.replace(/\.(webp|jpe?g|png)$/i, '_t.$1');
+  try {
+    const res = await fetchT(thumb, { method: 'HEAD' }, 4000);
+    if (res.ok) return thumb;
+  } catch (_) { /* 썸네일이 없으면 원본 */ }
+  return u.href;
+}
+
 async function storePhoto(room: string, dataUrl: unknown, supaUrl: string, serviceKey: string): Promise<string> {
   const src = String(dataUrl || '');
   if (!src || src.length > PHOTO_MAX_LEN) return '';
@@ -336,8 +355,11 @@ Deno.serve(async (req: Request) => {
     .filter((s) => s && s.endpoint && s.endpoint !== exclude && isPushEndpoint(s.endpoint));
 
   // 사진이 있으면 보낼 기기가 있을 때만 짧은 주소로 만들어 둔다.
+  // v1.8.58: 사진이 이미 이 프로젝트의 Storage(board-photos)에 올라가 있으면 그 공개 주소를 그대로 쓴다
+  //   (push_photos에 바이트를 다시 넣지 않는다). 작은 썸네일(_t)이 있으면 그쪽을 쓴다.
   let image = '';
-  const photoToken = photo && targets.length ? await storePhoto(room, photo, supaUrl, serviceKey) : '';
+  if (targets.length) image = await storageImage(photo, supaUrl);
+  const photoToken = !image && photo && targets.length ? await storePhoto(room, photo, supaUrl, serviceKey) : '';
   if (photoToken) image = `${supaUrl.replace(/\/+$/, '')}/functions/v1/push-photo?t=${photoToken}`;
 
   const payloadObj: Record<string, unknown> = { title, body: bodyText, tag, url, icon: './icon-192.png' };

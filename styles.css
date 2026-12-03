@@ -930,6 +930,9 @@ main {
 .chat.has-picker { padding-bottom: 18px; }
 /* v1.8.51: 보관함에서 불러온 쪽지는 읽기 전용 */
 .msg.archived .msg-react { pointer-events: none; }
+/* v1.8.58: 설정 — 보드 크기·사진 업로드 상태 */
+.sync-health { margin: 6px 0 0; font-size: 12px; color: var(--muted); white-space: pre-line; }
+.sync-health[data-warn="true"] { color: #c2410c; font-weight: 700; }
 .chat-day { display: flex; justify-content: center; margin: 8px 0 2px; }
 .chat-day span {
   font-size: 11px;

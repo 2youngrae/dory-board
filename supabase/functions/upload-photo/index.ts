@@ -32,7 +32,7 @@ const corsHeaders: Record<string, string> = {
   'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
 };
 
-const FN_VERSION = 'v1.8.57';
+const FN_VERSION = 'v1.8.58';
 const BUCKET = 'board-photos';
 const ROOM_RE = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 const ROOM_HASH_RE = /^[a-f0-9]{16}$/;
@@ -41,6 +41,7 @@ const PHOTO_RE = /^data:image\/(webp|jpeg|jpg|png);base64,([A-Za-z0-9+/]+={0,2})
 const MAX_BODY_BYTES = 1536 * 1024;  // 본문(base64 포함) 1.5MB
 const MAX_PHOTO_LEN = 1400 * 1024;   // data URL 길이
 const MAX_BYTES = 1024 * 1024;       // 원본 바이트 1MB
+const MAX_THUMB_BYTES = 200 * 1024;  // v1.8.58: 썸네일 바이트 200KB
 const MIME_EXT: Record<string, string> = { webp: 'webp', jpeg: 'jpg', jpg: 'jpg', png: 'png' };
 const EXT_MIME: Record<string, string> = { webp: 'image/webp', jpg: 'image/jpeg', png: 'image/png' };
 
@@ -230,5 +231,35 @@ Deno.serve(async (req: Request) => {
   if (!uploaded) return json({ error: 'storage' }, 502);
 
   const url = `${supaUrl}/storage/v1/object/public/${BUCKET}/${objectPath}`;
-  return json({ url, path: objectPath, mime, size: bytes.length }, 200);
+
+  /* v1.8.58: 목록·채팅에 쓰는 작은 썸네일(앱이 만든 긴 변 480px)을 같은 이름 + '_t'로 함께 올린다.
+     앱은 원본 주소에서 썸네일 주소를 계산하고(없으면 원본으로), 보드에는 원본 주소만 남는다.
+     썸네일은 선택이라 실패해도 원본 결과는 그대로 돌려준다. */
+  let thumbUrl = '';
+  const thumb = String(body.thumb || '');
+  const tm = thumb && thumb.length <= MAX_PHOTO_LEN ? PHOTO_RE.exec(thumb) : null;
+  if (tm && tm[1].toLowerCase().replace('jpg', 'jpeg') === declared.replace('jpg', 'jpeg')) {
+    const tbytes = b64ToBytes(tm[2]);
+    if (tbytes && tbytes.length && tbytes.length <= MAX_THUMB_BYTES && sniff(tbytes) === kind) {
+      const thumbPath = `${hash}/${name.replace(/\.(\w+)$/, '_t.$1')}`;
+      try {
+        const tres = await fetch(`${supaUrl}/storage/v1/object/${BUCKET}/${thumbPath}`, {
+          method: 'POST',
+          headers: {
+            apikey: serviceKey,
+            Authorization: `Bearer ${serviceKey}`,
+            'Content-Type': mime,
+            'x-upsert': 'false',
+            'Cache-Control': 'max-age=31536000',
+          },
+          body: tbytes,
+        });
+        if (tres.ok) thumbUrl = `${supaUrl}/storage/v1/object/public/${BUCKET}/${thumbPath}`;
+        else { try { await tres.body?.cancel(); } catch (_) { /* 무시 */ } }
+      } catch (e) {
+        console.error('upload-photo thumb', String(e));
+      }
+    }
+  }
+  return json({ url, path: objectPath, mime, size: bytes.length, thumb: thumbUrl }, 200);
 });
