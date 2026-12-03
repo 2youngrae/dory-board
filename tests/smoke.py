@@ -279,7 +279,7 @@ document.querySelector('[data-tab="shopping"]').click();
 assert ctx.eval("CoupleBoardCore.formatRepeatLabel(CoupleBoardApp._debug.board().shopping[0].repeat).indexOf('매주 ') === 0"), \
     ctx.eval("CoupleBoardCore.formatRepeatLabel(CoupleBoardApp._debug.board().shopping[0].repeat)")
 assert ctx.eval("CoupleBoardApp._debug.board().shopping[0].repeat.days.indexOf(3) >= 0 && CoupleBoardApp._debug.board().shopping[0].repeat.days.indexOf(6) >= 0")
-assert ctx.eval("document.getElementById('shopList').textContent.indexOf('🔁 매주') >= 0"), 'v1.8.22: 반복 배지가 카드에 없음'
+assert ctx.eval("document.getElementById('shopList').textContent.indexOf('매주') >= 0"), 'v1.8.22: 반복 배지가 카드에 없음'
 assert ctx.eval("CoupleBoardApp._debug.repeat.draft().freq === 'none'"), 'v1.8.22: 추가 후 반복 초기화 안 됨'
 ctx.eval("""
 (function () {
@@ -485,7 +485,7 @@ assert ctx.eval("(function(){var p=document.getElementById('summaryBanner').pare
 assert ctx.eval("document.querySelector('.brand .sub #headerDateWeather') !== null"), 'v1.8.27: 날짜·날씨 자리'
 assert ctx.eval("document.getElementById('headerDate').textContent.length > 0"), 'v1.8.27: 날짜가 비어 있음'
 assert ctx.eval("document.getElementById('summaryBanner').hidden === false"), 'v1.8.27: 배너가 숨겨짐'
-assert ctx.eval("document.getElementById('sumShopping').textContent === '✅ 할 일 1개'"), 'v1.8.27: 할 일 배지'
+assert ctx.eval("document.getElementById('sumShopping').textContent === '할 일 1개'"), 'v1.8.27: 할 일 배지'
 assert ctx.eval("document.getElementById('sumAnn').textContent.indexOf('우젤귀 도리 생일') >= 0"), 'v1.8.27: 기념일 배지'
 assert ctx.eval("document.querySelector('.brand img').getAttribute('width') === '32'"), 'v1.8.27: 아이콘 32px'
 # 모두 숨겨지면 날짜·날씨 한 줄만 남는다

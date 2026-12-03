@@ -1509,7 +1509,7 @@ rec('v1.8.27: 날짜가 채워짐',
 rec('v1.8.27: 할 일·기념일이 있으면 배너 보임',
     js(c, "document.getElementById('summaryBanner').hidden") is False)
 rec('v1.8.27: 할 일 배지 문구',
-    js(c, "document.getElementById('sumShopping').textContent") == '✅ 할 일 1개',
+    js(c, "document.getElementById('sumShopping').textContent") == '할 일 1개',
     js(c, "document.getElementById('sumShopping').textContent"))
 rec('v1.8.27: 기념일 배지 문구',
     '우젤귀 도리 생일' in js(c, "document.getElementById('sumAnn').textContent"),
@@ -1892,8 +1892,8 @@ rec('v1.8.36: 첫 화면은 가장 가까운 기념일',
     js(c, "CoupleBoardApp._debug.summaryRot.chipText('sumAnn')") == '결혼기념일 D-10',
     js(c, "CoupleBoardApp._debug.summaryRot.chipText('sumAnn')"))
 rec('v1.8.36: 배지는 아이콘 + .sum-view > .sum-text 구조',
-    js(c, "document.querySelector('#sumPlans .sum-icon').textContent") == '🗓️' and
-    js(c, "document.querySelector('#sumAnn .sum-icon').textContent") == '🎉' and
+    js(c, "document.querySelector('#sumPlans .sum-icon').firstChild.firstChild.getAttribute('href')") == '#i-calendar-heart' and
+    js(c, "document.querySelector('#sumAnn .sum-icon').firstChild.firstChild.getAttribute('href')") == '#i-party-popper' and
     js(c, "document.querySelector('#sumPlans .sum-text').parentNode.className") == 'sum-view')
 rec('v1.8.36: 항목이 여러 개면 순환이 켜짐', js(c, "CoupleBoardApp._debug.summaryRot.on()") is True)
 rec('v1.8.36: 이동 5초·정지 1초(한 항목 6초)',
@@ -2656,9 +2656,9 @@ rec('v1.8.42 준비: 사진 버튼 aria-expanded=false', aria42('aria-expanded')
 rec('v1.8.42 준비: 메뉴 항목 둘(촬영·앨범)',
     js(c42, "document.getElementById('notePhotoMenu').querySelectorAll('[role=\"menuitem\"]').length") == 2)
 rec('v1.8.42 준비: 촬영 항목 글자',
-    js(c42, "document.getElementById('notePhotoCamBtn').textContent") == '📷 사진 촬영')
+    js(c42, "document.getElementById('notePhotoCamBtn').textContent") == '사진 촬영')
 rec('v1.8.42 준비: 앨범 항목 글자',
-    js(c42, "document.getElementById('notePhotoAlbumBtn').textContent") == '🖼️ 앨범에서 선택')
+    js(c42, "document.getElementById('notePhotoAlbumBtn').textContent") == '앨범에서 선택')
 rec('v1.8.42 준비: 카메라 입력은 capture=environment',
     js(c42, "document.getElementById('noteCameraInput').getAttribute('capture')") == 'environment')
 rec('v1.8.42 준비: 카메라 입력은 file·image/*',
@@ -2793,8 +2793,8 @@ rec('v1.8.65 데이트: 날짜 미정 칩을 붙이지 않는다', '날짜 미�
 rec('v1.8.65 데이트: 주소와 같은 메모는 다시 쓰지 않는다', c42.eval(_pl + ".querySelectorAll('.memo-line').length") == 1,
     c42.eval(_pl + ".textContent"))
 rec('v1.8.65 데이트: 직접 쓴 메모는 보인다', '아침 일찍' in c42.eval(_pl + ".textContent"))
-rec('v1.8.65 데이트: 짧은 주소(광역시)', '📍 부산 금정구' in c42.eval(_pl + ".textContent"))
-rec('v1.8.65 데이트: 짧은 주소(도 아래 시)', '📍 강릉시' in c42.eval(_pl + ".textContent"))
+rec('v1.8.65 데이트: 짧은 주소(광역시)', '부산 금정구' in c42.eval(_pl + ".textContent"))
+rec('v1.8.65 데이트: 짧은 주소(도 아래 시)', '강릉시' in c42.eval(_pl + ".textContent"))
 rec('v1.8.65 데이트: 📍 칩이 지도 버튼(따로 된 🗺️ 버튼 없음)',
     c42.eval(_pl + ".querySelectorAll('.map-link').length") == 2 and c42.eval(_pl + ".querySelectorAll('.mini-btn').length") == 0)
 rec('v1.8.65 데이트: 추가·지도 버튼이 한 줄에',
@@ -3013,6 +3013,27 @@ rec('v1.8.75 한 곳이라도 색이 있으면 사진', js(c74b, _bc + "(" + _fa
 rec('v1.8.75 읽을 수 없는 환경은 판단 안 함', js(c74b, _bc + "({}, 480, 360)") is False)
 rec('v1.8.75 읽다 오류(보안 등)면 판단 안 함', js(c74b, _bc + "({ getImageData: function () { throw new Error('x'); } }, 480, 360)") is False)
 rec('v1.8.75 점검 통계', js(c74b, "JSON.stringify(CoupleBoardApp._debug.thumbs.drawStats())") == '{"blank":0,"retried":0}')
+
+
+# --- v1.8.76: 디자인·움직임 다듬기 ---
+c76 = boot_sw(has_controller=True)
+js(c76, """(function () { var t = Date.now(); var B = CoupleBoardApp._debug.board();
+  B.shopping = [{ id: 's76a', name: '아무나 일', owner: '아무나', createdAt: t, updatedAt: t }, { id: 's76b', name: '도리 일', owner: '도리', createdAt: t - 1, updatedAt: t - 1 }];
+  B.plans = [{ id: 'p76', title: '전시회', createdAt: t, updatedAt: t }];
+  B.anniversaries = [{ id: 'a76', title: '만난 날', date: '2023-03-01', yearly: true, createdAt: t, updatedAt: t }];
+  CoupleBoardApp._debug.setBoard(B); })()""")
+rec('v1.8.76 아무나 항목엔 담당 칩 없음', js(c76, "CoupleBoardApp._debug.board() && document.querySelector('#shopList [data-item=\"s76a\"]').querySelectorAll('.chip').length") == 0)
+rec('v1.8.76 담당자 정한 항목은 칩', '도리' in js(c76, "document.querySelector('#shopList [data-item=\"s76b\"]').textContent"))
+rec('v1.8.76 데이트 타일·기념일 카드에 data-item', js(c76, "!!document.querySelector('#planList [data-item=\"p76\"]') && !!document.querySelector('#annList [data-item=\"a76\"]')") is True)
+rec('v1.8.76 탭 배지: 할 일은 점', js(c76, "document.getElementById('tabBadgeShopping').getAttribute('data-kind')") == 'dot'
+    and js(c76, "document.getElementById('tabBadgeShopping').textContent") == '2')
+rec('v1.8.76 탭 배지: 채팅은 숫자', js(c76, "document.getElementById('tabBadgeNotes').getAttribute('data-kind')") is None)
+rec('v1.8.76 ⋯ 버튼은 아이콘(글자 없음)', js(c76, "document.querySelector('#shopList [data-item=\"s76a\"]').querySelector('.more').textContent") == '')
+js(c76, "CoupleBoardApp._debug.setTab('plans');")
+js(c76, "CoupleBoardApp._debug.setTab('shopping');")
+rec('v1.8.76 왼쪽 탭으로 가면 data-enter=prev', js(c76, "document.getElementById('view-shopping').getAttribute('data-enter')") == 'prev')
+js(c76, "CoupleBoardApp._debug.setTab('notes');")
+rec('v1.8.76 오른쪽 탭으로 가면 data-enter=next', js(c76, "document.getElementById('view-notes').getAttribute('data-enter')") == 'next')
 
 
 fails = [r for r in results if not r['ok']]

@@ -24,6 +24,9 @@
   --bubble-mine: #ffe27a;
   --bubble-mine-line: #f0cb55;
   --bubble-mine-text: #2b2306;
+  /* v1.8.76: 꽉 찬 강조 버튼 배경(다크에서는 덜 눈부시게 따로 둔다) */
+  --accent-btn: #e8556d;
+  --accent-btn-shadow: rgba(232, 85, 109, .28);
   --tabbar-h: 62px;
   --sat: env(safe-area-inset-top, 0px);
   --sab: env(safe-area-inset-bottom, 0px);
@@ -61,9 +64,11 @@
     --danger: #ff8095;
     --shadow: 0 2px 10px rgba(0, 0, 0, .35);
     --shadow-lg: 0 10px 40px rgba(0, 0, 0, .55);
-    --bubble-mine: #4a3f18;
-    --bubble-mine-line: #61521f;
-    --bubble-mine-text: #ffeeb0;
+    --bubble-mine: #e9c84e;
+    --bubble-mine-line: #d2b03a;
+    --bubble-mine-text: #251d02;
+    --accent-btn: #d9566e;
+    --accent-btn-shadow: rgba(0, 0, 0, .3);
   }
 }
 
@@ -84,9 +89,11 @@
   --danger: #ff8095;
   --shadow: 0 2px 10px rgba(0, 0, 0, .35);
   --shadow-lg: 0 10px 40px rgba(0, 0, 0, .55);
-  --bubble-mine: #4a3f18;
-  --bubble-mine-line: #61521f;
-  --bubble-mine-text: #ffeeb0;
+  --bubble-mine: #e9c84e;
+  --bubble-mine-line: #d2b03a;
+  --bubble-mine-text: #251d02;
+  --accent-btn: #d9566e;
+  --accent-btn-shadow: rgba(0, 0, 0, .3);
 }
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -376,6 +383,9 @@ main {
   overflow: hidden;   /* 스크롤은 화면(.view)마다 한다 */
 }
 .view { display: none; animation: fade .18s ease-out; }
+/* v1.8.76: 탭 방향대로 옆에서 들어온다 */
+.view[data-enter="next"] { animation: view-next .24s cubic-bezier(.2, .8, .2, 1); }
+.view[data-enter="prev"] { animation: view-prev .24s cubic-bezier(.2, .8, .2, 1); }
 .view.active {
   display: block;
   flex: 1 1 auto;
@@ -711,10 +721,10 @@ main {
 }
 .btn:active { transform: scale(.98); }
 .btn.primary {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-btn, var(--accent));
+  border-color: var(--accent-btn, var(--accent));
   color: #fff;
-  box-shadow: 0 4px 14px rgba(232, 85, 109, .28);
+  box-shadow: 0 4px 14px var(--accent-btn-shadow, rgba(232, 85, 109, .28));
 }
 .btn.ghost { background: transparent; }
 .btn.small { min-height: 36px; padding: 7px 11px; font-size: 12.5px; border-radius: 10px; }
@@ -885,7 +895,7 @@ main {
 .ann.today .dday { color: #fff; background: var(--accent); }
 .ann .grow { flex: 1; min-width: 0; }
 .ann .title { font-weight: 600; overflow-wrap: anywhere; }
-.ann .sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.ann .sub { font-size: 12px; color: var(--muted); margin-top: 2px; word-break: keep-all; overflow-wrap: anywhere; } /* v1.8.76: '기준'이 '기 / 준'으로 끊기지 않게 */
 
 /* v1.8.43: 기념일 음력·양력 선택과 변환 미리보기 */
 .ann .sub .lunar-tag {
@@ -2324,3 +2334,103 @@ body.cam-open .chat-composer, body.cam-open #notePhotoPreview { visibility: hidd
   background-clip: padding-box;
 }
 .cam-shutter:active { transform: scale(.94); }
+
+/* ==========================================================================
+   v1.8.76: 디자인·움직임 다듬기
+   ========================================================================== */
+
+/* ---- 아이콘(Lucide) ---- */
+.i {
+  width: 1em; height: 1em;
+  flex: none;
+  display: inline-block;
+  vertical-align: -0.14em;
+  /* <use>로 꺼낸 아이콘은 묶음(svg)의 속성을 물려받지 않으므로 선 모양을 여기서 정한다 */
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.view-head h2 { display: inline-flex; align-items: center; gap: 7px; }
+.view-head h2 .h-ico { width: 21px; height: 21px; color: var(--accent); stroke-width: 2.2; }
+.sheet-head h2 .h-ico { width: 19px; height: 19px; color: var(--accent); margin-right: 6px; vertical-align: -0.2em; }
+#view-settings h3 .i { color: var(--muted); margin-right: 4px; width: 14px; height: 14px; vertical-align: -0.16em; }
+.btn .i { width: 16px; height: 16px; }
+.btn.small .i { width: 15px; height: 15px; }
+.icon-btn .i { width: 19px; height: 19px; }
+.icon-btn.more { color: var(--muted); }
+.icon-btn.more .i { width: 18px; height: 18px; }
+.note-search-icon .i { width: 16px; height: 16px; color: var(--muted); }
+.photo-menu-item { display: flex; align-items: center; gap: 8px; }
+.photo-menu-item .i { width: 18px; height: 18px; color: var(--accent); }
+.chip .i { width: 12px; height: 12px; margin-right: 3px; vertical-align: -0.12em; }
+.sum-chip .sum-icon { display: inline-flex; }
+.sum-chip .i { width: 13px; height: 13px; }
+
+/* ---- 하단 탭바: 고른 탭은 아이콘 뒤에 둥근 바탕 ---- */
+.tabbar button .ico {
+  display: grid; place-items: center;
+  width: 46px; height: 28px;
+  border-radius: 999px;
+  font-size: 0;
+  transition: background .2s, transform .2s;
+}
+.tabbar button .ico .i { width: 22px; height: 22px; stroke-width: 1.9; }
+.tabbar button.active .ico { background: var(--accent-soft); transform: none; }
+.tabbar button.active .ico .i { stroke-width: 2.3; }
+.tabbar button:active .ico { transform: scale(.92); }
+/* 할 일·데이트·기념일 배지는 숫자 대신 작은 점(개수는 상단 칩) */
+.tabbar button .badge[data-kind="dot"] {
+  min-width: 8px; width: 8px; height: 8px; padding: 0;
+  top: 5px; transform: translateX(9px);
+  font-size: 0; line-height: 0;
+  border: 2px solid var(--surface);
+  box-sizing: content-box;
+  box-shadow: none;
+}
+
+/* ---- 목록 움직임 ---- */
+.list { position: relative; }
+.list-ghost { will-change: opacity, transform; }
+.check { transition: background .18s, border-color .18s, color .18s, transform .1s; }
+.just-toggled .check[aria-pressed="true"] { animation: check-pop .42s cubic-bezier(.3, 1.6, .5, 1); }
+@keyframes check-pop {
+  0% { transform: scale(.7); }
+  55% { transform: scale(1.18); }
+  100% { transform: scale(1); }
+}
+
+/* ---- 채팅 ---- */
+.msg.msg-in { animation: msg-in .26s cubic-bezier(.2, .8, .2, 1); }
+.msg.mine.msg-in { transform-origin: 100% 100%; }
+.msg.theirs.msg-in { transform-origin: 0 100%; }
+@keyframes msg-in {
+  from { opacity: 0; transform: translateY(10px) scale(.97); }
+  to { opacity: 1; transform: none; }
+}
+/* 사진만 보낸 말풍선: 노란 테두리 틀 없이 사진만 */
+.bubble.photo.photo-only,
+.msg.mine .bubble.photo.photo-only {
+  padding: 0;
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+}
+.bubble.photo.photo-only .thumb { border-radius: 16px; }
+
+/* ---- 꾹 누른 메뉴·사진 메뉴가 살짝 커지며 나타난다 ---- */
+.msg-menu { animation: menu-pop .18s cubic-bezier(.2, .9, .3, 1.15); transform-origin: 50% 0; }
+.photo-menu:not([hidden]) { animation: menu-pop .16s cubic-bezier(.2, .9, .3, 1.15); transform-origin: 20px 100%; }
+@keyframes menu-pop {
+  from { opacity: 0; transform: scale(.92); }
+  to { opacity: 1; transform: none; }
+}
+
+/* ---- 탭 들어오기 ---- */
+@keyframes view-next { from { opacity: 0; transform: translateX(14px); } to { opacity: 1; transform: none; } }
+@keyframes view-prev { from { opacity: 0; transform: translateX(-14px); } to { opacity: 1; transform: none; } }
+
+/* ---- 한글 제목은 단어 단위로 줄바꿈 ---- */
+.item .title, .ann .title, .plan-tile .title { word-break: keep-all; overflow-wrap: anywhere; }
+

@@ -22,7 +22,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.8.75';
+  var APP_VERSION = 'v1.8.76';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -1850,7 +1850,7 @@
       btn.disabled = false;
       // 쪽지의 사진 버튼은 작은 아이콘(📷)이라 글자를 바꾸지 않고 이름만 바꾼다.
       if (ids.iconOnly) btn.setAttribute('aria-label', url ? '사진 바꾸기' : '사진 붙이기');
-      else btn.textContent = url ? '📷 사진 바꾸기' : '📷 사진';
+      else setIconLabel(btn, 'camera', url ? '사진 바꾸기' : '사진');
       btn.setAttribute('aria-pressed', url ? 'true' : 'false');
     }
     if (!box) return;
@@ -1872,17 +1872,17 @@
     if (!ids || !file) return;
     var btn = $id(ids.btn);
     var heic = isHeicFile(file);
-    var busyText = heic ? '📷 변환 중…' : '📷 사진 준비 중…'; // v1.8.64: 모래시계 없이
+    var busyText = heic ? '변환 중…' : '사진 준비 중…'; // v1.8.64: 모래시계 없이 (v1.8.76: 📷은 아이콘으로)
     /* 쪽지의 사진 버튼은 글자 없는 아이콘(📷)이라, 글자를 넣으면 40px 버튼이 깨진다.
        아이콘 버튼은 이름(aria-label)만 바꿔 진행 상태를 알린다. */
     function markBusy(text) {
       if (!btn) return;
       if (ids.iconOnly) btn.setAttribute('aria-label', text);
-      else btn.textContent = text;
+      else setIconLabel(btn, 'camera', text);
     }
     if (btn) btn.disabled = true;
     markBusy(busyText);
-    preparePhoto(file, { onConvert: function () { markBusy('📷 변환 중…'); } }).then(function (url) {
+    preparePhoto(file, { onConvert: function () { markBusy('변환 중…'); } }).then(function (url) {
       if (!url) {
         renderPhotoPreview(sec);
         toast(heic ? 'HEIC 사진을 바꾸지 못했어요. 다른 사진으로 해 보세요' : '사진을 넣지 못했어요. 다른 사진으로 해 보세요');
@@ -2536,7 +2536,7 @@
   function renderEditPhotoStrip() {
     var box = $id('editPhotoPreview'), btn = $id('editPhotoBtn');
     if (btn) {
-      btn.textContent = editPhotos.length ? '📷 사진 더 붙이기' : '📷 사진';
+      setIconLabel(btn, 'camera', editPhotos.length ? '사진 더 붙이기' : '사진');
       btn.setAttribute('aria-pressed', editPhotos.length ? 'true' : 'false');
     }
     if (!box) return;
@@ -3332,7 +3332,7 @@
       wrap.hidden = false;
       if (toggle) {
         toggle.setAttribute('aria-expanded', 'true');
-        toggle.textContent = '🗺️ 접기';
+        setIconLabel(toggle, 'map', '접기');
       }
     }
     if (!planPlaceItems().length) {
@@ -3361,7 +3361,7 @@
     wrap.hidden = true;
     if (toggle) {
       toggle.setAttribute('aria-expanded', 'false');
-      toggle.textContent = '🗺️ 지도';
+      setIconLabel(toggle, 'map', '지도');
     }
   }
 
@@ -3380,6 +3380,115 @@
     renderSettingsVersions(); // v1.8.34: 내 버전·상대 버전
     if (ui.galleryOpen) renderGallery(); // v1.8.24: 갤러리를 열어 둔 채 새 사진이 오면 맞춘다
     syncSettingsInputs();
+  }
+
+  /* ---- 목록 움직임 (v1.8.76) ----
+     할 일·데이트·기념일 목록은 바뀔 때마다 통째로 다시 그린다. 그래서 그리기 전 자리(data-item별)를
+     재 두었다가, 다시 그린 뒤에
+       - 남은 항목: 예전 자리에서 새 자리로 미끄러지고(FLIP),
+       - 새 항목: 살짝 내려오며 나타나고,
+       - 사라진 항목(지움·완료로 아래로 감): 예전 자리에 잠깐 남은 그림자가 흐려지며 빠진다.
+     움직임 줄이기 설정·화면에 안 보이는 목록·한꺼번에 많이 바뀐 경우(동기화·필터)는 움직이지 않는다. */
+  var listAnim = { ready: {}, toggled: '', toggledAt: 0 };
+  var LIST_ANIM_MAX = 8;
+
+  function motionOK() {
+    try {
+      if (root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+    } catch (e) { /* 무시 */ }
+    return true;
+  }
+  function markToggled(id) { listAnim.toggled = String(id || ''); listAnim.toggledAt = Date.now(); }
+  function wasJustToggled(id) { return !!id && listAnim.toggled === String(id) && Date.now() - listAnim.toggledAt < 800; }
+
+  function listSnapshot(box) {
+    var snap = { at: {}, nodes: {} };
+    if (!box || !box.querySelectorAll || typeof box.getBoundingClientRect !== 'function') return snap;
+    var els = box.querySelectorAll('[data-item]');
+    for (var i = 0; i < els.length; i++) {
+      var id = els[i].getAttribute('data-item');
+      if (!id || els[i].classList.contains('list-ghost')) continue;
+      snap.at[id] = els[i].getBoundingClientRect();
+      snap.nodes[id] = els[i];
+    }
+    return snap;
+  }
+
+  function listAnimate(box, snap, key) {
+    if (!box || !snap || !box.querySelectorAll) return 0;
+    var first = !listAnim.ready[key];
+    listAnim.ready[key] = true;
+    if (first || !motionOK()) return 0;
+    if (box.hidden || box.offsetParent === null) return 0;   // 다른 탭·접힌 목록
+    if (typeof box.getBoundingClientRect !== 'function') return 0;
+    var els = box.querySelectorAll('[data-item]');
+    if (els.length && typeof els[0].animate !== 'function') return 0;
+    var seen = {}, enters = [], moves = [];
+    for (var i = 0; i < els.length; i++) {
+      var id = els[i].getAttribute('data-item');
+      seen[id] = true;
+      if (snap.at[id]) moves.push(els[i]); else enters.push(els[i]);
+    }
+    var gone = Object.keys(snap.nodes).filter(function (id) { return !seen[id]; });
+    if (enters.length + gone.length > LIST_ANIM_MAX) return 0;
+    var count = 0;
+    var ease = 'cubic-bezier(.2, .8, .2, 1)';
+    /* 완료해서 빠지는 항목이 있으면: 체크가 찍히는 모습을 먼저 보여 주고(약 0.2초) 그 뒤에 나머지가 올라온다 */
+    var holdFor = gone.some(function (id) { return wasJustToggled(id); }) ? 200 : 0;
+    moves.forEach(function (el) {
+      var id = el.getAttribute('data-item');
+      var a = snap.at[id], b = el.getBoundingClientRect();
+      var dx = a.left - b.left, dy = a.top - b.top;
+      if (wasJustToggled(id)) pulseClass(el, 'just-toggled', 600);
+      if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
+      el.animate([{ transform: 'translate(' + dx + 'px,' + dy + 'px)' }, { transform: 'none' }],
+        { duration: 280, delay: holdFor, easing: ease, fill: 'backwards' });
+      count++;
+    });
+    enters.forEach(function (el) {
+      el.animate([{ opacity: 0, transform: 'translateY(-8px) scale(.98)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: ease });
+      count++;
+    });
+    var boxRect = box.getBoundingClientRect();
+    gone.forEach(function (id) {
+      var node = snap.nodes[id], r = snap.at[id];
+      if (!node || !r || !r.width || typeof node.animate !== 'function') return;
+      var toggled = wasJustToggled(id);
+      node.classList.add('list-ghost');
+      if (toggled) {
+        // 완료로 아래(완료됨)로 가는 항목: 체크가 찍히는 모습을 보여 준 뒤 빠진다
+        node.classList.add('done', 'just-toggled');
+        var chk = node.querySelector && node.querySelector('.check');
+        if (chk) chk.setAttribute('aria-pressed', 'true');
+      }
+      node.setAttribute('aria-hidden', 'true');
+      var st = node.style;
+      st.position = 'absolute';
+      st.left = (r.left - boxRect.left) + 'px';
+      st.top = (r.top - boxRect.top) + 'px';
+      st.width = r.width + 'px';
+      st.height = r.height + 'px';
+      st.margin = '0';
+      st.pointerEvents = 'none';
+      st.zIndex = '1';
+      box.appendChild(node);
+      var done = false;
+      function drop() { if (done) return; done = true; if (node.parentNode) node.parentNode.removeChild(node); }
+      var anim = node.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: 'scale(.96)' }],
+        { duration: toggled ? 200 : 220, delay: toggled ? 220 : 0, easing: 'ease-in', fill: 'forwards' });
+      if (anim) anim.onfinish = drop;
+      setTimeout(drop, 900);
+      count++;
+    });
+    return count;
+  }
+
+  /* 잠깐 클래스를 붙였다 뗀다(체크 튀기기 등 CSS 애니메이션용). */
+  function pulseClass(el, cls, ms) {
+    if (!el || !el.classList) return;
+    el.classList.remove(cls);
+    el.classList.add(cls);
+    setTimeout(function () { el.classList.remove(cls); }, ms || 600);
   }
 
   function setPressed(selector, attr, value) {
@@ -3612,7 +3721,7 @@
     var ic = document.createElement('span');
     ic.className = 'sum-icon';
     ic.setAttribute('aria-hidden', 'true');
-    ic.textContent = icon;
+    ic.appendChild(iconSvg(icon)); // v1.8.76: 이모지 대신 아이콘 이름
     el.appendChild(ic);
     var view = document.createElement('span');
     view.className = 'sum-view';
@@ -3645,7 +3754,12 @@
     var shop = $id('sumShopping');
     if (shop) {
       if (s.shopping > 0) {
-        shop.textContent = '✅ 할 일 ' + s.shopping + '개';
+        shop.textContent = '';
+        var shopIc = document.createElement('span');
+        shopIc.className = 'sum-icon';
+        shopIc.appendChild(iconSvg('list-checks'));
+        shop.appendChild(shopIc);
+        shop.appendChild(document.createTextNode('할 일 ' + s.shopping + '개'));
         shop.hidden = false;
         parts++;
       } else {
@@ -3658,12 +3772,14 @@
     var plan = $id('sumPlans');
     if (plan) {
       if (planList.length) {
-        planDrawn = paintSummaryChip(plan, 'plans', '🗓️', planList[sumRot.idx.plans]);
+        planDrawn = paintSummaryChip(plan, 'plans', 'calendar-heart', planList[sumRot.idx.plans]);
         parts++;
       } else if (counts.plans > 0) {
         // 이미 지난 계획만 있으면 개수로만 알린다(날짜 미정 데이트는 위에서 순환에 들어간다).
         plan.removeAttribute('data-sum-key');
-        plan.textContent = '🗓️ 계획 ' + counts.plans + '개';
+        plan.textContent = '';
+        plan.appendChild(iconSvg('calendar-heart', 'sum-icon'));
+        plan.appendChild(document.createTextNode('계획 ' + counts.plans + '개'));
         plan.hidden = false;
         parts++;
       } else {
@@ -3677,7 +3793,7 @@
     var ann = $id('sumAnn');
     if (ann) {
       if (annList.length) {
-        annDrawn = paintSummaryChip(ann, 'ann', '🎉', annList[sumRot.idx.ann]);
+        annDrawn = paintSummaryChip(ann, 'ann', 'party-popper', annList[sumRot.idx.ann]);
         parts++;
       } else {
         ann.hidden = true;
@@ -3700,9 +3816,10 @@
     writeLS(LS_NOTES_SEEN, String(Date.now()));
   }
 
-  function setBadge(id, n) {
+  function setBadge(id, n, kind) {
     var el = $id(id);
     if (!el) return;
+    if (kind) el.setAttribute('data-kind', kind); else el.removeAttribute('data-kind');
     var count = Number(n) || 0;
     if (count <= 0) { el.hidden = true; el.textContent = ''; return; }
     el.hidden = false;
@@ -3711,9 +3828,11 @@
 
   function renderBadges() {
     var c = C.tabCounts(board, C.todayKey(), { user: cfg.user, notesSeenAt: currentNotesSeen() });
-    setBadge('tabBadgeShopping', c.shopping);
-    setBadge('tabBadgePlans', c.plans);
-    setBadge('tabBadgeAnn', c.ann);
+    /* v1.8.76: 숫자는 읽지 않은 채팅에만 — 할 일·데이트·기념일은 작은 점으로(개수는 상단 칩에 있다).
+       글자(개수)는 그대로 넣어 두어 화면 읽기 프로그램은 개수를 읽는다. */
+    setBadge('tabBadgeShopping', c.shopping, 'dot');
+    setBadge('tabBadgePlans', c.plans, 'dot');
+    setBadge('tabBadgeAnn', c.ann, 'dot');
     setBadge('tabBadgeNotes', c.notes);
   }
 
@@ -3789,21 +3908,19 @@
       on: { click: function () { toggleShopping(it.id); } }
     });
     var meta = h('div', { className: 'meta' }, [
-      h('span', { className: 'chip owner-' + it.owner, text: it.owner === '아무나' ? '🙋 아무나' : it.owner }),
-      // v1.8.22: 반복 배지 — 🔁 매주 수 · 🔁 매달 15일 · 🔁 매일
-      it.repeat ? h('span', { className: 'chip repeat', text: '🔁 ' + C.formatRepeatLabel(it.repeat) }) : null,
-      it.remindAt && !it.done ? h('span', {
-        className: 'chip remind',
-        text: '⏰ ' + fmtRemind(it.remindAt) + ' · ' + (it.remindTo || '모두')
-      }) : null,
+      // v1.8.76: '아무나'(기본값)는 칩을 달지 않는다 — 담당자를 정한 항목만 눈에 띄게
+      it.owner === '아무나' ? null : h('span', { className: 'chip owner-' + it.owner, text: it.owner }),
+      // v1.8.22: 반복 배지 — 매주 수 · 매달 15일 · 매일 (v1.8.76: 🔁 → 아이콘)
+      it.repeat ? h('span', { className: 'chip repeat' }, [iconSvg('repeat'), C.formatRepeatLabel(it.repeat)]) : null,
+      it.remindAt && !it.done ? h('span', { className: 'chip remind' },
+        [iconSvg('alarm-clock'), fmtRemind(it.remindAt) + ' · ' + (it.remindTo || '모두')]) : null,
       it.memo ? h('span', { className: 'memo', text: it.memo }) : null
     ]);
     var more = h('button', {
       className: 'icon-btn more',
-      text: '⋯',
       attrs: { type: 'button', 'aria-label': (it.name || '항목') + ' 수정·삭제' },
       on: { click: function () { openEdit('shopping', it.id); } }
-    });
+    }, [iconSvg('ellipsis')]);
     return h('div', { className: 'item' + (it.done ? ' done' : ''), attrs: { 'data-item': it.id } }, [
       check,
       photoThumb(it.photo, it.name),
@@ -3821,6 +3938,8 @@
     open.sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
     done.sort(function (a, b) { return (b.updatedAt || 0) - (a.updatedAt || 0); });
     var shown = C.filterShopping(open, ui.shopFilter, cfg.user);
+    var doneBoxEl = $id('shopDoneList');
+    var snapOpen = listSnapshot(box), snapDone = listSnapshot(doneBoxEl); // v1.8.76
 
     clear(box);
     var count = $id('shopCount');
@@ -3854,6 +3973,8 @@
     }
     if (doneBox) doneBox.hidden = !openDone;
     if (clearRow) clearRow.hidden = done.length === 0;
+    listAnimate(box, snapOpen, 'shop');        // v1.8.76
+    listAnimate(doneBox, snapDone, 'shopDone');
   }
 
   function toggleShopping(id) {
@@ -3862,6 +3983,7 @@
     var wasDone = !!it.done;
     it.done = !it.done;
     it.updatedAt = Date.now();
+    markToggled(id); // v1.8.76: 체크 움직임
     // v1.8.22: 반복 항목을 완료하면 같은 내용의 다음 회차를 미완료로 만든다.
     if (!wasDone && it.done) spawnRepeatNext(it, it.updatedAt);
     commit();
@@ -3950,7 +4072,6 @@
       // 📍 칩을 누르면 지도에서 그 장소를 연다(예전의 🗺️ 버튼과 합침)
       it.place ? h('button', {
         className: 'chip place map-link',
-        text: '📍 ' + (shortAddress(it.place.address) || it.place.name || full),
         attrs: { type: 'button', title: full, 'aria-label': it.title + ' 지도에서 보기 (' + full + ')' },
         on: {
           click: function (e) {
@@ -3958,7 +4079,7 @@
             openPlanMap(it.id);
           }
         }
-      }) : null
+      }, [iconSvg('map-pin'), shortAddress(it.place.address) || it.place.name || full]) : null
     ]);
     // 메모가 고른 장소의 주소·이름과 같으면(장소를 고르면 주소가 메모에 들어간다) 다시 쓰지 않는다
     var memo = it.memo && !(it.place && (sameText(it.memo, it.place.address) || sameText(it.memo, it.place.name))) ? it.memo : '';
@@ -3968,13 +4089,13 @@
       on: { click: function () { togglePlan(it.id); } }
     });
     var more = h('button', {
-      className: 'icon-btn more', text: '⋯',
+      className: 'icon-btn more',
       attrs: { type: 'button', 'aria-label': it.title + ' 수정·삭제' },
       on: { click: function () { openEdit('plans', it.id); } }
-    });
+    }, [iconSvg('ellipsis')]);
     var photo = it.photo ? photoThumb(it.photo, it.title) : null;
     if (photo && photo.className) photo.className += ' tile-photo';
-    return h('div', { className: 'item plan-tile' + (it.done ? ' done' : '') + (photo ? ' has-photo' : '') }, [
+    return h('div', { className: 'item plan-tile' + (it.done ? ' done' : '') + (photo ? ' has-photo' : ''), attrs: { 'data-item': it.id } }, [
       photo,
       h('div', { className: 'tile-top' }, [check, more]),
       h('div', { className: 'title', text: it.title }),
@@ -3996,6 +4117,7 @@
     });
     done.sort(function (a, b) { return (b.updatedAt || 0) - (a.updatedAt || 0); });
 
+    var snapPlans = listSnapshot(box); // v1.8.76
     clear(box);
     box.classList.remove('plan-tiles');
     var count = $id('planCount');
@@ -4020,6 +4142,7 @@
 
     box.classList.add('plan-tiles'); // v1.8.65: 2열로 빈틈 없이 쌓기(안내 문구만 있을 때는 1열)
     shown.forEach(function (it) { box.appendChild(planCard(it)); });
+    listAnimate(box, snapPlans, 'plans'); // v1.8.76
     refreshPlanMap();
   }
 
@@ -4028,6 +4151,7 @@
     if (!it) return;
     it.done = !it.done;
     it.updatedAt = Date.now();
+    markToggled(id); // v1.8.76
     commit();
   }
 
@@ -4092,6 +4216,7 @@
     if (!box) return;
     var today = C.todayKey();
     var list = C.sortAnniversaries(board.anniversaries, today);
+    var snapAnn = listSnapshot(box); // v1.8.76
     clear(box);
     var count = $id('annCount');
     if (count) count.textContent = list.length ? list.length + '개' : '';
@@ -4116,11 +4241,11 @@
         sub.push(subTxt);
       }
       var more = h('button', {
-        className: 'icon-btn more', text: '⋯',
+        className: 'icon-btn more',
         attrs: { type: 'button', 'aria-label': it.title + ' 수정·삭제' },
         on: { click: function () { openEdit('anniversaries', it.id); } }
-      });
-      box.appendChild(h('div', { className: cls }, [
+      }, [iconSvg('ellipsis')]);
+      box.appendChild(h('div', { className: cls, attrs: { 'data-item': it.id } }, [
         h('div', { className: 'dday', text: d.label }),
         h('div', { className: 'grow' }, [
           h('div', { className: 'title', text: it.title }),
@@ -4129,6 +4254,7 @@
         more
       ]));
     });
+    listAnimate(box, snapAnn, 'ann'); // v1.8.76
   }
 
   /* --- 쪽지 --- */
@@ -4347,6 +4473,24 @@
       });
     }
     return node;
+  }
+
+  /* ---- 아이콘 (v1.8.76) ----
+     index.html 맨 위의 Lucide 아이콘 묶음(#iconSprite)에서 하나를 꺼내 <svg class="i"><use/></svg>로 쓴다.
+     이모지는 폰(갤럭시·아이폰)마다 모양이 달라 화면이 들쭉날쭉했다. 선 아이콘은 글자색을 따라간다. */
+  function iconSvg(name, extraClass) {
+    var svg = svgNode('svg', { 'class': 'i' + (extraClass ? ' ' + extraClass : ''), 'aria-hidden': 'true', focusable: 'false' });
+    var use = svgNode('use', { href: '#i-' + name });
+    try { use.setAttributeNS && use.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', '#i-' + name); } catch (e) { /* 무시 */ }
+    svg.appendChild(use);
+    return svg;
+  }
+  /* 버튼 글자를 [아이콘 + 글자]로 바꾼다(글자만 바꾸던 곳). */
+  function setIconLabel(el, name, text) {
+    if (!el) return;
+    el.textContent = '';
+    el.appendChild(iconSvg(name));
+    el.appendChild(document.createTextNode(text));
   }
 
   /* 동그라미 안의 ✓ — 중심 (cx, cy) 기준으로 작게 그린다. */
@@ -4656,7 +4800,7 @@
       : h('div', { className: 'body', text: it.text }));
     var card = link ? linkCardFor(link, it) : null;
     if (card) bubbleKids.push(card);
-    var bubble = h('div', { className: 'bubble' + (photos.length ? ' photo' : '') + (card ? ' has-link' : '') }, bubbleKids);
+    var bubble = h('div', { className: 'bubble' + (photos.length ? ' photo' : '') + (photos.length && !it.text && !rx ? ' photo-only' : '') + (card ? ' has-link' : '') }, bubbleKids);
     /* v1.8.20: 꾹 누르면(0.45초) 이 쪽지의 이모지 고르개가 열린다.
        v1.8.30: 좌우로 밀면 답장 — 미는 동안 뒤에 ↩ 힌트가 보이도록 말풍선을 감싼다.
        v1.8.33: 아직 보드에 없는 전송 준비 중인 말풍선은 메뉴·답장을 달지 않는다. */
@@ -4814,10 +4958,16 @@
     }
     if (!isNewestNote(it)) return false;                         // 순서를 지켜야 하면 전체 다시 그리기
     if (chatDayKey(it.createdAt) !== lastDayKeyOf(nodes)) box.appendChild(chatDayNode(it));
-    box.appendChild(noteItemNode(it));
+    box.appendChild(msgEnter(noteItemNode(it))); // v1.8.76
     paintNoteCount();
     if (!chatKeepScroll) scrollChatToEnd();
     return true;
+  }
+
+  /* v1.8.76: 새로 붙는 말풍선에 '올라오며 나타나기'를 건다(CSS .msg-in, 움직임 줄이기면 CSS가 끈다). */
+  function msgEnter(node) {
+    if (node && node.classList) node.classList.add('msg-in');
+    return node;
   }
 
   /* 이미 그려진 한 쪽지의 말풍선만 새 내용으로 바꾼다(수정·삭제 반영). */
@@ -5199,7 +5349,7 @@
     var it = pendingSendItem(entry);
     if (!isNewestNote(it)) return false;              // 순서를 지켜야 하면 전체 다시 그리기
     if (chatDayKey(it.createdAt) !== lastDayKeyOf(nodes)) box.appendChild(chatDayNode(it));
-    box.appendChild(noteItemNode(it));
+    box.appendChild(msgEnter(noteItemNode(it))); // v1.8.76
     paintNoteCount();
     if (!chatKeepScroll) scrollChatToEnd();
     return true;
@@ -6113,7 +6263,7 @@
           multiple: multi ? 'multiple' : null
         }
       }),
-      h('button', { className: 'btn small ghost photo-btn', text: '📷 사진', attrs: { type: 'button', id: 'editPhotoBtn', 'aria-pressed': 'false' } }),
+      h('button', { className: 'btn small ghost photo-btn', attrs: { type: 'button', id: 'editPhotoBtn', 'aria-pressed': 'false' } }, [iconSvg('camera'), '사진']),
       h('div', { className: 'photo-preview', attrs: { id: 'editPhotoPreview', hidden: true } })
     ]));
   }
@@ -9315,9 +9465,17 @@
     if (tab !== 'notes') setChatTyping(false);
     if (tab !== 'notes' && noteCamOpen()) closeNoteCam(); // v1.8.66: 다른 탭이면 카메라를 끈다
     if (tab !== 'notes') resetArchiveView(); // v1.8.53: 다시 들어오면 최근 쪽지만
+    var prevTab = ui.lastTab;
     Array.prototype.forEach.call(document.querySelectorAll('.view'), function (v) { v.classList.remove('active'); });
     var target = $id('view-' + tab);
-    if (target) target.classList.add('active');
+    if (target) {
+      /* v1.8.76: 오른쪽 탭으로 가면 오른쪽에서, 왼쪽 탭이면 왼쪽에서 들어온다. */
+      var order = ['shopping', 'plans', 'ann', 'notes', 'settings'];
+      var from = order.indexOf(prevTab), to = order.indexOf(tab);
+      if (from >= 0 && to >= 0 && from !== to) target.setAttribute('data-enter', to > from ? 'next' : 'prev');
+      else target.removeAttribute('data-enter');
+      target.classList.add('active');
+    }
     Array.prototype.forEach.call(document.querySelectorAll('[data-tab]'), function (b) {
       var on = b.getAttribute('data-tab') === tab;
       b.classList.toggle('active', on);

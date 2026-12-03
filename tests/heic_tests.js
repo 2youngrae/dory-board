@@ -170,11 +170,11 @@ function checkPhase5b() {
   __T = [];
   eq('HEIC 실패: 사진 대기값 비움', app().pendingPhoto('shopping'), '');
   eq('HEIC 실패: 미리보기 숨김', byId('shopPhotoPreview').hidden, true);
-  eq('HEIC 실패: 버튼 원래대로', byId('shopPhotoBtn').textContent, '📷 사진');
+  eq('HEIC 실패: 버튼 원래대로', byId('shopPhotoBtn').textContent, '사진'); // v1.8.76: 📷는 아이콘
   eq('HEIC 실패: 버튼 다시 누를 수 있음', byId('shopPhotoBtn').disabled, false);
   has('HEIC 실패: 안내 문구', byId('toast').textContent, 'HEIC 사진을 바꾸지 못했어요');
   eq('HEIC 실패: 스크립트는 시도함', __HEIC_SCRIPTS, ['vendor/heic-to.js', 'vendor/heic2any.min.js']);
-  eq('HEIC 실패: 변환하는 동안 버튼 안내', __BTN_AT_LOAD, '📷 변환 중…');
+  eq('HEIC 실패: 변환하는 동안 버튼 안내', __BTN_AT_LOAD, '변환 중…');
 
   // 실패한 로드는 기억하지 않고 다음 사진에서 다시 시도한다
   globalThis.__HEIC_SCRIPTS = [];

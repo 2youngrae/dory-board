@@ -1705,7 +1705,7 @@ function checkPhase7d() {
   eq('지도: 저장 후 폼의 장소 비움', app().place.selected(), null);
   eq('지도: 저장 후 칩 숨김', byId('planPlaceChipRow').hidden, true);
   eq('지도: 저장 후 검색칸 비움', byId('planPlaceQuery').value, '');
-  has('지도: 카드에 📍 짧은 주소(v1.8.65)', byId('planList').textContent, '📍 서울 성동구');
+  has('지도: 카드에 📍 짧은 주소(v1.8.65)', byId('planList').textContent, '서울 성동구'); // v1.8.76: 📍는 아이콘
   eq('지도: 📍 칩의 title에 전체 주소(v1.8.65)', Array.prototype.some.call(byId('planList').querySelectorAll('.map-link'), function (b) { return b.getAttribute('title') === '서울 성동구 성수이로 1'; }), true);
   eq('지도: 카드에 지도 버튼 수', byId('planList').querySelectorAll('.map-link').length, 2);
   return __T;
@@ -1720,7 +1720,7 @@ function runPhase7e() {
 function checkPhase7e() {
   __T = [];
   eq('지도: 토글 열림', app().place.mapOpen(), true);
-  eq('지도: 토글 문구(v1.8.65)', byId('planMapToggle').textContent, '🗺️ 접기');
+  eq('지도: 토글 문구(v1.8.65)', byId('planMapToggle').textContent, '접기');
   eq('지도: aria-expanded', byId('planMapToggle').getAttribute('aria-expanded'), 'true');
   eq('지도: 지도 1개 생성', __KAKAO.maps.length, 1);
   eq('지도: 마커 2개', app().place.markers().length, 2);
@@ -1795,7 +1795,7 @@ function checkPhase7h() {
   navigator.onLine = false;
   byId('planMapToggle').click();
   eq('지도: 토글 접기', app().place.mapOpen(), false);
-  eq('지도: 접으면 문구 복귀(v1.8.65)', byId('planMapToggle').textContent, '🗺️ 지도');
+  eq('지도: 접으면 문구 복귀(v1.8.65)', byId('planMapToggle').textContent, '지도');
   byId('planMapToggle').click();
   has('지도: 오프라인 지도 안내', byId('planMapStatus').textContent, '오프라인');
   eq('지도: 오프라인엔 캔버스 숨김', byId('planMap').hidden, true);
@@ -2241,7 +2241,7 @@ function runPhase12() {
 function runPhase13() {
   __T = [];
   eq('할 일: 첫 탭 이름', document.querySelector('[data-tab="shopping"] .lbl').textContent, '할 일');
-  eq('할 일: 화면 제목', byId('h-shopping').textContent, '✅ 할 일');
+  eq('할 일: 화면 제목', byId('h-shopping').textContent, '할 일');
 
   app().setBoard({ shopping: [], plans: [], anniversaries: [], notes: [] });
   document.querySelector('[data-tab="shopping"]').click();
@@ -2262,7 +2262,7 @@ function runPhase13() {
     var want = Date.parse('2026-11-29T21:00');
     return { ok: !!it && Date.parse(it.remindAt) === want && it.remindTo === '모고도리', info: JSON.stringify({ at: it && it.remindAt, to: it && it.remindTo }) };
   });
-  has('알림: 카드 칩', byId('shopList').textContent, '⏰');
+  eq('알림: 카드 칩', !!byId('shopList').querySelector('.remind'), true);
   has('알림: 카드에 받을 사람', byId('shopList').textContent, '모고도리');
   eq('알림: 추가 뒤 입력 비움', byId('shopRemind').value, '');
   eq('알림: 추가 뒤 받을 사람 줄 숨김', byId('shopRemindToRow').hidden, true);
@@ -2270,10 +2270,10 @@ function runPhase13() {
   // 완료하면 알림 예약도 취소된다(칩 숨김)
   byId('shopList').querySelector('.check').click();
   t('알림: 완료하면 칩 숨김', function () {
-    return { ok: byId('shopList').textContent.indexOf('⏰') < 0, info: byId('shopList').textContent.slice(0, 120) };
+    return { ok: !byId('shopList').querySelector('.remind'), info: byId('shopList').textContent.slice(0, 120) };
   });
   byId('shopDoneList').querySelector('.check').click();
-  has('알림: 완료 풀면 칩 다시', byId('shopList').textContent, '⏰');
+  eq('알림: 완료 풀면 칩 다시', !!byId('shopList').querySelector('.remind'), true);
 
   // 수정 시트에서 시각·대상 바꾸기
   byId('shopList').querySelector('.icon-btn.more').click();
@@ -2300,7 +2300,7 @@ function runPhase13() {
   byId('editSave').click();
   t('알림: 비우면 항목에서 제거', function () {
     var x = app().board().shopping[0];
-    return { ok: !x.remindAt && !x.remindTo && byId('shopList').textContent.indexOf('⏰') < 0, info: JSON.stringify(x) };
+    return { ok: !x.remindAt && !x.remindTo && !byId('shopList').querySelector('.remind'), info: JSON.stringify(x) };
   });
 
   // 지우면 목록에서도 사라진다 (v1.8.8 커스텀 확인)
@@ -2320,7 +2320,7 @@ function checkPhase13b() {
   // 알림 없는 항목은 칩이 없다
   app().setBoard({ shopping: [{ id: 'nr', name: '빨래', owner: '아무나', memo: '', done: false, createdAt: 1, updatedAt: 1 }] });
   t('알림: 없는 항목엔 칩 없음', function () {
-    return { ok: byId('shopList').textContent.indexOf('⏰') < 0, info: byId('shopList').textContent.slice(0, 80) };
+    return { ok: !byId('shopList').querySelector('.remind'), info: byId('shopList').textContent.slice(0, 80) };
   });
   return __T;
 }
@@ -2419,7 +2419,7 @@ function checkPhase15f() {
 function runPhase14() {
   __T = [];
   document.querySelector('[data-tab="plans"]').click();
-  eq('v1.8.4: 데이트 화면 제목', byId('h-plans').textContent.trim(), '🗓️ 데이트');
+  eq('v1.8.4: 데이트 화면 제목', byId('h-plans').textContent.trim(), '데이트');
   eq('v1.8.4: 하단 탭 라벨', document.querySelector('[data-tab="plans"] .lbl').textContent, '데이트');
   eq('v1.8.4: 탭 키 plans 유지', document.querySelector('[data-tab="plans"]').getAttribute('data-tab'), 'plans');
   t('v1.8.4: 화면에 주말·데이트 남지 않음', function () {
@@ -2587,7 +2587,7 @@ function runPhase17d() {
   byId('notePhoto').files = [{ type: 'image/jpeg', size: 1000 }];
   byId('notePhoto').dispatchEvent({ type: 'change' });
   var btn = byId('notePhotoBtn');
-  eq('v1.8.11: 쪽지 사진 버튼은 준비 중에도 아이콘 그대로', btn.textContent, '📷');
+  eq('v1.8.11: 쪽지 사진 버튼은 준비 중에도 아이콘 그대로', btn.textContent, ''); // v1.8.76: 📷 → 아이콘(글자 없음)
   has('v1.8.11: 준비 중 상태는 이름으로 알림', btn.getAttribute('aria-label') || '', '사진');
   return __T;
 }
@@ -2595,7 +2595,7 @@ function runPhase17d() {
 function checkPhase17d() {
   __T = [];
   var btn = byId('notePhotoBtn');
-  eq('v1.8.11: 사진을 붙인 뒤에도 아이콘 유지', btn.textContent, '📷');
+  eq('v1.8.11: 사진을 붙인 뒤에도 아이콘 유지', btn.textContent, '');
   eq('v1.8.13: 사진을 붙이면 더 붙이기 이름(장수)', btn.getAttribute('aria-label'), '사진 더 붙이기 (1/6)');
   eq('v1.8.11: 사진 대기값 저장', String(app().pendingPhoto('notes')).indexOf('data:image/'), 0);
   if (globalThis.__RESTORE_CANVAS) globalThis.__RESTORE_CANVAS();
@@ -4758,7 +4758,7 @@ function runPhase33() {
   byId('shopForm').dispatchEvent({ type: 'submit' });
   var made = shopBy('분리수거')[0];
   eq('v1.8.22 반복: 저장된 반복', repeatJson(made), '{"freq":"weekly","days":[3,6]}');
-  has('v1.8.22 반복: 카드 배지', byId('shopList').textContent, '🔁 매주 수·토');
+  has('v1.8.22 반복: 카드 배지', byId('shopList').textContent, '매주 수·토');
   eq('v1.8.22 반복: 추가 후 초기화(안 함)', app().repeat.draft().freq, 'none');
   eq('v1.8.22 반복: 초기화 후 요일 줄 숨김', byId('shopRepeatDaysRow').hidden, true);
   eq('v1.8.22 반복: 초기화해도 저장된 반복은 그대로', repeatJson(shopBy('분리수거')[0]),
@@ -4775,7 +4775,7 @@ function runPhase33() {
   byId('shopName').value = '월말 정리';
   byId('shopForm').dispatchEvent({ type: 'submit' });
   eq('v1.8.22 반복: 매달 저장', repeatJson(shopBy('월말 정리')[0]), '{"freq":"monthly","day":31}');
-  has('v1.8.22 반복: 매달 배지', byId('shopList').textContent, '🔁 매달 31일');
+  has('v1.8.22 반복: 매달 배지', byId('shopList').textContent, '매달 31일');
 
   /* 매달 날짜는 1~31 밖이면 1일/31일로 다듬는다 */
   document.querySelector('#shopRepeat [data-repeat="monthly"]').click();
@@ -4824,7 +4824,7 @@ function runPhase33() {
   })(), CoupleBoardCore.nextRepeatDate(nextVit.repeat, CoupleBoardCore.todayKey()));
   eq('v1.8.22 다음 회차: 같은 내용의 새 미완료 카드', !!cardIn('shopList', '영양제 먹기'), true);
   eq('v1.8.22 다음 회차: 다음 회차 알림 배지(완료된 카드는 알림 숨김)',
-     cardIn('shopList', '영양제 먹기').textContent.indexOf('⏰') >= 0, true);
+     !!cardIn('shopList', '영양제 먹기').querySelector('.remind'), true);
   has('v1.8.22 다음 회차: 안내', byId('toast').textContent, '다음 회차');
 
   /* 체크 해제 후 다시 체크해도 같은 회차가 두 개 생기지 않는다 */
@@ -4867,7 +4867,7 @@ function runPhase33() {
     return JSON.stringify(it.repeat);
   })(), JSON.stringify({ freq: 'weekly', days: [todayDow, _pick1, _pick2].filter(function (v, i, a) { return a.indexOf(v) === i; }).sort(function (a, b) { return a - b; }) }));
   eq('v1.8.22 수정: 시트 닫힘', app().edit.isOpen(), false);
-  has('v1.8.22 수정: 카드 배지도 바뀜', cardIn('shopList', '월말 정리').textContent, '🔁 매주 ');
+  has('v1.8.22 수정: 카드 배지도 바뀜', cardIn('shopList', '월말 정리').textContent, '매주 ');
 
   /* 반복 끄기 → repeat 키가 사라진다(예전 할 일과 같은 모양) */
   var id2 = shopBy('월말 정리', false)[0].id;

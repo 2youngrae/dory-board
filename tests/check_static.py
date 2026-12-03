@@ -298,7 +298,7 @@ for _id, _label in [
 ]:
     ok(f'id="{_id}"' in plan_html, f'카카오맵: {_label} ({_id}) — 주말 탭 안')
 ok('placeholder="장소 검색 (예: 성수 카페)"' in html, '카카오맵: 장소 검색 placeholder')
-ok('>🗺️ 지도</button>' in html, '카카오맵: 지도 버튼 문구(v1.8.65: 반반 배치라 짧게)')
+ok('<svg class="i" aria-hidden="true" focusable="false"><use href="#i-map"/></svg>지도</button>' in html, '카카오맵: 지도 버튼 문구(v1.8.65: 반반 배치라 짧게, v1.8.76: 아이콘)')
 ok('aria-controls="planMapWrap"' in html, '카카오맵: 지도 토글 aria-controls')
 
 # SDK는 index.html에 미리 싣지 않고 app.js가 필요할 때만 동적으로 불러온다
@@ -374,7 +374,7 @@ ok('C.filterShopping(' in app and 'C.filterPlans(' in app, 'v1.7: 필터 로직�
 
 # ---- (5) 카드 정리 & 오터치 방지 ----
 ok('icon-btn danger' not in app, 'v1.7: 카드에 ✕ 삭제 버튼 없음')
-ok("'⋯'" in app, 'v1.7: 카드 더보기(⋯) 버튼')
+ok("iconSvg('ellipsis')" in app, 'v1.7: 카드 더보기(⋯) 버튼 (v1.8.76: 아이콘)')
 ok('function openEdit' in app, 'v1.7: 수정 시트 열기')
 for _sec in ("openEdit('shopping'", "openEdit('plans'", "openEdit('anniversaries'"):
     ok(_sec in app, f'v1.7: 수정 진입 — {_sec.split(chr(39))[1]}')
@@ -416,11 +416,11 @@ ok('planOptions' not in app and 'planOptToggle' not in app, 'v1.7.1: app.js에 �
 
 # 17) v1.8: 장보기 → 할 일 (첫 탭) + 예약 알림
 shop_view = html[html.index('id="view-shopping"'):html.index('id="view-plans"')]
-ok('<h2 id="h-shopping">✅ 할 일</h2>' in html, 'v1.8: 할 일 화면 제목')
+ok('<h2 id="h-shopping"><svg class="i h-ico" aria-hidden="true" focusable="false"><use href="#i-list-checks"/></svg>할 일</h2>' in html, 'v1.8: 할 일 화면 제목')
 ok('placeholder="할 일 (예: 분리수거, 택배 부치기)"' in shop_view, 'v1.8: 할 일 입력 안내')
 ok('placeholder="메모 (선택) 예: 오늘 밤까지"' in shop_view, 'v1.8: 할 일 메모 안내')
 ok('aria-label="할 일 필터"' in html, 'v1.8: 할 일 필터 이름')
-ok('<span class="ico">✅</span><span class="lbl">할 일</span>' in html, 'v1.8: 하단 첫 탭 ✅ 할 일')
+ok('<span class="ico"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-list-checks"/></svg></span><span class="lbl">할 일</span>' in html, 'v1.8: 하단 첫 탭 할 일')
 ok('data-tab="shopping"' in html, 'v1.8: 첫 탭 내부 id는 shopping 유지(데이터 호환)')
 ok('장보기' not in html and '🛒' not in html, 'v1.8: index.html에 옛 문구·아이콘 없음')
 ok('장보기' not in app and '장볼' not in app and '살 것' not in app and '🛒' not in app, 'v1.8: app.js에 옛 문구 없음')
@@ -428,7 +428,7 @@ ok('집안일·할 일' in html, 'v1.8: 앱 설명(meta description) 할 일 문
 ok('집안일·할 일' in man.get('description', ''), 'v1.8: manifest 설명 할 일 문맥')
 ok(man['shortcuts'][0].get('name') == '할 일', 'v1.8: manifest 바로가기 이름 할 일', man['shortcuts'][0].get('name'))
 ok('shopping: \'할 일\'' in app, 'v1.8: 수정 시트 이름 할 일')
-ok("'✅ 할 일 ' + s.shopping" in app, 'v1.8: 요약 칩 ✅ 할 일 N개')
+ok("'할 일 ' + s.shopping + '개'" in app, 'v1.8: 요약 칩 할 일 N개')
 ok('할 일이 없어요' in app, 'v1.8: 빈 상태 문구')
 ok("todos: 'shopping'" in core and 'TAB_ALIASES' in core, 'v1.8: #tab=todos → 첫 탭 호환')
 
@@ -563,7 +563,7 @@ ok('삼성 인터넷</b>: ≡ 메뉴 → <b>현재 페이지 추가</b> → <b>�
 
 # --- v1.8.4: '주말·데이트' → '데이트' 표기 ---
 ok('<span class="lbl">데이트</span>' in html, 'v1.8.4: 하단 탭 라벨 데이트')
-ok('<h2 id="h-plans">🗓️ 데이트</h2>' in html, 'v1.8.4: 데이트 화면 제목')
+ok('<h2 id="h-plans"><svg class="i h-ico" aria-hidden="true" focusable="false"><use href="#i-calendar-heart"/></svg>데이트</h2>' in html, 'v1.8.4: 데이트 화면 제목')
 ok('주말·데이트' not in html and '주말·데이트' not in app, 'v1.8.4: 화면·스크립트에 주말·데이트 남지 않음')
 ok('주말 계획' not in html and '주말 계획' not in man.get('description', ''), 'v1.8.4: 주말 계획 문구 정리', man.get('description'))
 ok('데이트로 가고 싶은 곳이나 맛집을 적어 두세요.' in app, 'v1.8.4: 데이트 빈 상태 안내')
@@ -748,7 +748,7 @@ ok('var target = visible(board.shopping).filter(function (x) { return x.done; })
 # (6) 사진: 큰 원본 메모리 보호 + 쪽지 아이콘 버튼 유지
 ok('var PHOTO_FILE_MAX' in app and 'Number(file.size) > PHOTO_FILE_MAX' in app, 'v1.8.10: 아주 큰 사진은 읽지 않음')
 ok("if (ids.iconOnly) btn.setAttribute('aria-label', text);" in app, 'v1.8.10: 쪽지 사진 버튼은 글자 대신 이름만')
-ok("else btn.textContent = text;" in app, 'v1.8.10: 다른 사진 버튼은 글자로 상태 표시')
+ok("else setIconLabel(btn, 'camera', text);" in app, 'v1.8.10: 다른 사진 버튼은 글자로 상태 표시')
 
 # (7) 자원 정리: 복사용 임시 입력칸 · 내려받기 blob 주소
 ok('finally {' in app[app.index('function copyText('):app.index('function copyText(') + 900], 'v1.8.10: 복사 실패에도 임시 입력칸 제거')
@@ -2261,7 +2261,7 @@ for _needle, _label in [
     ok(_needle in _core29, f'v1.8.29 core: {_label}')
 
 # 화면 문구: 보이는 곳은 모두 '채팅'으로, 내부 키는 그대로
-ok('💬 채팅' in html, 'v1.8.29 index: 탭 제목 💬 채팅')
+ok('<h2 id="h-notes"><svg class="i h-ico" aria-hidden="true" focusable="false"><use href="#i-message-circle"/></svg>채팅</h2>' in html, 'v1.8.29 index: 탭 제목 채팅')
 ok('<span class="lbl">채팅</span>' in html, 'v1.8.29 index: 하단 탭 이름 채팅')
 ok("aria-label=\"채팅 검색\"" in html and 'placeholder="채팅 검색"' in html, 'v1.8.29 index: 채팅 검색')
 ok('aria-label="채팅 대화"' in html, 'v1.8.29 index: 채팅 대화')
@@ -3171,6 +3171,21 @@ ok('id="updateCheckBtn"' in html, 'v1.8.74 html: 업데이트 확인 버튼')
 ok('if (!allowBlank && canvasLooksBlank(ctx, tw, th))' in app, 'v1.8.75 app: 흰 바탕만 남으면 그리기 실패로 봄')
 ok('releaseCanvas(canvas); // v1.8.75' in app, 'v1.8.75 app: 다 쓴 캔버스 비움(아이폰 메모리)')
 ok('finish(encodeBestPhoto(img, true))' in app, 'v1.8.75 app: 원본은 다시 그릴 때 흰 그림도 받음(정말 흰 사진)')
+
+# v1.8.76: 디자인·움직임 다듬기
+ok('id="iconSprite"' in html and 'Lucide' in html, 'v1.8.76 html: 아이콘 묶음(Lucide)')
+import re as _re76
+_need76 = set(_re76.findall(r'#i-([a-z0-9-]+)', html)) | set(_re76.findall(r"iconSvg\('([a-z0-9-]+)'", app)) | set(_re76.findall(r"setIconLabel\([^,]+, '([a-z0-9-]+)'", app)) | set(_re76.findall(r"paintSummaryChip\([^,]+, '[a-z]+', '([a-z0-9-]+)'", app))
+_have76 = set(_re76.findall(r'<symbol id="i-([a-z0-9-]+)"', html))
+ok(_need76 and _need76 <= _have76, 'v1.8.76: 쓰는 아이콘은 모두 묶음에 있음', sorted(_need76 - _have76))
+ok('function listAnimate(' in app and "listAnimate(box, snapOpen, 'shop')" in app and "listAnimate(box, snapPlans, 'plans')" in app and "listAnimate(box, snapAnn, 'ann')" in app, 'v1.8.76 app: 할 일·데이트·기념일 목록 움직임')
+ok("prefers-reduced-motion: reduce" in app, 'v1.8.76 app: 움직임 줄이기면 목록 움직임 끔')
+ok('msgEnter(noteItemNode(it))' in app and '.msg.msg-in' in css, 'v1.8.76: 새 말풍선 올라오기')
+ok('.view[data-enter="next"]' in css and "target.setAttribute('data-enter'" in app, 'v1.8.76: 탭 방향 전환')
+ok("it.owner === '아무나' ? null" in app, 'v1.8.76 app: 아무나 칩 숨김')
+ok('word-break: keep-all' in css, 'v1.8.76 css: 한글 단어 단위 줄바꿈')
+ok('.bubble.photo.photo-only' in css and "' photo-only'" in app, 'v1.8.76: 사진만 보낸 말풍선 틀 없음')
+ok("setBadge('tabBadgeShopping', c.shopping, 'dot')" in app and '.badge[data-kind="dot"]' in css, 'v1.8.76: 탭 배지 점')
 
 print()
 print(f'{len(fails)} failure(s)')

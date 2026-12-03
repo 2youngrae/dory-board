@@ -15,9 +15,29 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="도리 보드">
-<link rel="stylesheet" href="styles.css?v=93">
+<link rel="stylesheet" href="styles.css?v=94">
 </head>
 <body>
+<!-- v1.8.76: 아이콘(Lucide, ISC 라이선스 — lucide.dev). 쓰는 것만 넣었다. <svg class="i"><use href="#i-이름"/></svg>로 쓴다. -->
+<svg xmlns="http://www.w3.org/2000/svg" id="iconSprite" aria-hidden="true" focusable="false" style="position:absolute;width:0;height:0;overflow:hidden" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<symbol id="i-list-checks" viewBox="0 0 24 24"><path d="m3 17 2 2 4-4"/> <path d="m3 7 2 2 4-4"/> <path d="M13 6h8"/> <path d="M13 12h8"/> <path d="M13 18h8"/></symbol>
+<symbol id="i-calendar-heart" viewBox="0 0 24 24"><path d="M3 10h18V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7"/> <path d="M8 2v4"/> <path d="M16 2v4"/> <path d="M21.29 14.7a2.43 2.43 0 0 0-2.65-.52c-.3.12-.57.3-.8.53l-.34.34-.35-.34a2.43 2.43 0 0 0-2.65-.53c-.3.12-.56.3-.79.53-.95.94-1 2.53.2 3.74L17.5 22l3.6-3.55c1.2-1.21 1.14-2.8.19-3.74Z"/></symbol>
+<symbol id="i-party-popper" viewBox="0 0 24 24"><path d="M5.8 11.3 2 22l10.7-3.79"/> <path d="M4 3h.01"/> <path d="M22 8h.01"/> <path d="M15 2h.01"/> <path d="M22 20h.01"/> <path d="m22 2-2.24.75a2.9 2.9 0 0 0-1.96 3.12c.1.86-.57 1.63-1.45 1.63h-.38c-.86 0-1.6.6-1.76 1.44L14 10"/> <path d="m22 13-.82-.33c-.86-.34-1.82.2-1.98 1.11c-.11.7-.72 1.22-1.43 1.22H17"/> <path d="m11 2 .33.82c.34.86-.2 1.82-1.11 1.98C9.52 4.9 9 5.52 9 6.23V7"/> <path d="M11 13c1.93 1.93 2.83 4.17 2 5-.83.83-3.07-.07-5-2-1.93-1.93-2.83-4.17-2-5 .83-.83 3.07.07 5 2Z"/></symbol>
+<symbol id="i-message-circle" viewBox="0 0 24 24"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></symbol>
+<symbol id="i-settings" viewBox="0 0 24 24"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/> <circle cx="12" cy="12" r="3"/></symbol>
+<symbol id="i-map" viewBox="0 0 24 24"><path d="M14.106 5.553a2 2 0 0 0 1.788 0l3.659-1.83A1 1 0 0 1 21 4.619v12.764a1 1 0 0 1-.553.894l-4.553 2.277a2 2 0 0 1-1.788 0l-4.212-2.106a2 2 0 0 0-1.788 0l-3.659 1.83A1 1 0 0 1 3 19.381V6.618a1 1 0 0 1 .553-.894l4.553-2.277a2 2 0 0 1 1.788 0z"/> <path d="M15 5.764v15"/> <path d="M9 3.236v15"/></symbol>
+<symbol id="i-camera" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/> <circle cx="12" cy="13" r="3"/></symbol>
+<symbol id="i-images" viewBox="0 0 24 24"><path d="M18 22H4a2 2 0 0 1-2-2V6"/> <path d="m22 13-1.296-1.296a2.41 2.41 0 0 0-3.408 0L11 18"/> <circle cx="12" cy="8" r="2"/> <rect width="16" height="16" x="6" y="2" rx="2"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/> <path d="m21 21-4.3-4.3"/></symbol>
+<symbol id="i-ellipsis" viewBox="0 0 24 24"><circle cx="12" cy="12" r="1"/> <circle cx="19" cy="12" r="1"/> <circle cx="5" cy="12" r="1"/></symbol>
+<symbol id="i-user" viewBox="0 0 24 24"><path d="M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2"/> <circle cx="12" cy="7" r="4"/></symbol>
+<symbol id="i-sun-moon" viewBox="0 0 24 24"><path d="M12 8a2.83 2.83 0 0 0 4 4 4 4 0 1 1-4-4"/> <path d="M12 2v2"/> <path d="M12 20v2"/> <path d="m4.9 4.9 1.4 1.4"/> <path d="m17.7 17.7 1.4 1.4"/> <path d="M2 12h2"/> <path d="M20 12h2"/> <path d="m6.3 17.7-1.4 1.4"/> <path d="m19.1 4.9-1.4 1.4"/></symbol>
+<symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/> <path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></symbol>
+<symbol id="i-repeat" viewBox="0 0 24 24"><path d="m17 2 4 4-4 4"/> <path d="M3 11v-1a4 4 0 0 1 4-4h14"/> <path d="m7 22-4-4 4-4"/> <path d="M21 13v1a4 4 0 0 1-4 4H3"/></symbol>
+<symbol id="i-alarm-clock" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/> <path d="M12 9v4l2 2"/> <path d="M5 3 2 6"/> <path d="m22 6-3-3"/> <path d="M6.38 18.7 4 21"/> <path d="M17.64 18.67 20 21"/></symbol>
+<symbol id="i-map-pin" viewBox="0 0 24 24"><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/> <circle cx="12" cy="10" r="3"/></symbol>
+<symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+</svg>
 <script>
 /* v1.8.12: 첫 화면을 그리기 전에 화면 테마를 맞춘다(고른 테마가 깜빡이지 않도록)
    v1.8.34: 키보드가 올라올 때 웹뷰 뒤로 비치는 배경(html)과 theme-color도 함께 맞춘다
@@ -74,7 +94,7 @@
     <!-- ============ 할 일 ============ -->
     <section class="view active" id="view-shopping" aria-labelledby="h-shopping">
       <div class="view-head">
-        <h2 id="h-shopping">✅ 할 일</h2>
+        <h2 id="h-shopping"><svg class="i h-ico" aria-hidden="true" focusable="false"><use href="#i-list-checks"/></svg>할 일</h2>
         <span class="count" id="shopCount"></span>
       </div>
 
@@ -136,7 +156,7 @@
           </div>
           <div class="row photo-row">
             <input type="file" id="shopPhoto" class="photo-input" accept="image/*,.heic,.heif" hidden>
-            <button type="button" class="btn small ghost photo-btn" id="shopPhotoBtn" aria-pressed="false">📷 사진</button>
+            <button type="button" class="btn small ghost photo-btn" id="shopPhotoBtn" aria-pressed="false"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-camera"/></svg>사진</button>
             <div class="photo-preview" id="shopPhotoPreview" hidden></div>
           </div>
         </div>
@@ -162,14 +182,14 @@
     <!-- ============ 데이트 ============ -->
     <section class="view" id="view-plans" aria-labelledby="h-plans">
       <div class="view-head">
-        <h2 id="h-plans">🗓️ 데이트</h2>
+        <h2 id="h-plans"><svg class="i h-ico" aria-hidden="true" focusable="false"><use href="#i-calendar-heart"/></svg>데이트</h2>
         <span class="count" id="planCount"></span>
       </div>
 
       <!-- v1.8.65: 추가·지도 버튼을 한 줄에 반반으로 -->
       <div class="plan-actions">
         <button type="button" class="btn ghost" id="planToggle" aria-expanded="false" aria-controls="planForm">＋ 추가</button>
-        <button type="button" class="btn ghost" id="planMapToggle" aria-expanded="false" aria-controls="planMapWrap">🗺️ 지도</button>
+        <button type="button" class="btn ghost" id="planMapToggle" aria-expanded="false" aria-controls="planMapWrap"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-map"/></svg>지도</button>
       </div>
 
       <form class="form" id="planForm" autocomplete="off" hidden>
@@ -195,7 +215,7 @@
         </div>
         <div class="row photo-row">
           <input type="file" id="planPhoto" class="photo-input" accept="image/*,.heic,.heif" hidden>
-          <button type="button" class="btn small ghost photo-btn" id="planPhotoBtn" aria-pressed="false">📷 사진</button>
+          <button type="button" class="btn small ghost photo-btn" id="planPhotoBtn" aria-pressed="false"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-camera"/></svg>사진</button>
           <div class="photo-preview" id="planPhotoPreview" hidden></div>
         </div>
         <div class="row">
@@ -223,7 +243,7 @@
     <!-- ============ 기념일 ============ -->
     <section class="view" id="view-ann" aria-labelledby="h-ann">
       <div class="view-head">
-        <h2 id="h-ann">🎉 기념일</h2>
+        <h2 id="h-ann"><svg class="i h-ico" aria-hidden="true" focusable="false"><use href="#i-party-popper"/></svg>기념일</h2>
         <span class="count" id="annCount"></span>
       </div>
 
@@ -259,21 +279,21 @@
     <section class="view view-chat" id="view-notes" aria-labelledby="h-notes">
       <div class="view-head">
         <div class="view-head-title">
-          <h2 id="h-notes">💬 채팅</h2>
+          <h2 id="h-notes"><svg class="i h-ico" aria-hidden="true" focusable="false"><use href="#i-message-circle"/></svg>채팅</h2>
           <!-- v1.8.24: 상대가 접속 중이면 초록 점과 함께 알린다(로컬·미연결이면 숨김) -->
           <span class="presence" id="notePresence" data-on="0" role="status" aria-live="polite" hidden><i class="dot" aria-hidden="true"></i><span id="notePresenceText"></span></span>
         </div>
         <div class="view-tools">
           <!-- v1.8.24: 쪽지 검색 · 사진 모아보기 -->
-          <button type="button" class="icon-btn note-tool" id="noteSearchBtn" aria-label="채팅 검색" aria-pressed="false" title="채팅 검색">🔍</button>
-          <button type="button" class="icon-btn note-tool" id="noteGalleryBtn" aria-label="사진 모아보기" title="사진 모아보기">🖼️</button>
+          <button type="button" class="icon-btn note-tool" id="noteSearchBtn" aria-label="채팅 검색" aria-pressed="false" title="채팅 검색"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-search"/></svg></button>
+          <button type="button" class="icon-btn note-tool" id="noteGalleryBtn" aria-label="사진 모아보기" title="사진 모아보기"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-images"/></svg></button>
           <span class="count" id="noteCount"></span>
         </div>
       </div>
 
       <!-- v1.8.24: 검색창 — 입력할 때마다 맞는 쪽지만 남기고 건수를 보여 준다 -->
       <div class="note-search" id="noteSearchBar" hidden>
-        <span class="note-search-icon" aria-hidden="true">🔍</span>
+        <span class="note-search-icon" aria-hidden="true"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-search"/></svg></span>
         <input type="search" id="noteSearchInput" placeholder="채팅 검색" aria-label="채팅 검색어" autocomplete="off" enterkeyhint="search">
         <span class="note-search-count" id="noteSearchCount"></span>
         <button type="button" class="icon-btn note-search-close" id="noteSearchClose" aria-label="검색 닫기">✕</button>
@@ -326,15 +346,15 @@
         <div class="chat-composer">
           <!-- v1.8.42: 사진 버튼을 누르면 입력줄 위에 📷 사진 촬영 · 🖼️ 앨범에서 선택 메뉴가 뜬다 -->
           <div class="photo-menu" id="notePhotoMenu" role="menu" aria-label="사진 붙이기" hidden>
-            <button type="button" class="photo-menu-item" id="notePhotoCamBtn" role="menuitem">📷 사진 촬영</button>
-            <button type="button" class="photo-menu-item" id="notePhotoAlbumBtn" role="menuitem">🖼️ 앨범에서 선택</button>
+            <button type="button" class="photo-menu-item" id="notePhotoCamBtn" role="menuitem"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-camera"/></svg>사진 촬영</button>
+            <button type="button" class="photo-menu-item" id="notePhotoAlbumBtn" role="menuitem"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-images"/></svg>앨범에서 선택</button>
           </div>
           <!-- v1.8.13: 쪽지는 여러 장을 한 번에 고를 수 있다(최대 6장, app.js가 제한) -->
           <input type="file" id="notePhoto" class="photo-input" accept="image/*,.heic,.heif" multiple hidden>
           <!-- v1.8.42: 카메라로 바로 찍기 — capture=environment라 뒤 카메라가 열린다
                v1.8.66: 이제는 화면 속 카메라(#noteCamSheet)가 기본이고, 카메라를 못 쓸 때만 이 입력으로 카메라 앱을 연다 -->
           <input type="file" id="noteCameraInput" class="photo-input" accept="image/*" capture="environment" hidden>
-          <button type="button" class="icon-btn photo-icon" id="notePhotoBtn" aria-pressed="false" aria-haspopup="menu" aria-expanded="false" aria-label="사진 붙이기">📷</button>
+          <button type="button" class="icon-btn photo-icon" id="notePhotoBtn" aria-pressed="false" aria-haspopup="menu" aria-expanded="false" aria-label="사진 붙이기"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-camera"/></svg></button>
           <!-- v1.8.16: input → textarea(한 줄에서 시작해 두 줄까지 늘어남 · Enter는 전송) -->
           <textarea id="noteText" rows="1" maxlength="300" autocomplete="off" data-lpignore="true" data-1p-ignore="true" enterkeyhint="send" aria-label="메시지" placeholder="메시지 입력…"></textarea>
           <button class="btn primary send" type="submit">전송</button>
@@ -358,13 +378,13 @@
     <!-- ============ 설정 (v1.8.34: 바텀시트 → 다섯 번째 탭) ============ -->
     <section class="view" id="view-settings" role="tabpanel" aria-labelledby="h-settings">
       <div class="view-head">
-        <h2 id="h-settings">⚙️ 설정</h2>
+        <h2 id="h-settings"><svg class="i h-ico" aria-hidden="true" focusable="false"><use href="#i-settings"/></svg>설정</h2>
       </div>
 
       <!-- v1.8.39: 현재 사용자·화면 테마를 좌우 2열(1fr 1fr)로 나란히 — 세로 길이를 줄여 한 화면에 -->
       <div class="settings-pair">
         <div class="section settings-user">
-          <h3>👤 현재 사용자</h3>
+          <h3><svg class="i" aria-hidden="true" focusable="false"><use href="#i-user"/></svg>현재 사용자</h3>
           <div class="card">
             <div class="seg" id="userSwitch" role="group" aria-label="현재 사용자">
               <button type="button" data-user="모고도리" aria-pressed="true">모고도리</button>
@@ -375,7 +395,7 @@
         </div>
 
         <div class="section settings-theme">
-          <h3>🌓 화면 테마</h3>
+          <h3><svg class="i" aria-hidden="true" focusable="false"><use href="#i-sun-moon"/></svg>화면 테마</h3>
           <div class="card">
             <div class="seg" id="themeSwitch" role="group" aria-label="화면 테마">
               <button type="button" data-theme-opt="system" aria-pressed="true">시스템</button>
@@ -388,7 +408,7 @@
       </div>
 
       <div class="section">
-        <h3>🔔 푸시 알림</h3>
+        <h3><svg class="i" aria-hidden="true" focusable="false"><use href="#i-bell"/></svg>푸시 알림</h3>
         <div class="card">
           <div class="status-line">
             <span class="sync-badge" id="pushBadge" data-state="local"><span class="dot" aria-hidden="true"></span><span id="pushText">꺼짐</span></span>
@@ -469,7 +489,7 @@
             <b>안드로이드(크롬)</b>: ⋮ → <b>앱 설치</b> · <b>홈 화면에 추가</b><br>
             <b>삼성 인터넷</b>: ≡ 메뉴 → <b>현재 페이지 추가</b> → <b>홈 화면</b>
           </p>
-          <p class="note-text">도리 보드 <span id="appVersionNote">v1.8.75</span> · 오프라인에서도 열립니다.</p>
+          <p class="note-text">도리 보드 <span id="appVersionNote">v1.8.76</span> · 오프라인에서도 열립니다.</p>
         </div>
       </div>
 
@@ -479,7 +499,7 @@
         <div class="card">
           <div class="version-line">
             <span class="version-who" id="myVersionLabel">내 버전 (모고도리):</span>
-            <span class="version-val" id="myVersionValue">v1.8.75</span>
+            <span class="version-val" id="myVersionValue">v1.8.76</span>
           </div>
           <div class="version-line">
             <span class="version-who" id="peerVersionLabel">상대 버전 (도리):</span>
@@ -497,11 +517,11 @@
   </main>
 
   <nav class="tabbar" aria-label="메뉴">
-    <button type="button" data-tab="shopping" class="active" aria-current="page" aria-selected="true"><span class="ico">✅</span><span class="lbl">할 일</span><span class="badge" id="tabBadgeShopping" hidden></span></button>
-    <button type="button" data-tab="plans" aria-selected="false"><span class="ico">🗓️</span><span class="lbl">데이트</span><span class="badge" id="tabBadgePlans" hidden></span></button>
-    <button type="button" data-tab="ann" aria-selected="false"><span class="ico">🎉</span><span class="lbl">기념일</span><span class="badge" id="tabBadgeAnn" hidden></span></button>
-    <button type="button" data-tab="notes" aria-selected="false"><span class="ico">💬</span><span class="lbl">채팅</span><span class="badge" id="tabBadgeNotes" hidden></span></button>
-    <button type="button" data-tab="settings" aria-selected="false"><span class="ico">⚙️</span><span class="lbl">설정</span></button>
+    <button type="button" data-tab="shopping" class="active" aria-current="page" aria-selected="true"><span class="ico"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-list-checks"/></svg></span><span class="lbl">할 일</span><span class="badge" id="tabBadgeShopping" hidden></span></button>
+    <button type="button" data-tab="plans" aria-selected="false"><span class="ico"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-calendar-heart"/></svg></span><span class="lbl">데이트</span><span class="badge" id="tabBadgePlans" hidden></span></button>
+    <button type="button" data-tab="ann" aria-selected="false"><span class="ico"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-party-popper"/></svg></span><span class="lbl">기념일</span><span class="badge" id="tabBadgeAnn" hidden></span></button>
+    <button type="button" data-tab="notes" aria-selected="false"><span class="ico"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-message-circle"/></svg></span><span class="lbl">채팅</span><span class="badge" id="tabBadgeNotes" hidden></span></button>
+    <button type="button" data-tab="settings" aria-selected="false"><span class="ico"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-settings"/></svg></span><span class="lbl">설정</span></button>
   </nav>
 </div>
 
@@ -539,7 +559,7 @@
   <div class="handle">
     <div class="bar" aria-hidden="true"></div>
     <div class="sheet-head">
-      <h2 id="h-gallery">🖼️ 사진 모아보기</h2>
+      <h2 id="h-gallery"><svg class="i h-ico" aria-hidden="true" focusable="false"><use href="#i-images"/></svg>사진 모아보기</h2>
       <span class="count" id="galleryCount"></span>
       <button type="button" class="icon-btn" id="galleryClose" aria-label="닫기">✕</button>
     </div>
@@ -580,7 +600,7 @@
   </div>
 </div>
 
-<script src="core.js?v=93"></script>
-<script src="app.js?v=93"></script>
+<script src="core.js?v=94"></script>
+<script src="app.js?v=94"></script>
 </body>
 </html>
