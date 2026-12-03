@@ -22,7 +22,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.8.58';
+  var APP_VERSION = 'v1.8.60';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -811,7 +811,7 @@
       onConvert();
       /* v1.8.47: heic-to는 워커 하나에서 차례로 디코딩한다. 본 사진(1~2초)을 먼저 넣으면
          미리보기용 썸네일이 그 뒤에 줄을 서므로, 썸네일을 잠깐(최대 0.7초) 먼저 끝내게 한다. */
-      var waitThumb = thumbFirst ? withTimeout(thumbFirst, HEIC_THUMB_FIRST_WAIT, '') : Promise.resolve('');
+      var waitThumb = thumbFirst ? withTimeoutOr(thumbFirst, HEIC_THUMB_FIRST_WAIT, '') : Promise.resolve('');
       return waitThumb.then(function () { return convertHeicFast(file); }).then(function (fast) {
         return fast || convertHeicLegacy(file);
       }, function () {
@@ -1314,7 +1314,7 @@
     if (root.navigator && root.navigator.onLine === false) return Promise.resolve({ src: src, error: 'offline' });
     if (src.length > UPLOAD_MAX_LEN) return Promise.resolve({ src: src, error: 'size' });
     // v1.8.58: 목록·채팅용 작은 썸네일(긴 변 480px)을 함께 올린다(못 만들면 원본만).
-    return withTimeout(makeThumbData(src), 2500, '').then(function (thumb) {
+    return withTimeoutOr(makeThumbData(src), 2500, '').then(function (thumb) {
       var payload = { room: roomCode(), photo: src };
       if (thumb) payload.thumb = thumb;
       return fetchJSON(sbBase() + '/functions/v1/' + UPLOAD_FN, {
@@ -4489,8 +4489,12 @@
   var PREVIEW_BUDGET = 180000;     // 한 신호에 싣는 사진 전체 길이(Realtime 메시지 한도보다 넉넉히 작게)
   var PREVIEW_WAIT = 800;          // 썸네일이 아직이면 이만큼만 기다리고 보낸다(ms)
 
-  /* 약속이 ms 안에 끝나지 않으면 fallback 값으로 끝낸다. */
-  function withTimeout(p, ms, fallback) {
+  /* 약속이 ms 안에 끝나지 않으면(또는 실패하면) fallback 값으로 끝낸다.
+     v1.8.60: 예전 이름은 withTimeout이었는데, 아래 푸시 알림 쪽에 같은 이름의 '시간이 지나면 실패' 함수가
+     있어 그쪽이 이 함수를 덮어썼다(나중 선언이 이김). 그래서 기다렸다 넘어가야 할 곳이 모두 실패로 끝나,
+     HEIC 썸네일이 0.7초를 넘기면 느린 예비 변환기(heic2any)로 가고, 미리보기 준비가 늦으면 미리보기를
+     아예 보내지 않았다. 이름을 나눠 둘 다 제 역할을 하게 했다. */
+  function withTimeoutOr(p, ms, fallback) {
     return new Promise(function (resolve) {
       var done = false;
       var timer = setTimeout(function () { if (!done) { done = true; resolve(fallback); } }, ms);
@@ -4538,9 +4542,9 @@
   function slotPreviewData(slot, maxLen) {
     if (!slot || slot.failed || slot.dropped) return Promise.resolve('');
     var wait = (slot.heic && slot.thumbDone && !slot.src) ? slot.thumbDone : Promise.resolve('');
-    return withTimeout(wait, PREVIEW_WAIT, '').then(function () {
+    return withTimeoutOr(wait, PREVIEW_WAIT, '').then(function () {
       var src = (slot.src && !slot.broken) ? slot.src : '';
-      return src ? withTimeout(makePreviewData(src, maxLen), 2500, '') : '';
+      return src ? withTimeoutOr(makePreviewData(src, maxLen), 2500, '') : '';
     });
   }
 
@@ -6067,6 +6071,7 @@
     return { text: saved, live: false };
   }
   function renderSettingsVersions() {
+    maybeFollowPeerVersion(); // v1.8.60: 상대 버전이 바뀌어 들어올 때마다 불린다 — 더 높으면 바로 새 버전 확인
     var other = OTHER[cfg.user] || '';
     var mine = $id('myVersionLabel'), myVal = $id('myVersionValue');
     if (mine) mine.textContent = '내 버전 (' + cfg.user + '):';
@@ -7715,7 +7720,10 @@
       return Promise.reject(new Error('이 브라우저는 알림을 지원하지 않아요'));
     }
     var sw = navigator.serviceWorker;
-    return Promise.resolve(sw.register('sw.js')).then(function (reg) {
+    // v1.8.60: 업데이트 확인과 같은 옵션으로 등록한다(옵션 없이 다시 등록하면 기본값으로 돌아간다).
+    var reg0;
+    try { reg0 = sw.register('sw.js', { updateViaCache: 'none' }); } catch (eOpt) { reg0 = sw.register('sw.js'); }
+    return Promise.resolve(reg0).then(function (reg) {
       // 이미 켜져 있으면 ready를 기다리지 않고 바로 쓴다(ready가 안 풀리는 경우의 멈춤 방지).
       if (reg && reg.active) return reg;
       return withTimeout(sw.ready, SW_READY_TIMEOUT, SW_TIMEOUT_MSG).then(function (readyReg) {
@@ -9569,17 +9577,55 @@
     scheduleUpdateTick();
   }
 
-  /* 새 버전이 있는지 서비스 워커에게 묻는다. 30초에 한 번만 묻는다. */
-  function checkForSwUpdate() {
+  /* 새 버전이 있는지 서비스 워커에게 묻는다. 30초에 한 번만 묻는다(force면 바로). */
+  function checkForSwUpdate(force) {
     if (!swReg || typeof swReg.update !== 'function') return false;
     var now = Date.now();
-    if (swCheckedAt && now - swCheckedAt < SW_UPDATE_MIN_GAP) return false;
+    if (!force && swCheckedAt && now - swCheckedAt < SW_UPDATE_MIN_GAP) return false;
     swCheckedAt = now;
     try {
       var p = swReg.update();
       if (p && typeof p.catch === 'function') p.catch(function () { /* 오프라인 등: 다음에 다시 */ });
     } catch (e) { /* 무시 */ }
     return true;
+  }
+
+  /* ---- 상대가 새 버전이면 나도 바로 (v1.8.60) ----
+     보통 한 폰(갤럭시 크롬 웹앱)이 먼저 새 버전을 열고, 다른 폰(아이폰 사파리 웹앱)은 화면으로
+     돌아올 때만 확인해서 한참 예전 버전에 머물렀다. 그런데 상대 버전은 실시간 접속 정보(Presence)와
+     보드(board.versions)로 몇 초 안에 이미 이 폰에 와 있다. 상대 버전이 내 버전보다 높으면
+     30초 제한 없이 바로 새 버전을 확인한다. GitHub Pages는 올린 뒤 최대 10분쯤 예전 파일을 줄 수
+     있어, 못 받았으면 1분마다 다시 묻고 15분이 지나면 멈춘다(다음에 화면으로 돌아올 때 또 확인).
+     받은 뒤의 적용은 지금처럼 입력 중이 아닐 때 조용히(바쁘면 기다렸다가). */
+  var PEER_UPDATE_RETRY_MS = 60000;
+  var PEER_UPDATE_GIVEUP_MS = 15 * 60000;
+  var SW_FOREGROUND_CHECK_MS = 10 * 60000; // 화면을 켜 둔 동안에도 10분마다 확인
+  var peerUpdate = { want: '', since: 0, lastAt: 0, tries: 0 };
+
+  function versionParts(v) {
+    var m = /^v?(\d+)\.(\d+)\.(\d+)/.exec(String(v || '').trim());
+    return m ? [Number(m[1]), Number(m[2]), Number(m[3])] : null;
+  }
+  function versionNewer(a, b) { // a가 b보다 높으면 true
+    var x = versionParts(a), y = versionParts(b);
+    if (!x || !y) return false;
+    for (var i = 0; i < 3; i++) { if (x[i] !== y[i]) return x[i] > y[i]; }
+    return false;
+  }
+
+  function maybeFollowPeerVersion() {
+    var peer = '';
+    try { peer = peerVersionNow().text; } catch (e) { peer = ''; }
+    if (!peer || !versionNewer(peer, APP_VERSION)) return false;
+    if (swReloading || swUpdatePending) return false;          // 이미 받아서 적용을 기다리는 중
+    if (!documentIsVisible()) return false;                    // 화면이 보일 때만(돌아오면 다시 본다)
+    var now = Date.now();
+    if (peerUpdate.want !== peer) peerUpdate = { want: peer, since: now, lastAt: 0, tries: 0 };
+    if (now - peerUpdate.since > PEER_UPDATE_GIVEUP_MS) return false;
+    if (peerUpdate.lastAt && now - peerUpdate.lastAt < PEER_UPDATE_RETRY_MS) return false;
+    peerUpdate.lastAt = now;
+    peerUpdate.tries++;
+    return checkForSwUpdate(true);
   }
 
   function setupSwUpdates() {
@@ -9595,8 +9641,15 @@
     });
     /* 홈 화면 앱을 다시 열었거나 뒤로 가기로 살아난 화면일 때도 확인한다. */
     root.addEventListener('pageshow', function () { checkForSwUpdate(); });
+    /* v1.8.60: 화면을 켜 둔 동안에도 10분마다 확인하고, 상대가 새 버전이면 1분마다 다시 확인한다. */
+    setInterval(function () {
+      if (!documentIsVisible()) return;
+      if (!maybeFollowPeerVersion() && Date.now() - swCheckedAt >= SW_FOREGROUND_CHECK_MS) checkForSwUpdate(true);
+    }, PEER_UPDATE_RETRY_MS);
     try {
-      var p = sw.register('sw.js');
+      /* v1.8.60: 새 버전을 확인할 때 sw.js를 HTTP 캐시에서 꺼내지 않게(사파리가 예전 파일을 쥐고 있지 않게). */
+      var p;
+      try { p = sw.register('sw.js', { updateViaCache: 'none' }); } catch (eOpt) { p = sw.register('sw.js'); }
       if (p && typeof p.then === 'function') {
         p.then(function (reg) { swReg = reg; }, function () { /* file:// 등에서는 무시 */ });
       }
@@ -9668,6 +9721,14 @@
         restart: rtRestart,
         flush: rtFlushQueue,
         broadcast: rtBroadcast
+      },
+      peerUpdate: { // v1.8.60
+        state: function () { return { want: peerUpdate.want, tries: peerUpdate.tries, lastAt: peerUpdate.lastAt }; },
+        follow: maybeFollowPeerVersion,
+        newer: versionNewer,
+        swReg: function () { return swReg; },
+        timeoutOr: withTimeoutOr,
+        timeout: withTimeout
       },
       thumbs: { // v1.8.58
         url: thumbUrlOf,
