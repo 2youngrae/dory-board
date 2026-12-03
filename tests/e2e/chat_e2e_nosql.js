@@ -13,7 +13,8 @@ psql(`drop database if exists ${DB}; create database ${DB};`, 'postgres');
 psql(`do $$ begin if not exists (select 1 from pg_roles where rolname='anon') then create role anon nologin; end if;
  if not exists (select 1 from pg_roles where rolname='authenticated') then create role authenticated nologin; end if;
  if not exists (select 1 from pg_roles where rolname='service_role') then create role service_role nologin bypassrls; end if; end $$;
- create schema storage; create table storage.buckets(id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);`);
+ create schema storage; create table storage.buckets(id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
+ create table storage.objects(id bigserial primary key, bucket_id text, name text, metadata jsonb);`);
 psql(fs.readFileSync(path.join(ROOT, 'schema.sql'), 'utf8').split('-- 13) 채팅 따로 주고받기')[0]); // 13절 없이
 const T0 = Date.now() - 3600e3;
 const seed = { shopping: [{ id: 's1', name: '우유', createdAt: T0, updatedAt: T0 }], plans: [], anniversaries: [],

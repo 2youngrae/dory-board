@@ -3209,6 +3209,11 @@ ok("chatOn() ? 'dory_get_notes_before' : 'dory_get_archived_notes'" in app, 'v1.
 ok('function public.dory_restore_board_notes(' in sql and 'revoke all on function public.dory_restore_board_notes(text, int) from public;' in sql, 'v1.8.79 sql: 되돌리기 함수는 관리자만')
 ok("collectTable(ctx, refs, 'couple_notes'" in open(ROOT / 'supabase/functions/cleanup-photos/index.ts', encoding='utf-8').read(), 'v1.8.79 cleanup-photos: 채팅 표의 사진도 쓰는 사진')
 
+# v1.8.80: 사진 저장 공간
+ok("rpcCall('dory_photo_usage', {})" in app and 'loadPhotoUsage(); // v1.8.80' in app, 'v1.8.80 app: 설정을 열면 사진 저장 공간을 받아 옴(6시간 보관)')
+ok('function public.dory_photo_usage()' in sql and "o.bucket_id = 'board-photos'" in sql, 'v1.8.80 sql: board-photos 합계만 돌려줌')
+ok("JSON.stringify(boardForServer())" in app, 'v1.8.80 app: 보드 크기는 서버에 올리는 보드 기준')
+
 print()
 print(f'{len(fails)} failure(s)')
 sys.exit(1 if fails else 0)

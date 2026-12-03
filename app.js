@@ -22,7 +22,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.8.79';
+  var APP_VERSION = 'v1.8.80';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -1490,19 +1490,93 @@
     var box = $id('syncHealth');
     if (!box) return;
     if (!syncConfigured()) { box.hidden = true; return; }
+    if (ui.tab !== 'settings') return; // v1.8.80: 설정을 볼 때만 계산한다
     var v = photoHealth();
     var failing = (Number(v.fails) || 0) >= 2 && !(Number(v.okAt) > Number(v.failAt));
-    var kb = lastBoardChars > 0 ? Math.ceil(lastBoardChars / 1024) : 0;
+    /* v1.8.80: 서버에 올리는 보드(갈라진 뒤에는 채팅 제외)의 실제 크기(UTF-8 바이트).
+       예전에는 폰에 저장한 보드(채팅 포함) 글자 수라, 채팅을 떼어낸 뒤에도 그대로 보였다. */
+    var split = chatSplitActive();
+    var bytes = 0;
+    try { bytes = utf8Bytes(JSON.stringify(boardForServer())); } catch (e) { bytes = lastBoardChars; }
+    var kb = bytes > 0 ? Math.ceil(bytes / 1024) : 0;
     var big = kb > 500;
     var parts = [];
     if (failing) {
       parts.push('⚠️ 사진이 서버에 올라가지 않고 있어요' + (v.status ? ' (오류 ' + v.status + ')' : '') +
         ' · 사진이 보드에 그대로 들어가 동기화가 느려지고 사용량이 늘어요');
     }
-    if (kb) parts.push((big ? '⚠️ ' : '') + '보드 크기 ' + kb + 'KB' + (big ? ' · 평소보다 커요' : ''));
+    if (kb) parts.push((big ? '⚠️ ' : '') + '보드 크기 ' + kb + 'KB' + (split ? ' (채팅 제외)' : '') + (big ? ' · 평소보다 커요' : ''));
+    var pu = photoUsageLine();
+    if (pu.text) parts.push(pu.text);
     box.textContent = parts.join('\n');
     box.hidden = !parts.length;
-    box.setAttribute('data-warn', (failing || big) ? 'true' : 'false');
+    box.setAttribute('data-warn', (failing || big || pu.warn) ? 'true' : 'false');
+  }
+
+  function utf8Bytes(s) {
+    s = String(s || '');
+    if (typeof root.TextEncoder === 'function') { try { return new root.TextEncoder().encode(s).length; } catch (e) { /* 아래로 */ } }
+    var n = 0;
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charCodeAt(i);
+      if (c < 0x80) n += 1;
+      else if (c < 0x800) n += 2;
+      else if (c >= 0xd800 && c <= 0xdbff) { n += 4; i++; }
+      else n += 3;
+    }
+    return n;
+  }
+
+  /* ---------- 사진 저장 공간 (v1.8.80) ----------
+     설정을 열 때 서버 함수 dory_photo_usage(schema.sql 14)로 board-photos 합계를 받아
+     '사진 저장 공간 120MB / 1GB (12%)'로 보여 준다. 6시간 동안은 폰에 둔 값을 쓴다.
+     함수가 없으면(14절 미실행) 그 줄을 보이지 않는다. */
+  var PHOTO_QUOTA_BYTES = 1024 * 1024 * 1024; // Supabase 무료 저장 공간 1GB
+  var PHOTO_USAGE_WARN = 0.7;
+  var PHOTO_USAGE_TTL = 6 * 60 * 60 * 1000;
+  var LS_PHOTO_USAGE = 'couple-board:photo-usage:v1';
+  var photoUsage = { busy: false, missing: false, missingAt: 0 };
+  function photoUsageSaved() {
+    var o = null;
+    try { o = JSON.parse(readLS(LS_PHOTO_USAGE) || 'null'); } catch (e) { o = null; }
+    if (!o || typeof o !== 'object' || !(Number(o.bytes) >= 0) || o.room !== roomCode()) return null;
+    return { bytes: Number(o.bytes), files: Number(o.files) || 0, at: Number(o.at) || 0 };
+  }
+  function fmtBytes(n) {
+    if (n >= 1024 * 1024 * 1024) return (n / (1024 * 1024 * 1024)).toFixed(2).replace(/\.?0+$/, '') + 'GB';
+    if (n >= 10 * 1024 * 1024) return Math.round(n / (1024 * 1024)) + 'MB';
+    if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(1).replace(/\.0$/, '') + 'MB';
+    return Math.ceil(n / 1024) + 'KB';
+  }
+  function photoUsageLine() {
+    var u = photoUsageSaved();
+    if (!u || photoUsage.missing) return { text: '', warn: false };
+    var ratio = u.bytes / PHOTO_QUOTA_BYTES;
+    var pct = ratio > 0 && ratio < 0.01 ? '1% 미만' : Math.round(ratio * 100) + '%';
+    var warn = ratio >= PHOTO_USAGE_WARN;
+    return {
+      text: (warn ? '⚠️ ' : '') + '사진 저장 공간 ' + fmtBytes(u.bytes) + ' / 1GB (' + pct + ') · ' + u.files + '개 파일' +
+        (warn ? ' · 곧 가득 차요' : ''),
+      warn: warn
+    };
+  }
+  function loadPhotoUsage(force) {
+    if (!syncConfigured() || photoUsage.busy) return Promise.resolve(false);
+    if (photoUsage.missing && Date.now() - photoUsage.missingAt < PHOTO_USAGE_TTL) return Promise.resolve(false);
+    var saved = photoUsageSaved();
+    if (!force && saved && Date.now() - saved.at < PHOTO_USAGE_TTL) return Promise.resolve(false);
+    photoUsage.busy = true;
+    var room = roomCode();
+    return rpcCall('dory_photo_usage', {}).then(function (res) {
+      photoUsage.busy = false;
+      if (isMissingFn(res)) { photoUsage.missing = true; photoUsage.missingAt = Date.now(); renderSyncHealth(); return false; }
+      var row = (res && res.ok && Array.isArray(res.data)) ? res.data[0] : null;
+      if (!row || room !== roomCode()) return false;
+      photoUsage.missing = false;
+      writeLS(LS_PHOTO_USAGE, JSON.stringify({ room: room, bytes: Math.max(0, Number(row.bytes) || 0), files: Math.max(0, Number(row.files) || 0), at: Date.now() }));
+      renderSyncHealth();
+      return true;
+    }, function () { photoUsage.busy = false; return false; });
   }
 
 
@@ -6967,6 +7041,7 @@
     setAccordion('syncMoreToggle', 'syncMore', !syncConfigured(), '연결 설정 ▾', '연결 설정 ▴');
     setAccordion('dataMoreToggle', 'dataMore', false, '📦 데이터 백업·초기화 ▾', '📦 데이터 백업·초기화 ▴');
     renderSettingsVersions();
+    loadPhotoUsage(); // v1.8.80: 사진 저장 공간(6시간마다 새로)
     return true;
   }
   /* 설정 화면에서 다른 곳으로 돌아간다(Escape). 바로 전에 보던 탭으로 — 없으면 첫 탭. */
@@ -11423,6 +11498,14 @@
       syncState: function () { return sync.state; },
       /* v1.8.12: 동기화 점증 확인(updated_at만 보기) 점검용 */
       // v1.8.79: 채팅 따로 주고받기
+      // v1.8.80: 사진 저장 공간·보드 크기 표시
+      usage: {
+        load: loadPhotoUsage,
+        line: photoUsageLine,
+        fmt: fmtBytes,
+        utf8: utf8Bytes,
+        health: function () { renderSyncHealth(); var b = $id('syncHealth'); return b ? { text: b.textContent, hidden: b.hidden, warn: b.getAttribute('data-warn') } : null; }
+      },
       chatSplit: {
         info: function () {
           return { state: chat.state, room: chat.room, head: chat.head, synced: chat.synced, readAt: chat.readAt,

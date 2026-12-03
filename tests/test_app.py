@@ -3048,6 +3048,10 @@ rec('v1.8.79 채팅 분리: 설정 전에는 갈라지지 않음', js(c76, "Coup
 rec('v1.8.79 채팅 분리: 갈라지기 전 서버에 올릴 보드는 채팅을 그대로 담음', js(c76, "CoupleBoardApp._debug.chatSplit.serverBoard() === CoupleBoardApp._debug.board()") is True)
 rec('v1.8.79 채팅 분리: 상대 신호는 채팅 표가 꺼져 있으면 무시', js(c76, "CoupleBoardApp._debug.chatSplit.peerChat({ user: '누군가', head: 99 })") is False)
 
+# --- v1.8.80: 사진 저장 공간·보드 크기 표시 ---
+rec('v1.8.80 바이트 표시', js(c76, "[CoupleBoardApp._debug.usage.fmt(125829120), CoupleBoardApp._debug.usage.fmt(1536*1024), CoupleBoardApp._debug.usage.fmt(5000), CoupleBoardApp._debug.usage.fmt(1073741824)].join(',')") == '120MB,1.5MB,5KB,1GB')
+rec('v1.8.80 UTF-8 바이트(한글 3바이트)', js(c76, "CoupleBoardApp._debug.usage.utf8('가a')") == 4)
+
 
 fails = [r for r in results if not r['ok']]
 native = json.loads(ctx.eval('JSON.stringify(globalThis.__NATIVE_CONFIRM__)'))

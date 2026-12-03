@@ -40,7 +40,8 @@ run("""do $$ begin
   if not exists (select 1 from pg_roles where rolname='service_role') then create role service_role nologin bypassrls; end if;
 end $$;
 create schema if not exists storage;
-create table if not exists storage.buckets(id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);""")
+create table if not exists storage.buckets(id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
+create table if not exists storage.objects(id bigserial primary key, bucket_id text, name text, metadata jsonb);""")
 run(ROOT.joinpath('schema.sql').read_text())
 run(ROOT.joinpath('schema.sql').read_text())   # 두 번 실행해도 되는지
 ok(True, '13절 포함 schema.sql을 두 번 넣어도 오류 없음')
@@ -169,6 +170,11 @@ t.join(5)
 a, b = int(out.strip().split('\n')[0]), int(other['v'])
 ok(waited and mid == '0', '커밋 전 번호는 남에게 안 보이고, 다른 쓰기는 기다림')
 ok(a == start + 1 and b == start + 2, f'번호가 커밋 순서대로 ({a}, {b})')
+
+# 14절: 사진 저장 공간 합계
+run("insert into storage.objects(bucket_id, name, metadata) values ('board-photos','a/1.webp','{\"size\": 300000}'), ('board-photos','a/1_t.webp','{\"size\": 30000}'), ('other','x','{\"size\": 999}'), ('board-photos','bad','{\"size\": \"x\"}');")
+ok(one("select bytes || ',' || files from dory_photo_usage()", role='anon') == '330000,3', '사진 저장 공간: board-photos만, 깨진 크기는 0으로 합계')
+ok(run('select count(*) from storage.objects', role='anon', check=False).startswith('ERR:'), 'anon은 사진 목록을 직접 못 봄')
 
 # 서버 합치기 = 앱 합치기(core.js mergeBoards) — 무작위 비교
 try:

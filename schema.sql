@@ -1141,3 +1141,26 @@ grant execute on function public.dory_notes_apply(text, jsonb) to service_role;
 --    select * from public.dory_import_board_notes('테스트-방');
 --    select id, seq, head from public.dory_get_notes('테스트-방', 0, 5);
 --    select * from public.dory_get_stamps('테스트-방');
+
+-- ============================================================
+-- 14) 사진 저장 공간 사용량 (v1.8.80) ---------------------------
+--  설정 화면에 '사진 저장 공간 120MB / 1GB'를 보여 주려고, board-photos 버킷의 합계만 돌려줍니다.
+--  · 파일 목록·이름은 돌려주지 않습니다(합계 크기와 개수만).
+--  · storage.objects의 metadata.size(바이트)를 더합니다. 무료 플랜 저장 공간은 1GB입니다.
+create or replace function public.dory_photo_usage()
+returns table (bytes bigint, files bigint)
+language sql
+stable
+security definer
+set search_path = public, storage
+as $fn$
+  select coalesce(sum(case when (o.metadata->>'size') ~ '^[0-9]+$' then (o.metadata->>'size')::bigint else 0 end), 0)::bigint,
+         count(*)::bigint
+    from storage.objects o
+   where o.bucket_id = 'board-photos';
+$fn$;
+
+revoke all on function public.dory_photo_usage() from public;
+grant execute on function public.dory_photo_usage() to anon, authenticated;
+
+--  확인: select * from public.dory_photo_usage();

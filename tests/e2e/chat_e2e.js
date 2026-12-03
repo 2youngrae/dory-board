@@ -13,7 +13,8 @@ psql(`drop database if exists ${DB}; create database ${DB};`, 'postgres');
 psql(`do $$ begin if not exists (select 1 from pg_roles where rolname='anon') then create role anon nologin; end if;
  if not exists (select 1 from pg_roles where rolname='authenticated') then create role authenticated nologin; end if;
  if not exists (select 1 from pg_roles where rolname='service_role') then create role service_role nologin bypassrls; end if; end $$;
- create schema storage; create table storage.buckets(id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);`);
+ create schema storage; create table storage.buckets(id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);
+ create table storage.objects(id bigserial primary key, bucket_id text, name text, metadata jsonb);`);
 psql(fs.readFileSync(path.join(ROOT, 'schema.sql'), 'utf8'));
 const T0 = Date.now() - 3600e3;
 const seed = { shopping: [{ id: 's1', name: '우유', createdAt: T0, updatedAt: T0 }], plans: [], anniversaries: [],
@@ -138,6 +139,16 @@ const chatRows = () => Number(psql(`select count(*) from couple_notes where room
   ok(await until(() => psql("select count(*) from couple_notes where id='oldinj1'") === '1'), '그 채팅을 채팅 표로 옮김');
   ok(await until(() => srvBoard().notes.length === 0), '서버 보드에서 다시 뺌');
   ok(await until(async () => (await texts(mogo)).some(t => t.includes('예전 기기가 넣은 채팅'))), '다른 새 앱 폰도 채팅 표로 받음');
+  // --- 6d) 설정: 보드 크기(채팅 제외)·사진 저장 공간 (v1.8.80) ---
+  psql(`insert into storage.objects(bucket_id, name, metadata) values ('board-photos','a/1.webp','{"size": 125000000}'), ('board-photos','a/1_t.webp','{"size": 829120}')`);
+  await dori.evaluate(() => document.activeElement && document.activeElement.blur());
+  await dori.click('[data-tab=settings]');
+  ok(await until(async () => (await dori.evaluate(() => document.getElementById('syncHealth').textContent)).includes('사진 저장 공간 120MB / 1GB (12%) · 2개 파일')), '설정: 사진 저장 공간 120MB / 1GB (12%)');
+  const health = await dori.evaluate(() => document.getElementById('syncHealth').textContent);
+  const kb = Number((/보드 크기 (\d+)KB \(채팅 제외\)/.exec(health) || [])[1]);
+  const real = Math.ceil(Number(psql("select octet_length(data::text) from couple_board where room='e2e'")) / 1024);
+  ok(kb > 0 && Math.abs(kb - real) <= 1, `설정: 보드 크기는 서버 보드 기준(채팅 제외) ${kb}KB ≈ 서버 ${real}KB`);
+  if (process.env.SHOT) { await dori.evaluate(() => document.getElementById('syncHealth').scrollIntoView({ block: 'center' })); await dori.screenshot({ path: process.env.SHOT }); }
   // --- 7) 되돌리기 함수 ---
   psql(`select * from dory_restore_board_notes('e2e')`);
   ok(srvBoard().notes.length === 8, '되돌리기 SQL: 채팅 표의 채팅이 보드로 돌아감');
