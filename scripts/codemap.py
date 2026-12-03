@@ -126,6 +126,8 @@ def main():
     for p, n, ver in fn_files():
         md.append('| `%s` | %d | Edge Function%s |' % (p, n, (' · ' + ver) if ver else ''))
     md.append('| `README.md` | %d | 설치·설정 안내 |' % len(read('README.md')))
+    if os.path.exists(os.path.join(ROOT, 'CLAUDE.md')):
+        md.append('| `CLAUDE.md` | %d | AI 작업 규칙(Claude Code가 자동으로 읽음) |' % len(read('CLAUDE.md')))
     if os.path.exists(os.path.join(ROOT, 'CHANGELOG.md')):
         md.append('| `CHANGELOG.md` | %d | 버전별 변경 이력(필요할 때만 검색) |' % len(read('CHANGELOG.md')))
     md.append('')

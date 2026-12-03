@@ -36,7 +36,8 @@
 | `supabase/functions/push-photo/index.ts` | 98 | Edge Function |
 | `supabase/functions/send-due-reminders/index.ts` | 534 | Edge Function |
 | `supabase/functions/upload-photo/index.ts` | 266 | Edge Function · v1.8.58 |
-| `README.md` | 205 | 설치·설정 안내 |
+| `README.md` | 206 | 설치·설정 안내 |
+| `CLAUDE.md` | 25 | AI 작업 규칙(Claude Code가 자동으로 읽음) |
 | `CHANGELOG.md` | 995 | 버전별 변경 이력(필요할 때만 검색) |
 
 ## app.js 구역표

@@ -37,6 +37,7 @@
 | `README.md` | 이 문서(설치·설정 안내) |
 | `CHANGELOG.md` | 버전별 변경 이력 |
 | `CODEMAP.md` · `scripts/codemap.py` | 코드 지도와 그 생성 스크립트 |
+| `CLAUDE.md` | AI 작업 규칙(Claude Code가 자동으로 읽음) |
 
 빌드 과정은 없습니다. 파일을 그대로 웹에 올리면 끝입니다.
 
