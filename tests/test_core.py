@@ -5,6 +5,11 @@
 D-Day·정렬·병합·사진 정책·반복·읽음·음력 등 화면 없이 확인할 수 있는 규칙을 봅니다.
 저장소 루트 기준 상대 경로를 쓰므로 어디서 실행해도 됩니다.
 """
+import os as _os, time as _time
+# 점검은 한국 시간 기준이다(알림 시각·다음 회차 계산). 실행 환경이 UTC여도 같은 결과가 나오게 맞춘다.
+_os.environ['TZ'] = 'Asia/Seoul'
+if hasattr(_time, 'tzset'):
+    _time.tzset()
 import json, quickjs, pathlib, sys
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent

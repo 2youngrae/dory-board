@@ -5,6 +5,11 @@
 버전별 기능(쪽지·사진·동기화·실시간·푸시·설정)을 순서대로 재현합니다.
 앱 코드는 건드리지 않고, 기대값만 현재 버전에 맞춥니다.
 """
+import os as _os, time as _time
+# 점검은 한국 시간 기준이다(알림 시각·다음 회차 계산). 실행 환경이 UTC여도 같은 결과가 나오게 맞춘다.
+_os.environ['TZ'] = 'Asia/Seoul'
+if hasattr(_time, 'tzset'):
+    _time.tzset()
 import json, pathlib, sys, quickjs
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent

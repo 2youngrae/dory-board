@@ -5,6 +5,11 @@
 HTML 태그 균형·id 중복, app.js가 찾는 id/선택자, manifest·아이콘, 캐시 목록,
 버전 표기(app.js·sw.js·index.html·README) 일치, 서버 함수·schema.sql의 핵심 문자열을 봅니다.
 """
+import os as _os, time as _time
+# 점검은 한국 시간 기준이다(알림 시각·다음 회차 계산). 실행 환경이 UTC여도 같은 결과가 나오게 맞춘다.
+_os.environ['TZ'] = 'Asia/Seoul'
+if hasattr(_time, 'tzset'):
+    _time.tzset()
 import json, pathlib, re, sys, quickjs
 from html.parser import HTMLParser
 from PIL import Image

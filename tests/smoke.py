@@ -5,6 +5,11 @@
 빌드 도구 없이 quickjs와 가짜 DOM으로 초기 화면·쪽지·사진·설정 흐름을 훑습니다.
 무엇이든 하나라도 깨지면 AssertionError로 멈춥니다(exit code 1).
 """
+import os as _os, time as _time
+# 점검은 한국 시간 기준이다(알림 시각·다음 회차 계산). 실행 환경이 UTC여도 같은 결과가 나오게 맞춘다.
+_os.environ['TZ'] = 'Asia/Seoul'
+if hasattr(_time, 'tzset'):
+    _time.tzset()
 import json, pathlib, quickjs
 import common
 
