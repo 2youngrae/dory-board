@@ -1831,6 +1831,9 @@ body.chat-typing main { padding-bottom: calc(var(--sab) + 8px); }
 }
 .version-val[data-unknown="1"] { color: var(--muted); font-weight: 600; }
 .version-val[data-live="1"]::after { content: ' · 접속 중'; font-size: 11px; color: var(--ok); font-weight: 700; }
+/* v1.8.74: 업데이트 확인 버튼과 결과 */
+.version-check { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; padding: 8px 2px 2px; border-top: 1px solid var(--line); }
+.version-check-status { flex: 1 1 160px; font-size: 12px; color: var(--muted); line-height: 1.4; }
 
 /* ---------- 카드 더보기(⋯) · 수정 시트 (v1.7) ---------- */
 .icon-btn.more {

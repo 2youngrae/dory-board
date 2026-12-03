@@ -22,7 +22,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.8.73';
+  var APP_VERSION = 'v1.8.75';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -579,7 +579,48 @@
     return canWebp;
   }
 
-  function drawPhoto(img, maxSide, quality) {
+  /* v1.8.75: 그린 캔버스가 '흰 바탕만' 남았는지 본다.
+     아이폰 사파리는 방금 찍은 큰 사진을 아직 다 풀지 못했거나 캔버스 메모리가 모자라면
+     drawImage가 오류 없이 아무것도 그리지 않는다 → 흰 바탕만 남아 하얀 사진(썸네일)이 올라갔다.
+     5×5 지점을 찍어 모두 정확히 흰색(255,255,255)이면 그리기 실패로 본다(실제 사진은 잡티가 있어
+     25곳이 모두 255일 일이 거의 없다). 읽을 수 없는 환경이면 판단하지 않는다(false). */
+  var photoDraw = { blank: 0, retried: 0 }; // v1.8.75: 점검용
+  function canvasLooksBlank(ctx, tw, th) {
+    if (!ctx || typeof ctx.getImageData !== 'function') return false;
+    try {
+      for (var gy = 0; gy < 5; gy++) {
+        for (var gx = 0; gx < 5; gx++) {
+          var x = Math.min(tw - 1, Math.floor((gx + 0.5) * tw / 5));
+          var y = Math.min(th - 1, Math.floor((gy + 0.5) * th / 5));
+          var d = ctx.getImageData(x, y, 1, 1).data;
+          if (!d || d.length < 3) return false;
+          if (d[0] !== 255 || d[1] !== 255 || d[2] !== 255) return false;
+        }
+      }
+      return true;
+    } catch (e) { return false; }
+  }
+
+  /* v1.8.75: 다 쓴 캔버스를 바로 비운다 — 아이폰은 캔버스 메모리 한도가 작아
+     여러 단계로 줄이다 보면 다음 캔버스가 빈 채로 그려진다. */
+  function releaseCanvas(canvas) {
+    try { canvas.width = 0; canvas.height = 0; } catch (e) { /* 무시 */ }
+  }
+
+  /* 그림이 다 풀린 뒤에 그리도록 기다린다(img.decode가 없으면 조금 쉬었다가). */
+  function photoDecoded(img) {
+    return new Promise(function (resolve) {
+      var done = false;
+      function fin() { if (!done) { done = true; resolve(); } }
+      setTimeout(fin, 1200);
+      try {
+        if (img && typeof img.decode === 'function') { img.decode().then(fin, function () { setTimeout(fin, 150); }); return; }
+      } catch (e) { /* 아래로 */ }
+      setTimeout(fin, 150);
+    });
+  }
+
+  function drawPhoto(img, maxSide, quality, allowBlank) {
     var w = img.naturalWidth || img.width || 0;
     var h = img.naturalHeight || img.height || 0;
     if (!w || !h) return '';
@@ -598,6 +639,7 @@
       if (ctx.fillRect) ctx.fillRect(0, 0, tw, th);
     } catch (e) { /* 무시 */ }
     ctx.drawImage(img, 0, 0, tw, th);
+    if (!allowBlank && canvasLooksBlank(ctx, tw, th)) { photoDraw.blank += 1; releaseCanvas(canvas); return ''; } // v1.8.75
     var out = '';
     if (webpEncodable()) {
       try { out = String(canvas.toDataURL('image/webp', quality) || ''); } catch (e2) { out = ''; }
@@ -605,16 +647,17 @@
     if (out.indexOf('data:image/webp') !== 0) {
       try { out = String(canvas.toDataURL('image/jpeg', quality) || ''); } catch (e3) { out = ''; }
     }
+    releaseCanvas(canvas); // v1.8.75
     return out.indexOf('data:image/') === 0 ? out : '';
   }
 
   /* 읽어 둔 그림(<img>·ImageBitmap)을 1600px·품질 0.82로 뽑고, 450KB를 넘으면 한 단계씩 더 줄인다. */
-  function encodeBestPhoto(img) {
+  function encodeBestPhoto(img, allowBlank) {
     var best = '';
     var tries = PHOTO_TRIES;
     try {
       for (var i = 0; i < tries.length; i++) {
-        var out = drawPhoto(img, tries[i][0], tries[i][1]);
+        var out = drawPhoto(img, tries[i][0], tries[i][1], allowBlank);
         if (!out) continue;
         if (!best || out.length < best.length) best = out;
         if (out.length <= PHOTO_TARGET) { best = out; break; }
@@ -637,7 +680,14 @@
         resolve(value);
       }
       var timer = setTimeout(function () { finish(''); }, Number(waitMs) > 0 ? Number(waitMs) : 9000);
-      img.onload = function () { finish(encodeBestPhoto(img)); };
+      img.onload = function () {
+        var out = encodeBestPhoto(img);
+        if (out || settled) { finish(out); return; }
+        // v1.8.75: 그리기가 비어 나왔으면(아이폰) 그림이 다 풀린 뒤 한 번 더
+        photoDraw.retried += 1;
+        /* 두 번째는 흰 그림도 받아들인다 — 정말 하얀 사진(흰 화면 캡처 등)도 보낼 수 있게 */
+        photoDecoded(img).then(function () { finish(encodeBestPhoto(img, true)); });
+      };
       img.onerror = function () { finish(''); };
       try { img.src = dataUrl; } catch (e) { finish(''); }
     });
@@ -1402,7 +1452,14 @@
         if (Math.max(w, hh) <= THUMB_SIDE * 1.2) { resolve(''); return; }
         var out = '';
         try { out = drawPhoto(img, THUMB_SIDE, THUMB_QUALITY); } catch (e) { out = ''; }
-        resolve(C.isDataPhoto(out) && out.length < 270000 ? out : '');
+        if (out) { resolve(C.isDataPhoto(out) && out.length < 270000 ? out : ''); return; }
+        // v1.8.75: 하얗게(빈 채로) 그려졌으면 다 풀린 뒤 한 번 더 — 그래도 안 되면 썸네일 없이 올린다
+        photoDraw.retried += 1;
+        photoDecoded(img).then(function () {
+          var again = '';
+          try { again = drawPhoto(img, THUMB_SIDE, THUMB_QUALITY); } catch (e2) { again = ''; }
+          resolve(C.isDataPhoto(again) && again.length < 270000 ? again : '');
+        });
       };
       img.onerror = function () { resolve(''); };
       try { img.src = src; } catch (e) { resolve(''); }
@@ -6718,6 +6775,26 @@
      - 내 버전: 이 앱의 APP_VERSION(보드에 적힌 값과 다르면 stampMyVersion이 곧 맞춘다).
      - 상대 버전: 지금 접속 중이면 presence가 실어 보낸 값, 아니면 board.versions에 남은
        그 사람이 마지막으로 켠 버전, 아직 없으면 '확인 전'. */
+  /* v1.8.74: 상대 역할의 버전만 받아 둔다(더 높을 때만). 보드 지문(boardFingerprint)은 일부러
+     versions를 빼므로, 내용이 그대로이고 상대가 새 버전으로 켜기만 했으면 fullSync가 보드를
+     갈아끼우지 않아 상대 버전이 영영 이 폰에 안 왔다 → 새 버전 따라가기(v1.8.60)가 안 움직였다. */
+  function adoptPeerVersions(map) {
+    if (!map || typeof map !== 'object') return false;
+    var cur = C.normVersions(board.versions), changed = false;
+    Object.keys(map).forEach(function (u) {
+      if (!u || u === cfg.user) return; // 내 버전은 stampMyVersion이 맡는다
+      var v = C.normVersion(map[u]);
+      if (!v || C.versionScore(v) <= C.versionScore(cur[u] || '')) return;
+      cur[u] = v; changed = true;
+    });
+    if (!changed) return false;
+    cur = C.normVersions(cur);
+    board.versions = cur;
+    saveData();
+    renderSettingsVersions(); // 안에서 maybeFollowPeerVersion()도 부른다
+    return true;
+  }
+
   function peerVersionNow() {
     var other = OTHER[cfg.user] || '';
     if (!other) return { text: '', live: false };
@@ -7114,7 +7191,8 @@
         sync.readPending = false; // v1.8.37: 읽음 시각도 함께 올라갔다
         var hint = {
           changed: changed, notesAt: sig.notesAt, noteCount: sig.noteCount,
-          stamp: pushedStamp(res), readOnly: readOnly
+          stamp: pushedStamp(res), readOnly: readOnly,
+          ver: APP_VERSION // v1.8.74: 상대가 바로 내 버전을 알게(새 버전 따라가기)
         };
         var extra = peerItemsHint(changed, prev, sig); // v1.8.72: 바뀐 할 일·데이트·기념일 항목
         if (extra) { hint.items = extra.items; hint.sigs = extra.sigs; }
@@ -7254,6 +7332,8 @@
         if (!wasAtEnd && peerAfter && (!peerBefore || (Number(peerAfter.createdAt) || 0) > (Number(peerBefore.createdAt) || 0))) {
           showNewBelow(peerAfter);
         }
+      } else {
+        adoptPeerVersions(remote.versions); // v1.8.74: 내용은 같고 상대 버전만 바뀐 경우
       }
       // v1.8.34: 새 기기·방에서 처음 받았거나 예전 앱이 버전을 지웠다면 내 버전을 다시 적는다
       //   (이미 같으면 아무 일도 하지 않는다 → 매번 push하지 않는다).
@@ -8030,6 +8110,7 @@
   function rtOnPeerSync(data) {
     if (String((data && data.user) || '') === cfg.user) return false; // 내 기기가 보낸 신호
     if (!syncConfigured()) return false;
+    if (data && data.ver && data.user) { var vm = {}; vm[String(data.user)] = data.ver; adoptPeerVersions(vm); } // v1.8.74
     // v1.8.32: 쪽지·반응만 바뀐 저장이고 그 쪽지를 broadcast로 이미 받았다면 전체 재조회를 건너뛴다
     if (peerSyncCovered(data)) return false;
     syncNow({ silent: true, force: true });
@@ -10033,6 +10114,8 @@
       if (push.sub) savePushSubscription(push.sub).then(null, function () {});
       toast('저장했어요. 서버와 맞추는 중…');
     });
+    var updBtn = $id('updateCheckBtn'); // v1.8.74
+    if (updBtn) updBtn.addEventListener('click', function () { manualUpdateCheck(); });
     $id('sbTest').addEventListener('click', function () {
       var url = ($id('sbUrl').value || '').trim();
       var key = ($id('sbKey').value || '').trim();
@@ -10275,6 +10358,16 @@
   }
 
   /* 지금 새로 고쳐도 잃을 게 없는지 본다. 하나라도 걸리면 자동 새로 고침을 하지 않는다. */
+  function settingsFormDirty() {
+    var supa = cfg.supa || {};
+    var pairs = [['sbUrl', supa.url], ['sbKey', supa.key], ['sbRoom', supa.room || DEFAULT_ROOM]];
+    for (var i = 0; i < pairs.length; i++) {
+      var box = $id(pairs[i][0]);
+      if (box && String(box.value || '').trim() !== String(pairs[i][1] || '').trim()) return true;
+    }
+    return false;
+  }
+
   function isBusyForReload() {
     var el = document.activeElement;
     var tag = el && el.tagName ? String(el.tagName).toUpperCase() : '';
@@ -10287,8 +10380,10 @@
     if (notePicker.length > 0 || pendingSends.length > 0) return true;
     if (isPanelOpen('editSheet') || isPanelOpen('editDialog')
       || isPanelOpen('lightbox') || isPanelOpen('gallerySheet')) return true;
-    // v1.8.34: 설정 탭(연결 설정·방 코드 입력 중일 수 있음)에서는 자동 새로 고침을 미룬다.
-    if (ui.tab === 'settings') return true;
+    /* v1.8.34: 설정 탭(연결 설정·방 코드 입력 중일 수 있음)에서는 자동 새로 고침을 미뤘다.
+       v1.8.74: 그런데 버전을 확인하려고 설정 탭을 열어 두면 새 버전이 영영 적용되지 않았다.
+       이제는 연결 설정 칸에 저장 안 한 글이 남아 있을 때만 미룬다. */
+    if (ui.tab === 'settings' && settingsFormDirty()) return true;
     var confirmBox = $id('confirmDialog');
     if (confirmBox && confirmBox.hidden === false) return true;
     /* 할 일·데이트·기념일의 한 줄 추가 입력칸에 쓰던 글이 있으면 아직 입력 중이다. */
@@ -10461,11 +10556,85 @@
     if (!documentIsVisible()) return false;                    // 화면이 보일 때만(돌아오면 다시 본다)
     var now = Date.now();
     if (peerUpdate.want !== peer) peerUpdate = { want: peer, since: now, lastAt: 0, tries: 0 };
-    if (now - peerUpdate.since > PEER_UPDATE_GIVEUP_MS) return false;
+    if (now - peerUpdate.since > PEER_UPDATE_GIVEUP_MS) {
+      /* v1.8.74: 15분 전에 포기했어도, 화면을 다시 연 지금은 새로 시작한다
+         (아이폰은 앱을 닫지 않고 며칠씩 살려 두므로 예전 since가 그대로 남아 있었다). */
+      if (!(peerUpdate.resumeAt > peerUpdate.since + PEER_UPDATE_GIVEUP_MS)) return false; // 포기한 뒤에 화면으로 돌아왔을 때만
+      peerUpdate = { want: peer, since: now, lastAt: 0, tries: 0, resumeAt: 0 };
+    }
     if (peerUpdate.lastAt && now - peerUpdate.lastAt < PEER_UPDATE_RETRY_MS) return false;
     peerUpdate.lastAt = now;
     peerUpdate.tries++;
     return checkForSwUpdate(true);
+  }
+
+  /* v1.8.74: 화면으로 돌아왔을 때 — 상대가 새 버전이면 포기 시계를 새로 돌리고 바로 확인한다. */
+  function onForegroundUpdateCheck() {
+    peerUpdate.resumeAt = Date.now() + 1;
+    if (!maybeFollowPeerVersion()) checkForSwUpdate();
+  }
+
+  /* v1.8.74: 새 서비스 워커가 자리를 잡았는데 controllerchange가 오지 않는 경우(아이폰 홈 화면 앱에서
+     드물게 보임)를 대비한다. 새 워커가 activated가 된 뒤 잠깐 기다려도 적용이 시작되지 않았으면
+     controllerchange가 온 것처럼 똑같이 처리한다(입력 중이면 기다렸다가). */
+  var SW_ACTIVATED_FALLBACK_MS = 2500;
+  function watchSwRegistration(reg) {
+    if (!reg || typeof reg.addEventListener !== 'function') return;
+    function track(worker) {
+      if (!worker || typeof worker.addEventListener !== 'function') return;
+      var hadController = !!(navigator.serviceWorker && navigator.serviceWorker.controller);
+      worker.addEventListener('statechange', function () {
+        if (worker.state !== 'activated' || !hadController) return;
+        setTimeout(function () {
+          if (swReloading || swUpdatePending) return;
+          swHadController = true;
+          onSwControllerChange();
+        }, SW_ACTIVATED_FALLBACK_MS);
+      });
+    }
+    reg.addEventListener('updatefound', function () { track(reg.installing); });
+    if (reg.installing) track(reg.installing);
+    /* 예전 워커가 대기 중으로 남아 있으면 바로 자리를 넘기게 한다(sw.js의 SKIP_WAITING). */
+    if (reg.waiting && typeof reg.waiting.postMessage === 'function') {
+      try { reg.waiting.postMessage({ type: 'SKIP_WAITING' }); } catch (e) { /* 무시 */ }
+    }
+  }
+
+  /* v1.8.74: 설정 탭 '업데이트 확인' — 지금 바로 묻고 결과를 글로 보여 준다. */
+  var manualUpdate = { busy: false, text: '' };
+  function setUpdateCheckText(t) {
+    manualUpdate.text = t;
+    var el = $id('updateCheckStatus');
+    if (el) { el.textContent = t; el.hidden = !t; }
+  }
+  function manualUpdateCheck() {
+    if (manualUpdate.busy) return false;
+    if (!swReg || typeof swReg.update !== 'function') {
+      setUpdateCheckText('이 브라우저에서는 확인할 수 없어요. 앱을 완전히 닫았다가 다시 열어 주세요.');
+      return false;
+    }
+    manualUpdate.busy = true;
+    setUpdateCheckText('확인 중…');
+    swCheckedAt = Date.now();
+    var done = function (ok) {
+      manualUpdate.busy = false;
+      if (swReloading || swUpdatePending) { setUpdateCheckText('새 버전을 적용하는 중…'); return; }
+      if (swReg.installing || swReg.waiting) { setUpdateCheckText('새 버전을 받는 중… 잠시 뒤 저절로 새로 고칩니다.'); return; }
+      if (!ok) { setUpdateCheckText('확인하지 못했어요(인터넷 연결을 확인해 주세요).'); return; }
+      var peer = '';
+      try { peer = peerVersionNow().text; } catch (e) { peer = ''; }
+      if (peer && versionNewer(peer, APP_VERSION)) {
+        setUpdateCheckText('아직 ' + peer + '를 받지 못했어요. 올린 직후면 GitHub에 반영되기까지 최대 10분쯤 걸려요.');
+      } else {
+        setUpdateCheckText('최신 버전이에요 (' + APP_VERSION + ').');
+      }
+    };
+    try {
+      var p = swReg.update();
+      if (p && typeof p.then === 'function') p.then(function () { done(true); }, function () { done(false); });
+      else done(true);
+    } catch (e) { done(false); }
+    return true;
   }
 
   function setupSwUpdates() {
@@ -10477,10 +10646,10 @@
     document.addEventListener('visibilitychange', function () {
       if (document.hidden) return;
       if (typeof document.visibilityState === 'string' && document.visibilityState !== 'visible') return;
-      checkForSwUpdate();
+      onForegroundUpdateCheck();
     });
     /* 홈 화면 앱을 다시 열었거나 뒤로 가기로 살아난 화면일 때도 확인한다. */
-    root.addEventListener('pageshow', function () { checkForSwUpdate(); });
+    root.addEventListener('pageshow', function () { onForegroundUpdateCheck(); });
     /* v1.8.60: 화면을 켜 둔 동안에도 10분마다 확인하고, 상대가 새 버전이면 1분마다 다시 확인한다. */
     setInterval(function () {
       if (!documentIsVisible()) return;
@@ -10491,7 +10660,7 @@
       var p;
       try { p = sw.register('sw.js', { updateViaCache: 'none' }); } catch (eOpt) { p = sw.register('sw.js'); }
       if (p && typeof p.then === 'function') {
-        p.then(function (reg) { swReg = reg; }, function () { /* file:// 등에서는 무시 */ });
+        p.then(function (reg) { swReg = reg; watchSwRegistration(reg); }, function () { /* file:// 등에서는 무시 */ });
       }
     } catch (e) { /* 서비스 워커를 못 쓰는 브라우저 */ }
   }
@@ -10605,8 +10774,17 @@
         tapOutside: lightboxTapOutside
       },
       peerUpdate: { // v1.8.60
-        state: function () { return { want: peerUpdate.want, tries: peerUpdate.tries, lastAt: peerUpdate.lastAt }; },
+        state: function () { return { want: peerUpdate.want, tries: peerUpdate.tries, lastAt: peerUpdate.lastAt, since: peerUpdate.since }; },
         follow: maybeFollowPeerVersion,
+        adopt: adoptPeerVersions,           // v1.8.74
+        foreground: onForegroundUpdateCheck, // v1.8.74
+        watch: watchSwRegistration,         // v1.8.74
+        manual: manualUpdateCheck,          // v1.8.74
+        manualText: function () { return manualUpdate.text; },
+        settingsDirty: settingsFormDirty,   // v1.8.74
+        busy: isBusyForReload,
+        setReg: function (r) { swReg = r; },
+        setSince: function (t) { peerUpdate.since = t; },
         newer: versionNewer,
         swReg: function () { return swReg; },
         timeoutOr: withTimeoutOr,
@@ -10615,6 +10793,9 @@
       thumbs: { // v1.8.58
         url: thumbUrlOf,
         make: makeThumbData,
+        draw: drawPhoto,                 // v1.8.75
+        blankCheck: canvasLooksBlank,    // v1.8.75
+        drawStats: function () { return { blank: photoDraw.blank, retried: photoDraw.retried }; },
         missing: function () { return Object.keys(thumbMissingSet()); },
         health: photoHealth,
         noteUpload: notePhotoUpload,

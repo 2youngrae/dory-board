@@ -1222,8 +1222,8 @@ for _needle, _label in [
     ("if ('serviceWorker' in navigator && /^https?:$/.test(location.protocol)) setupSwUpdates();", '시작 시 연결'),
     ("swHadController = !!sw.controller;", '앱을 열 때 이미 조종 중인지'),
     ("sw.addEventListener('controllerchange', onSwControllerChange)", 'controllerchange 연결'),
-    ("root.addEventListener('pageshow', function () { checkForSwUpdate(); });", 'pageshow 확인'),
-    ("p.then(function (reg) { swReg = reg; }", 'register 결과 보관'),
+    ("root.addEventListener('pageshow', function () { onForegroundUpdateCheck(); });", 'pageshow 확인'),
+    ("p.then(function (reg) { swReg = reg; watchSwRegistration(reg); }", 'register 결과 보관'),
     ("if (p && typeof p.catch === 'function') p.catch(", 'update 실패는 조용히'),
     ('if (!force && swCheckedAt && now - swCheckedAt < SW_UPDATE_MIN_GAP) return false;', '30초 제한 적용(v1.8.60: 강제 확인은 예외)'),
     ('if (!swHadController) { swHadController = true; return; }', '첫 설치에는 새로 고침 안 함'),
@@ -1278,7 +1278,7 @@ ok("if (document.visibilityState === 'string'" not in _vis and "typeof document.
    'v1.8.17 app: visibilityState가 없는 환경도 처리')
 ok("if (typeof document.visibilityState === 'string' && document.visibilityState !== 'visible') return;" in _vis,
    'v1.8.17 app: 보이는 상태에서만 확인')
-ok('checkForSwUpdate();' in _vis, 'v1.8.17 app: 복귀 시 새 버전 확인')
+ok('onForegroundUpdateCheck();' in _vis, 'v1.8.17 app: 복귀 시 새 버전 확인')
 
 for _sel in ('.update-modal {', '.update-card {', '.update-title {', '.update-msg {',
              '.update-actions {', '.update-later,', '.update-apply {'):
@@ -3149,9 +3149,6 @@ ok('- **서비스 워커**: `v1.8.45`(캐시 `?v=67`)다.' in _R45, 'v1.8.45 REA
 ok(f'현재 앱 버전: **{CUR}**' in _R45, 'v1.8.45 README: 꼬리 버전')
 ok('readTailBuffer' in _R45 and 'readSliceBuffer' in _R45, 'v1.8.45 README: 설명')
 
-print()
-print(f'{len(fails)} failure(s)')
-sys.exit(1 if fails else 0)
 
 
 # v1.8.73: 복사·공지·새 메시지 띠·링크 미리보기
@@ -3162,3 +3159,19 @@ _lp = (ROOT/'supabase/functions/link-preview/index.ts').read_text()
 ok("const FN_VERSION = 'v1.8.73'" in _lp, 'v1.8.73 link-preview: 함수 버전')
 ok('ipv4Private' in _lp and "redirect: 'manual'" in _lp and 'MAX_BYTES' in _lp, 'v1.8.73 link-preview: 내부 주소 차단·넘겨주기 검사·크기 제한')
 ok('link-preview' in (ROOT/'CLAUDE.md').read_text(), 'v1.8.73 CLAUDE.md: link-preview 배포 규칙')
+
+# v1.8.74: 상대 버전 따라가기 고침
+ok('adoptPeerVersions(remote.versions)' in app, 'v1.8.74 app: 내용이 같아도 상대 버전은 받아 둠')
+ok("ver: APP_VERSION" in app and 'adoptPeerVersions(vm)' in app, 'v1.8.74 app: 신호에 내 버전, 받는 쪽에서 반영')
+ok("if (ui.tab === 'settings') return true;" not in app and 'settingsFormDirty()' in app, 'v1.8.74 app: 설정 탭은 연결 설정을 고칠 때만 바쁨')
+ok("worker.state !== 'activated'" in app and 'SKIP_WAITING' in app, 'v1.8.74 app: controllerchange가 안 와도 적용')
+ok('id="updateCheckBtn"' in html, 'v1.8.74 html: 업데이트 확인 버튼')
+
+# v1.8.75: 하얀 썸네일
+ok('if (!allowBlank && canvasLooksBlank(ctx, tw, th))' in app, 'v1.8.75 app: 흰 바탕만 남으면 그리기 실패로 봄')
+ok('releaseCanvas(canvas); // v1.8.75' in app, 'v1.8.75 app: 다 쓴 캔버스 비움(아이폰 메모리)')
+ok('finish(encodeBestPhoto(img, true))' in app, 'v1.8.75 app: 원본은 다시 그릴 때 흰 그림도 받음(정말 흰 사진)')
+
+print()
+print(f'{len(fails)} failure(s)')
+sys.exit(1 if fails else 0)

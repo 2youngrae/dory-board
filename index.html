@@ -15,7 +15,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="도리 보드">
-<link rel="stylesheet" href="styles.css?v=91">
+<link rel="stylesheet" href="styles.css?v=93">
 </head>
 <body>
 <script>
@@ -469,7 +469,7 @@
             <b>안드로이드(크롬)</b>: ⋮ → <b>앱 설치</b> · <b>홈 화면에 추가</b><br>
             <b>삼성 인터넷</b>: ≡ 메뉴 → <b>현재 페이지 추가</b> → <b>홈 화면</b>
           </p>
-          <p class="note-text">도리 보드 <span id="appVersionNote">v1.8.73</span> · 오프라인에서도 열립니다.</p>
+          <p class="note-text">도리 보드 <span id="appVersionNote">v1.8.75</span> · 오프라인에서도 열립니다.</p>
         </div>
       </div>
 
@@ -479,11 +479,16 @@
         <div class="card">
           <div class="version-line">
             <span class="version-who" id="myVersionLabel">내 버전 (모고도리):</span>
-            <span class="version-val" id="myVersionValue">v1.8.73</span>
+            <span class="version-val" id="myVersionValue">v1.8.75</span>
           </div>
           <div class="version-line">
             <span class="version-who" id="peerVersionLabel">상대 버전 (도리):</span>
             <span class="version-val" id="peerVersionValue">확인 전</span>
+          </div>
+          <!-- v1.8.74: 새 버전이 저절로 안 들어올 때 직접 확인 -->
+          <div class="version-check">
+            <button type="button" class="btn small ghost" id="updateCheckBtn">업데이트 확인</button>
+            <span class="version-check-status" id="updateCheckStatus" role="status" hidden></span>
           </div>
         </div>
       </div>
@@ -575,7 +580,7 @@
   </div>
 </div>
 
-<script src="core.js?v=91"></script>
-<script src="app.js?v=91"></script>
+<script src="core.js?v=93"></script>
+<script src="app.js?v=93"></script>
 </body>
 </html>

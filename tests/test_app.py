@@ -789,7 +789,7 @@ busy_wait_case('할 일 입력칸에 포커스', "document.getElementById('shopN
 busy_wait_case('쪽지에 고른 사진',
                 "CoupleBoardApp._debug.setNotePhotos(['data:image/jpeg;base64,AAAAbbbbCCCCdddd']);")
 busy_wait_case('수정 시트 열림', "document.getElementById('editSheet').classList.add('open');")
-busy_wait_case('설정 탭 열림', "CoupleBoardApp._debug.setTab('settings');")
+busy_wait_case('설정 탭 열림', "CoupleBoardApp._debug.setTab('settings'); document.getElementById('sbRoom').value = '다른방';")  # v1.8.74: 연결 설정을 고치는 중일 때만
 busy_wait_case('사진 크게 보기', "document.getElementById('lightbox').classList.add('open');")
 busy_wait_case('한 줄 추가 입력칸에 쓴 글', "document.getElementById('planTitle').value = '남산 산책';")
 busy_wait_case('할 일 메모에 쓴 글', "document.getElementById('shopMemo').value = '오늘 밤까지';")
@@ -830,9 +830,9 @@ rec('v1.8.38 글 남은 채 손 뗌: 여전히 기다림', js(c, "CoupleBoardApp
 js(c, "document.getElementById('shopMemo').value = ''; document.dispatchEvent({ type: 'input' });")
 rec('v1.8.38 글까지 비우면: 조용히 새로 고침', js(c, "__RELOADS__") == 1)
 
-# 5-3) 설정 탭에서 다른 탭으로 옮기면
+# 5-3) 설정 탭(연결 설정을 고치는 중)에서 다른 탭으로 옮기면
 c = boot_sw(has_controller=True)
-js(c, "CoupleBoardApp._debug.setTab('settings');")
+js(c, "CoupleBoardApp._debug.setTab('settings'); document.getElementById('sbRoom').value = '다른방';")
 js(c, "__SW__.fire('controllerchange')")
 rec('v1.8.38 설정 탭: 새로 고침 없음', js(c, "__RELOADS__") == 0)
 js(c, "CoupleBoardApp._debug.setTab('shopping');")
@@ -1141,10 +1141,10 @@ if bc:
     rec('v1.8.23 sync: join_ref 유지', m.get('join_ref') == join['ref'], m.get('join_ref'))
     rec('v1.8.23 sync: 보낸 사람 = 내 이름', m['payload']['payload'].get('user') == '모고도리')
     _sp = m['payload']['payload']
-    rec('v1.8.23 sync: user·at 포함(힌트만 더)', 'user' in _sp and 'at' in _sp and sorted(_sp.keys()) == ['at', 'changed', 'noteCount', 'notesAt', 'readOnly', 'stamp', 'user'], sorted(_sp.keys()))
+    rec('v1.8.23 sync: user·at 포함(힌트만 더)', 'user' in _sp and 'at' in _sp and sorted(_sp.keys()) == ['at', 'changed', 'noteCount', 'notesAt', 'readOnly', 'stamp', 'user', 'ver'], sorted(_sp.keys()))
     # v1.8.32: '무엇이 바뀌었는지' 힌트만 더 실린다(보드 내용·쪽지 본문은 여전히 없음)
     rec('v1.8.32 sync: 힌트는 메타뿐(보드 내용 아님)',
-        all(k in ('at', 'user', 'changed', 'notesAt', 'noteCount', 'stamp', 'readOnly') for k in _sp.keys()), _sp)
+        all(k in ('at', 'user', 'changed', 'notesAt', 'noteCount', 'stamp', 'readOnly', 'ver') for k in _sp.keys()), _sp)
     rec('v1.8.23 sync: 보드 내용 없음', 'item' not in json.dumps(m['payload']) and '"data"' not in json.dumps(m['payload']),
         m['payload'])
 else:
@@ -2958,6 +2958,61 @@ rec('v1.8.73 링크 찾기: javascript:는 링크 아님', json.loads(c42.eval("
 rec('v1.8.73 말풍선 링크: 누르면 새 창', c42.eval("(function(){ var a = document.querySelector('.msg[data-note-id=\"o73\"] a.msg-link'); return !!a && a.getAttribute('href') === 'https://blog.example.com/post' && a.getAttribute('target') === '_blank' && a.getAttribute('rel') === 'noopener noreferrer'; })()") is True)
 rec('v1.8.73 말풍선 글: 링크 앞뒤 글도 그대로', c42.eval("document.querySelector('.msg[data-note-id=\"o73\"] .body').textContent") == '상대 글 https://blog.example.com/post 봐')
 rec('v1.8.73 새 메시지 띠: 처음엔 숨김', c42.eval("document.getElementById('noteNewBelow').hidden") is True)
+
+
+_CUR_APP = re.search(r"var APP_VERSION = '(v[0-9.]+)';", APP_SRC).group(1)
+# --- v1.8.74: 상대 버전 따라가기가 실제로 움직이게 ---
+c74 = boot_sw(has_controller=True)
+_me74 = js(c74, "CoupleBoardApp._debug.cfg().user")
+_peer74 = '도리' if _me74 == '모고도리' else '모고도리'
+js(c74, "CoupleBoardApp._debug.setTab('settings');")
+js(c74, "__SW__.fire('controllerchange')")
+rec('v1.8.74 설정 탭만 열려 있으면: 조용히 새로 고침', js(c74, "__RELOADS__") == 1, js(c74, "CoupleBoardApp._debug.peerUpdate.busy()"))
+
+c74 = boot_sw(has_controller=True)
+js(c74, "CoupleBoardApp._debug.setTab('settings');")
+rec('v1.8.74 연결 설정 그대로면 바쁘지 않음', js(c74, "CoupleBoardApp._debug.peerUpdate.settingsDirty()") is False)
+js(c74, "document.getElementById('sbRoom').value = '다른방';")
+rec('v1.8.74 방 코드를 고치는 중이면 바쁨', js(c74, "CoupleBoardApp._debug.peerUpdate.busy()") is True)
+
+c74 = boot_sw(has_controller=True)
+_u0 = js(c74, "__SW__.updateCalls()")
+rec('v1.8.74 상대 버전 받아 두기(더 높음)', js(c74, "CoupleBoardApp._debug.peerUpdate.adopt({ '%s': 'v9.9.9' })" % _peer74) is True
+    and js(c74, "CoupleBoardApp._debug.board().versions['%s']" % _peer74) == 'v9.9.9')
+rec('v1.8.74 받아 두면 바로 새 버전 확인', js(c74, "__SW__.updateCalls()") > _u0)
+rec('v1.8.74 상대 버전: 낮은 값은 무시', js(c74, "CoupleBoardApp._debug.peerUpdate.adopt({ '%s': 'v1.0.0' })" % _peer74) is False
+    and js(c74, "CoupleBoardApp._debug.board().versions['%s']" % _peer74) == 'v9.9.9')
+rec('v1.8.74 상대 버전: 내 역할 값은 건드리지 않음', js(c74, "CoupleBoardApp._debug.peerUpdate.adopt({ '%s': 'v9.9.9' })" % _me74) is False)
+rec('v1.8.74 상대 버전: 이상한 값은 무시', js(c74, "CoupleBoardApp._debug.peerUpdate.adopt({ '%s': '<b>' })" % _peer74) is False)
+# 15분 넘게 못 받아 포기한 뒤 → 화면으로 돌아오면 다시 시작
+js(c74, "CoupleBoardApp._debug.peerUpdate.setSince(Date.now() - 16 * 60000);")
+_u1 = js(c74, "__SW__.updateCalls()")
+rec('v1.8.74 포기한 뒤에는 그냥 묻지 않음', js(c74, "CoupleBoardApp._debug.peerUpdate.follow()") is False and js(c74, "__SW__.updateCalls()") == _u1)
+js(c74, "CoupleBoardApp._debug.peerUpdate.foreground();")
+rec('v1.8.74 화면으로 돌아오면 다시 확인', js(c74, "__SW__.updateCalls()") > _u1)
+rec('v1.8.74 다시 시작한 시각', js(c74, "Date.now() - CoupleBoardApp._debug.peerUpdate.state().since") < 5000)
+# 업데이트 확인 버튼
+rec('v1.8.74 설정에 업데이트 확인 버튼', js(c74, "!!document.getElementById('updateCheckBtn') && !!document.getElementById('updateCheckStatus')") is True)
+js(c74, "CoupleBoardApp._debug.peerUpdate.adopt({ '%s': 'v9.9.10' });" % _peer74)
+js(c74, "CoupleBoardApp._debug.peerUpdate.manual();")
+rec('v1.8.74 업데이트 확인: 상대가 더 높은데 못 받음 → 안내', '아직 v9.9.10' in (js(c74, "CoupleBoardApp._debug.peerUpdate.manualText()") or ''),
+    js(c74, "CoupleBoardApp._debug.peerUpdate.manualText()"))
+c74b = boot_sw(has_controller=True)
+js(c74b, "CoupleBoardApp._debug.peerUpdate.manual();")
+rec('v1.8.74 업데이트 확인: 최신이면 그렇게', js(c74b, "CoupleBoardApp._debug.peerUpdate.manualText()") == '최신 버전이에요 (' + _CUR_APP + ').',
+    js(c74b, "CoupleBoardApp._debug.peerUpdate.manualText()"))
+js(c74b, "CoupleBoardApp._debug.peerUpdate.setReg(null); CoupleBoardApp._debug.peerUpdate.manual();")
+rec('v1.8.74 업데이트 확인: 서비스 워커 없으면 안내', '다시 열어' in js(c74b, "CoupleBoardApp._debug.peerUpdate.manualText()"))
+
+
+# --- v1.8.75: 아이폰에서 하얗게 그려진 사진(썸네일) 거르기 ---
+_bc = "CoupleBoardApp._debug.thumbs.blankCheck"
+_fake = "(function (fn) { return { getImageData: function (x, y) { return { data: fn(x, y) }; } }; })"
+rec('v1.8.75 흰 바탕만 남은 캔버스 → 빈 그림', js(c74b, _bc + "(" + _fake + "(function () { return [255, 255, 255, 255]; }), 480, 360)") is True)
+rec('v1.8.75 한 곳이라도 색이 있으면 사진', js(c74b, _bc + "(" + _fake + "(function (x, y) { return x > 300 && y > 200 ? [254, 255, 255, 255] : [255, 255, 255, 255]; }), 480, 360)") is False)
+rec('v1.8.75 읽을 수 없는 환경은 판단 안 함', js(c74b, _bc + "({}, 480, 360)") is False)
+rec('v1.8.75 읽다 오류(보안 등)면 판단 안 함', js(c74b, _bc + "({ getImageData: function () { throw new Error('x'); } }, 480, 360)") is False)
+rec('v1.8.75 점검 통계', js(c74b, "JSON.stringify(CoupleBoardApp._debug.thumbs.drawStats())") == '{"blank":0,"retried":0}')
 
 
 fails = [r for r in results if not r['ok']]
