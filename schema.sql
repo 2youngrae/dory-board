@@ -698,3 +698,446 @@ grant execute on function public.dory_due_reminders(timestamptz, int) to service
 --  · 더 엄격하게 하려면 Supabase Auth 로 로그인을 붙이고 함수 안에서 auth.uid()를
 --    확인하면 됩니다. (앱은 anon 키 방식만 지원)
 -- ============================================================
+
+-- ============================================================
+-- 13) 채팅 따로 주고받기 (채팅 분리 1단계 — 서버) ----------------
+--  지금은 채팅 한 개가 오갈 때마다 상대 폰이 채팅 수백 개가 든 보드 JSON 전체를 받습니다.
+--  이 절은 채팅을 한 행씩 따로 두고, 폰이 '마지막으로 받은 번호 이후에 바뀐 행'만 받게 합니다.
+--  · couple_chat  : 방마다 한 행. head = 이 방 채팅의 마지막 변경 번호, chat_read = 읽음 시각.
+--  · couple_notes : 채팅 한 건 = 한 행. seq = 그 행이 마지막으로 바뀐 번호(방 안에서 늘기만 함).
+--  · 쓰기는 couple_chat 행을 잠근 채 번호를 매기므로, 같은 방의 번호는 커밋 순서와 같습니다
+--    (먼저 받은 번호가 나중에 커밋되어 '이후 변경'에서 빠지는 일이 없습니다).
+--  · 같은 채팅이 두 폰에서 바뀌면 보드 합치기(core.js mergeBoards)와 같은 규칙으로 고릅니다:
+--    updatedAt이 늦은 쪽 → 같으면 삭제 우선 → 그래도 같으면 서버 판단. 반응은 사용자별 t로 따로 합칩니다.
+--    서버 결과가 최종이며 앱은 돌려받은 행을 그대로 씁니다.
+--  · 보드 JSON의 notes는 2·4단계 앱이 나올 때까지 그대로 둡니다(이 절만 실행해도 지금 앱은 그대로 동작).
+--  · 앱(anon)은 표에 직접 접근하지 못하고 아래 dory_* 함수만 부릅니다.
+--  · 사진 data URL이 든 채팅, 16KB가 넘는 채팅은 받지 않습니다(전송량 보호).
+
+create table if not exists public.couple_chat (
+  room        text        primary key,
+  head        bigint      not null default 0,
+  chat_read   jsonb       not null default '{}'::jsonb,
+  migrated_at timestamptz,
+  updated_at  timestamptz not null default now()
+);
+
+create table if not exists public.couple_notes (
+  room        text    not null,
+  id          text    not null,
+  seq         bigint  not null,
+  created_at  bigint  not null,   -- 채팅 createdAt(ms)
+  updated_at  bigint  not null,   -- 채팅 updatedAt(ms)
+  deleted     boolean not null default false,
+  data        jsonb   not null,   -- 채팅 한 건(앱 형식 그대로)
+  primary key (room, id)
+);
+
+comment on table public.couple_chat  is '우리 보드: 방별 채팅 변경 번호·읽음 시각';
+comment on table public.couple_notes is '우리 보드: 채팅 한 건 = 한 행(seq = 마지막 변경 번호)';
+
+create index if not exists couple_notes_room_seq_idx  on public.couple_notes (room, seq);
+create index if not exists couple_notes_room_time_idx on public.couple_notes (room, created_at desc);
+
+alter table public.couple_chat  enable row level security;
+alter table public.couple_notes enable row level security;
+revoke all on public.couple_chat  from anon, authenticated;
+revoke all on public.couple_notes from anon, authenticated;
+grant select, insert, update, delete on public.couple_chat  to service_role;
+grant select, insert, update, delete on public.couple_notes to service_role;
+
+-- jsonb 숫자만 numeric으로(그 밖은 null)
+create or replace function public.dory_jnum(v jsonb)
+returns numeric
+language sql
+immutable
+set search_path = public
+as $fn$
+  select case when jsonb_typeof(v) = 'number' then (v #>> '{}')::numeric else null end;
+$fn$;
+
+-- 반응 한 건을 {e, t} 모양으로(예전 문자열 형식도 받는다)
+create or replace function public.dory_reaction(v jsonb)
+returns jsonb
+language sql
+immutable
+set search_path = public
+as $fn$
+  -- 글자도 시각도 없는 값은 반응이 아니다(앱 normReactions와 같게 버린다)
+  select case when r is null or ((r->>'e') = '' and (r->>'t')::numeric = 0) then null else r end
+  from (select case
+    when jsonb_typeof(v) = 'string' then jsonb_build_object('e', v #>> '{}', 't', 0)
+    when jsonb_typeof(v) = 'object' then jsonb_build_object(
+      'e', case when jsonb_typeof(v->'e') = 'string' then v->>'e' else '' end,
+      't', coalesce(floor(public.dory_jnum(v->'t')), 0))
+    else null end as r) q;
+$fn$;
+
+-- 채팅 한 건의 두 판을 합친다(core.js mergeBoards의 notes 규칙과 같음)
+create or replace function public.dory_note_merge(p_old jsonb, p_new jsonb)
+returns jsonb
+language plpgsql
+immutable
+set search_path = public
+as $fn$
+declare
+  ua numeric; ub numeric;
+  da boolean; db boolean;
+  win jsonb;
+  rx jsonb := '{}'::jsonb;
+  k text; x jsonb; y jsonb;
+begin
+  if p_old is null then return p_new; end if;
+  if p_new is null then return p_old; end if;
+  ua := coalesce(public.dory_jnum(p_old->'updatedAt'), 0);
+  ub := coalesce(public.dory_jnum(p_new->'updatedAt'), 0);
+  da := coalesce((p_old->'deleted') = 'true'::jsonb, false);
+  db := coalesce((p_new->'deleted') = 'true'::jsonb, false);
+  if ub > ua then win := p_new;
+  elsif ub < ua then win := p_old;
+  elsif db <> da then win := case when db then p_new else p_old end;
+  else win := case when p_new::text > p_old::text then p_new else p_old end;
+  end if;
+
+  for k in
+    select key from jsonb_each(case when jsonb_typeof(p_old->'reactions') = 'object' then p_old->'reactions' else '{}'::jsonb end)
+    union
+    select key from jsonb_each(case when jsonb_typeof(p_new->'reactions') = 'object' then p_new->'reactions' else '{}'::jsonb end)
+  loop
+    x := public.dory_reaction(p_old->'reactions'->k);
+    y := public.dory_reaction(p_new->'reactions'->k);
+    if x is null then x := y;
+    elsif y is not null then
+      if (y->>'t')::numeric > (x->>'t')::numeric then x := y;
+      elsif (y->>'t')::numeric = (x->>'t')::numeric and (y->>'e') = '' then x := y;  -- 같은 시각이면 취소 우선
+      end if;
+    end if;
+    if x is not null then
+      rx := rx || jsonb_build_object(k, x);
+    end if;
+  end loop;
+
+  if rx = '{}'::jsonb then return win - 'reactions'; end if;
+  return jsonb_set(win, '{reactions}', rx);
+end;
+$fn$;
+
+-- 채팅 여러 건을 합쳐 넣는다(앱·옮기기가 함께 쓰는 내부 함수 — anon은 직접 못 부름).
+-- 바뀐 행만 새 번호를 받는다. 받지 않은 채팅은 seq·data를 null로 돌려준다.
+create or replace function public.dory_notes_apply(p_room text, p_notes jsonb)
+returns table (id text, seq bigint, data jsonb, head bigint)
+language plpgsql
+security definer
+set search_path = public
+as $fn$
+#variable_conflict use_column
+declare
+  v_head bigint;
+  n      jsonb;
+  v_id   text;
+  v_old  jsonb;
+  v_new  jsonb;
+  v_seq  bigint;
+  v_ids  text[] := '{}';
+  v_seqs bigint[] := '{}';
+  v_data jsonb[] := '{}';
+begin
+  if p_room is null or btrim(p_room) = '' then
+    raise exception 'dory: room is required' using errcode = '22023';
+  end if;
+  if p_notes is null or jsonb_typeof(p_notes) <> 'array' then
+    raise exception 'dory: notes array is required' using errcode = '22023';
+  end if;
+  if jsonb_array_length(p_notes) > 600 then
+    raise exception 'dory: too many notes' using errcode = '22023';
+  end if;
+
+  insert into public.couple_chat (room) values (p_room) on conflict (room) do nothing;
+  select c.head into v_head from public.couple_chat c where c.room = p_room for update;
+
+  for n in select value from jsonb_array_elements(p_notes) loop
+    v_id := case when jsonb_typeof(n) = 'object' and jsonb_typeof(n->'id') = 'string' then n->>'id' else null end;
+    if v_id is null or btrim(v_id) = '' or length(v_id) > 40
+       or coalesce(public.dory_jnum(n->'createdAt'), 0) <= 0
+       or coalesce(public.dory_jnum(n->'updatedAt'), 0) <= 0
+       or octet_length(n::text) > 16384
+       or position('"data:' in n::text) > 0 then
+      v_ids := v_ids || coalesce(v_id, ''); v_seqs := v_seqs || null::bigint; v_data := v_data || null::jsonb;
+      continue;
+    end if;
+
+    select cn.data, cn.seq into v_old, v_seq from public.couple_notes cn where cn.room = p_room and cn.id = v_id;
+    v_new := public.dory_note_merge(v_old, n);
+    if v_old is null or v_new <> v_old then
+      v_head := v_head + 1;
+      v_seq := v_head;
+      insert into public.couple_notes as cn (room, id, seq, created_at, updated_at, deleted, data)
+      values (p_room, v_id, v_seq,
+              floor(public.dory_jnum(v_new->'createdAt'))::bigint,
+              floor(public.dory_jnum(v_new->'updatedAt'))::bigint,
+              coalesce((v_new->'deleted') = 'true'::jsonb, false), v_new)
+      on conflict (room, id) do update
+        set seq = excluded.seq, created_at = excluded.created_at, updated_at = excluded.updated_at,
+            deleted = excluded.deleted, data = excluded.data;
+    end if;
+    v_ids := v_ids || v_id; v_seqs := v_seqs || v_seq; v_data := v_data || v_new;
+  end loop;
+
+  update public.couple_chat c set head = v_head, updated_at = now() where c.room = p_room and c.head <> v_head;
+
+  return query select u.i, u.s, u.d, v_head from unnest(v_ids, v_seqs, v_data) as u(i, s, d);
+end;
+$fn$;
+
+-- 앱: 채팅 올리기(한 번에 100건까지)
+create or replace function public.dory_put_notes(p_room text, p_notes jsonb)
+returns table (id text, seq bigint, data jsonb, head bigint)
+language plpgsql
+security definer
+set search_path = public
+as $fn$
+begin
+  if p_notes is not null and jsonb_typeof(p_notes) = 'array' and jsonb_array_length(p_notes) > 100 then
+    raise exception 'dory: too many notes' using errcode = '22023';
+  end if;
+  return query select * from public.dory_notes_apply(p_room, p_notes);
+end;
+$fn$;
+
+-- 앱: 채팅 받기
+--  · p_after > 0 : 그 번호 이후에 바뀐 행만 번호 순으로(최대 p_limit). 다 못 받았으면 마지막 seq로 다시 부른다.
+--  · p_after = 0 : 처음 받기 — 최근 채팅 p_limit건(지운 기록 포함)과 지금 head.
+--  · 행이 하나도 없으면 이 방은 아직 채팅 표가 없다(옮기기 전). 바뀐 것이 없으면 id가 null인 한 행
+--    (head·chat_read만)을 돌려준다. 한 문장이라 head와 행은 같은 시점의 값이다.
+create or replace function public.dory_get_notes(p_room text, p_after bigint default 0, p_limit int default 300)
+returns table (id text, seq bigint, data jsonb, head bigint, chat_read jsonb)
+language plpgsql
+stable
+security definer
+set search_path = public
+as $fn$
+#variable_conflict use_column
+declare
+  v_lim int := least(greatest(coalesce(p_limit, 300), 1), 600);
+begin
+  if p_room is null or btrim(p_room) = '' then
+    raise exception 'dory: room is required' using errcode = '22023';
+  end if;
+  return query
+    with c as (
+      select ch.head, ch.chat_read from public.couple_chat ch where ch.room = p_room
+    ), r as (
+      (select cn.id, cn.seq, cn.data, cn.seq as ord
+         from public.couple_notes cn
+        where coalesce(p_after, 0) > 0 and cn.room = p_room and cn.seq > p_after
+        order by cn.seq asc
+        limit v_lim)
+      union all
+      (select cn.id, cn.seq, cn.data, cn.created_at as ord
+         from public.couple_notes cn
+        where coalesce(p_after, 0) <= 0 and cn.room = p_room
+        order by cn.created_at desc
+        limit v_lim)
+    )
+    select r.id, r.seq, r.data, c.head, c.chat_read
+      from c left join r on true
+     order by r.ord asc nulls last;
+end;
+$fn$;
+
+-- 앱: 위로 올려 예전 채팅 더 보기(채팅 표 + 예전 보관함, 지운 것은 빼고 최신순)
+create or replace function public.dory_get_notes_before(p_room text, p_before bigint, p_limit int default 100)
+returns table (data jsonb)
+language plpgsql
+stable
+security definer
+set search_path = public
+as $fn$
+#variable_conflict use_column
+begin
+  if p_room is null or btrim(p_room) = '' then
+    raise exception 'dory: room is required' using errcode = '22023';
+  end if;
+  return query
+    select u.data from (
+      select cn.data, cn.created_at
+        from public.couple_notes cn
+       where cn.room = p_room and not cn.deleted
+         and cn.created_at < coalesce(p_before, 9223372036854775807)
+      union all
+      select a.data, a.created_at
+        from public.couple_board_notes_archive a
+       where a.room = p_room
+         and a.created_at < coalesce(p_before, 9223372036854775807)
+         and not exists (select 1 from public.couple_notes cn2 where cn2.room = a.room and cn2.id = a.id)
+    ) u
+    order by u.created_at desc
+    limit least(greatest(coalesce(p_limit, 100), 1), 200);
+end;
+$fn$;
+
+-- 앱: 읽음 표시(앞으로만 옮긴다). 바뀌면 head를 올려 상대 폰이 가볍게 알아챈다.
+create or replace function public.dory_mark_read(p_room text, p_user text, p_at bigint)
+returns table (head bigint, chat_read jsonb)
+language plpgsql
+security definer
+set search_path = public
+as $fn$
+#variable_conflict use_column
+declare
+  v_head bigint;
+  v_read jsonb;
+  v_max  bigint := (extract(epoch from now()) * 1000)::bigint + 86400000;
+begin
+  if p_room is null or btrim(p_room) = '' then
+    raise exception 'dory: room is required' using errcode = '22023';
+  end if;
+  if p_user is null or btrim(p_user) = '' or length(p_user) > 20 then
+    raise exception 'dory: user is required' using errcode = '22023';
+  end if;
+  insert into public.couple_chat (room) values (p_room) on conflict (room) do nothing;
+  select c.head, c.chat_read into v_head, v_read from public.couple_chat c where c.room = p_room for update;
+  if p_at is not null and p_at > 0 and p_at <= v_max
+     and p_at > coalesce(public.dory_jnum(v_read->p_user), 0) then
+    v_head := v_head + 1;
+    v_read := v_read || jsonb_build_object(p_user, p_at);
+    update public.couple_chat c set head = v_head, chat_read = v_read, updated_at = now() where c.room = p_room;
+  end if;
+  return query select v_head, v_read;
+end;
+$fn$;
+
+-- 앱: 5초마다 하는 가벼운 확인을 한 번에(보드 시각 + 채팅 head). 약 100바이트.
+create or replace function public.dory_get_stamps(p_room text)
+returns table (updated_at timestamptz, chat_head bigint)
+language plpgsql
+stable
+security definer
+set search_path = public
+as $fn$
+#variable_conflict use_column
+begin
+  if p_room is null or btrim(p_room) = '' then
+    raise exception 'dory: room is required' using errcode = '22023';
+  end if;
+  return query
+    select (select cb.updated_at from public.couple_board cb where cb.room = p_room),
+           (select ch.head from public.couple_chat ch where ch.room = p_room);
+end;
+$fn$;
+
+-- 옮기기: 보드 JSON의 채팅과 읽음 시각을 채팅 표로 합쳐 넣는다. 여러 번 불러도 안전하다
+-- (이미 같은 채팅은 번호가 바뀌지 않는다). 앱이 처음 새 방식으로 켜질 때 부른다.
+create or replace function public.dory_import_board_notes(p_room text)
+returns table (changed int, head bigint)
+language plpgsql
+security definer
+set search_path = public
+as $fn$
+#variable_conflict use_column
+declare
+  v_data    jsonb;
+  v_before  bigint;
+  v_notes   jsonb;
+  v_changed int := 0;
+  v_head    bigint;
+  v_start   bigint;
+  k text; v jsonb;
+begin
+  if p_room is null or btrim(p_room) = '' then
+    raise exception 'dory: room is required' using errcode = '22023';
+  end if;
+  select cb.data into v_data from public.couple_board cb where cb.room = p_room;
+  insert into public.couple_chat (room) values (p_room) on conflict (room) do nothing;
+  select c.head into v_start from public.couple_chat c where c.room = p_room for update;
+  if v_data is null then
+    return query select 0, v_start;
+    return;
+  end if;
+
+  v_before := case when jsonb_typeof(v_data->'notesArchive'->'before') = 'number'
+                   then floor((v_data->'notesArchive'->>'before')::numeric)::bigint else 0 end;
+  select coalesce(jsonb_agg(n), '[]'::jsonb) into v_notes
+    from jsonb_array_elements(case when jsonb_typeof(v_data->'notes') = 'array' then v_data->'notes' else '[]'::jsonb end) n
+   where jsonb_typeof(n) = 'object'
+     and coalesce(public.dory_jnum(n->'createdAt'), 0) >= v_before;
+
+  select max(a.head) into v_head from public.dory_notes_apply(p_room, v_notes) a;
+  v_head := coalesce(v_head, v_start);
+  v_changed := (v_head - v_start)::int;
+
+  -- 보드의 읽음 시각도 사용자별로 더 늦은 값으로
+  if jsonb_typeof(v_data->'chatRead') = 'object' then
+    for k, v in select key, value from jsonb_each(v_data->'chatRead') loop
+      if public.dory_jnum(v) > 0 and length(k) <= 20 then
+        perform public.dory_mark_read(p_room, k, floor(public.dory_jnum(v))::bigint);
+      end if;
+    end loop;
+  end if;
+
+  update public.couple_chat c set migrated_at = coalesce(c.migrated_at, now()) where c.room = p_room
+  returning c.head into v_head;
+  return query select v_changed, v_head;
+end;
+$fn$;
+
+-- 되돌리기(관리자용, SQL Editor에서만): 앱을 v1.8.78 이하로 되돌렸을 때 채팅 표의 최근 채팅과 읽음 시각을
+-- 보드 JSON으로 다시 넣는다. 앱(anon)은 부를 수 없다.
+--    select * from public.dory_restore_board_notes('방코드');
+create or replace function public.dory_restore_board_notes(p_room text, p_keep int default 500)
+returns table (restored int, updated_at timestamptz)
+language plpgsql
+security definer
+set search_path = public
+as $fn$
+#variable_conflict use_column
+declare
+  v_notes jsonb;
+  v_read  jsonb;
+  v_n     int;
+  v_stamp timestamptz;
+begin
+  if p_room is null or btrim(p_room) = '' then
+    raise exception 'dory: room is required' using errcode = '22023';
+  end if;
+  select coalesce(jsonb_agg(t.data order by t.created_at), '[]'::jsonb), count(*)
+    into v_notes, v_n
+    from (select cn.data, cn.created_at from public.couple_notes cn
+           where cn.room = p_room
+           order by cn.created_at desc
+           limit greatest(coalesce(p_keep, 500), 1)) t;
+  select coalesce(c.chat_read, '{}'::jsonb) into v_read from public.couple_chat c where c.room = p_room;
+  update public.couple_board as cb
+     set data = jsonb_set(jsonb_set(cb.data, '{notes}', v_notes), '{chatRead}',
+                          coalesce(cb.data->'chatRead', '{}'::jsonb) || coalesce(v_read, '{}'::jsonb)),
+         updated_at = now()
+   where cb.room = p_room
+  returning cb.updated_at into v_stamp;
+  return query select v_n, v_stamp;
+end;
+$fn$;
+
+revoke all on function public.dory_jnum(jsonb) from public;
+revoke all on function public.dory_reaction(jsonb) from public;
+revoke all on function public.dory_note_merge(jsonb, jsonb) from public;
+revoke all on function public.dory_notes_apply(text, jsonb) from public;
+revoke all on function public.dory_put_notes(text, jsonb) from public;
+revoke all on function public.dory_get_notes(text, bigint, int) from public;
+revoke all on function public.dory_get_notes_before(text, bigint, int) from public;
+revoke all on function public.dory_mark_read(text, text, bigint) from public;
+revoke all on function public.dory_get_stamps(text) from public;
+revoke all on function public.dory_import_board_notes(text) from public;
+revoke all on function public.dory_restore_board_notes(text, int) from public;
+
+grant execute on function public.dory_put_notes(text, jsonb) to anon, authenticated;
+grant execute on function public.dory_get_notes(text, bigint, int) to anon, authenticated;
+grant execute on function public.dory_get_notes_before(text, bigint, int) to anon, authenticated;
+grant execute on function public.dory_mark_read(text, text, bigint) to anon, authenticated;
+grant execute on function public.dory_get_stamps(text) to anon, authenticated;
+grant execute on function public.dory_import_board_notes(text) to anon, authenticated;
+grant execute on function public.dory_notes_apply(text, jsonb) to service_role;
+
+--  확인:
+--    select * from public.dory_import_board_notes('테스트-방');
+--    select id, seq, head from public.dory_get_notes('테스트-방', 0, 5);
+--    select * from public.dory_get_stamps('테스트-방');

@@ -37,7 +37,7 @@ const corsHeaders: Record<string, string> = {
   'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
 };
 
-const FN_VERSION = 'v1.8.58';
+const FN_VERSION = 'v1.8.79';
 const BUCKET = 'board-photos';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_GRACE_DAYS = 7;
@@ -91,6 +91,7 @@ async function collectReferenced(ctx: Ctx): Promise<{ refs: Set<string>; rooms: 
     while ((m = REF_RE.exec(text)) !== null) refs.add(m[1]);
   }
   await collectArchived(ctx, refs);
+  await collectTable(ctx, refs, 'couple_notes', 'room.asc,id.asc');
   return { refs, rooms: rows.length };
 }
 
@@ -114,6 +115,24 @@ async function collectArchived(ctx: Ctx, refs: Set<string>): Promise<void> {
     if (!res.ok) throw new Error(`archive_read_${res.status}`);
     const rows = await res.json();
     if (!Array.isArray(rows)) throw new Error('archive_read_shape');
+    for (const row of rows) addRefs(refs, row && row.data);
+    if (rows.length < PAGE) return;
+  }
+}
+
+/* v1.8.79: 채팅 분리(schema.sql 13) — 채팅 표의 사진도 '쓰는 사진'이다.
+   표가 아직 없으면 404 → 없음으로 본다. 그 밖의 실패는 전체를 멈춘다(사진을 잘못 지우지 않게). */
+async function collectTable(ctx: Ctx, refs: Set<string>, table: string, order: string): Promise<void> {
+  const PAGE = 1000;
+  for (let offset = 0; offset < 1000000; offset += PAGE) {
+    const res = await fetchT(
+      `${ctx.base}/rest/v1/${table}?select=data&order=${order}&limit=${PAGE}&offset=${offset}`,
+      { headers: ctx.headers },
+    );
+    if (res.status === 404) { try { await res.body?.cancel(); } catch (_) { /* 무시 */ } return; }
+    if (!res.ok) throw new Error(`${table}_read_${res.status}`);
+    const rows = await res.json();
+    if (!Array.isArray(rows)) throw new Error(`${table}_read_shape`);
     for (const row of rows) addRefs(refs, row && row.data);
     if (rows.length < PAGE) return;
   }

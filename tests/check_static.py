@@ -950,7 +950,7 @@ ok('board.chatRead = C.nextChatRead(board.chatRead, cfg.user, latest);' in app, 
 ok('C.unreadBy(board.chatRead, other, it.createdAt)' in app, 'v1.8.12: 상대 읽음 시각으로 1 표시')
 ok("className: 'msg-status'," in app and "'data-state': state" in app, 'v1.8.40: 상태 아이콘 1개로 통일(예전 노란 1 대신)')
 ok("markChatReadIfVisible() && syncConfigured()" in app, 'v1.8.12: 쪽지 탭을 열면 바로 동기화')
-ok('var markedRead = markChatReadIfVisible({ noPush: true });' in app and 'if (mergedFp !== remoteFp || markedRead || needStampPush)' in app,
+ok('var markedRead = markChatReadIfVisible({ noPush: true });' in app and 'var needPush = mergedFp !== remoteFp || markedRead;' in app and 'if (needPush || needStampPush)' in app,
    'v1.8.12: 동기화 때 읽음(과 v1.8.34 내 버전)도 함께 전송')
 ok('markChatReadIfVisible();' in app[app.index('function bind()'):], 'v1.8.12: 화면 복귀 시 읽음')
 _note_submit = app[app.index("var data = { author: cfg.user"):]
@@ -3198,6 +3198,16 @@ ok(not [t for t in _re77.findall(r'<input type="(?:text|search)"[^>]*>', html) i
 ok('function onOneLineKeydown(' in app and 'bindOneLineFields();' in app and "e.isComposing || e.keyCode === 229" in app, 'v1.8.78 app: Enter는 폼 보내기, 한글 조합 중은 건드리지 않음')
 ok("if (!o.type || o.type === 'text') {" in app, 'v1.8.78 app: 수정 시트 글칸도 textarea')
 ok('textarea.one-line' in css and 'white-space: pre;' in css, 'v1.8.78 css: 한 줄 모양')
+
+# v1.8.79: 채팅 따로 주고받기
+ok("rpcCall('dory_get_stamps'" in app and 'return runSyncBoard(opts, epoch); // 서버 준비 전' in app, 'v1.8.79 app: 5초 확인은 dory_get_stamps, 서버 준비 전에는 예전 방식')
+ok("rpcCall('dory_put_notes'" in app and "rpcCall('dory_get_notes'" in app and "rpcCall('dory_mark_read'" in app, 'v1.8.79 app: 채팅 올리기·받기·읽음 RPC')
+ok("p_data: boardForServer()" in app and 'out.notes = [];' in app, 'v1.8.79 app: 갈라진 뒤 보드에서 채팅을 빼고 올림')
+ok("var CHAT_SPLIT_FROM = 'v1.8.79';" in app and 'C.USERS.every(' in app, 'v1.8.79 app: 두 사람 모두 새 버전일 때만 갈라짐')
+ok("if (name === 'chat') return rtOnPeerChat(data);" in app, 'v1.8.79 app: 채팅 신호를 받으면 바뀐 채팅만 받음')
+ok("chatOn() ? 'dory_get_notes_before' : 'dory_get_archived_notes'" in app, 'v1.8.79 app: 예전 채팅 불러오기도 채팅 표에서')
+ok('function public.dory_restore_board_notes(' in sql and 'revoke all on function public.dory_restore_board_notes(text, int) from public;' in sql, 'v1.8.79 sql: 되돌리기 함수는 관리자만')
+ok("collectTable(ctx, refs, 'couple_notes'" in open(ROOT / 'supabase/functions/cleanup-photos/index.ts', encoding='utf-8').read(), 'v1.8.79 cleanup-photos: 채팅 표의 사진도 쓰는 사진')
 
 print()
 print(f'{len(fails)} failure(s)')

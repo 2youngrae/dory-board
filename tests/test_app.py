@@ -3043,6 +3043,11 @@ rec('v1.8.77 Anon Key 칸은 글자칸(점으로 가림)', js(c76, "document.get
 for _id78 in ('shopName', 'shopMemo', 'planPlaceQuery', 'planTitle', 'planMemo', 'annTitle', 'noteSearchInput'):
     rec('v1.8.78 ' + _id78 + ' 는 한 줄 textarea', js(c76, "(function(){ var e = document.getElementById('%s'); return String(e.tagName).toUpperCase() + '|' + e.className; })()" % _id78) == 'TEXTAREA|one-line')
 
+# --- v1.8.79: 채팅 따로 주고받기 — 서버 설정 전·혼자일 때는 예전과 같다 ---
+rec('v1.8.79 채팅 분리: 설정 전에는 갈라지지 않음', js(c76, "CoupleBoardApp._debug.chatSplit.split()") is False)
+rec('v1.8.79 채팅 분리: 갈라지기 전 서버에 올릴 보드는 채팅을 그대로 담음', js(c76, "CoupleBoardApp._debug.chatSplit.serverBoard() === CoupleBoardApp._debug.board()") is True)
+rec('v1.8.79 채팅 분리: 상대 신호는 채팅 표가 꺼져 있으면 무시', js(c76, "CoupleBoardApp._debug.chatSplit.peerChat({ user: '누군가', head: 99 })") is False)
+
 
 fails = [r for r in results if not r['ok']]
 native = json.loads(ctx.eval('JSON.stringify(globalThis.__NATIVE_CONFIRM__)'))

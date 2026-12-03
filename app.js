@@ -22,7 +22,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.8.78';
+  var APP_VERSION = 'v1.8.79';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -1657,6 +1657,7 @@
 
   function maybeArchiveNotes() {
     if (archiveRun.busy || archiveRun.missing || !syncConfigured()) return Promise.resolve(0);
+    if (chatSplitActive()) return Promise.resolve(0); // v1.8.79: 갈라진 뒤에는 보드에 채팅이 없다(폰에서 덜어낸다)
     if (visible(board.notes).length <= ARCHIVE_KEEP_COUNT + ARCHIVE_SLACK) return Promise.resolve(0);
     if (sync.dirty || sync.pushTimer || outbox.items.length) return Promise.resolve(0); // 안 올린 변경이 있으면 다음에
     var last = Number(readLS(LS_ARCHIVE_TRY)) || 0;
@@ -1688,7 +1689,8 @@
     if (!before) { av.done = true; return Promise.resolve(0); }
     av.loading = true;
     av.error = '';
-    return rpcCall('dory_get_archived_notes', {
+    // v1.8.79: 채팅 표가 있으면 채팅 표 + 예전 보관함을 함께 읽는다
+    return rpcCall(chatOn() ? 'dory_get_notes_before' : 'dory_get_archived_notes', {
       p_room: av.room, p_before: before, p_limit: ARCHIVE_PAGE
     }, 20000).then(function (res) {
       if (archiveView !== av) return 0;   // 그사이 방이 바뀌었다
@@ -7341,7 +7343,7 @@
     return res.status === 404 || msg.indexOf('could not find the function') >= 0 || body.code === 'PGRST202';
   }
   function upsertBoard(expected) {
-    var args = { p_room: roomCode(), p_data: board, p_updated_by: cfg.user };
+    var args = { p_room: roomCode(), p_data: boardForServer(), p_updated_by: cfg.user }; // v1.8.79: 갈라진 뒤에는 채팅을 빼고
     if (sync.casMissing) return rpcCall('dory_upsert_board', args);
     var casArgs = { p_room: args.p_room, p_data: args.p_data, p_updated_by: args.p_updated_by,
       p_expected: expected ? String(expected) : null };
@@ -7475,6 +7477,19 @@
 
   function runSync(opts, epoch) {
     if (epoch === undefined) epoch = sync.epoch;
+    // v1.8.79: 채팅 표(schema.sql 13)가 있으면 보드 시각과 채팅 번호를 한 번에 보고 나눠 맞춘다.
+    if (chatWanted()) {
+      return chatStamps().then(function (st) {
+        if (epoch !== sync.epoch) return false;
+        if (!st) return runSyncBoard(opts, epoch); // 서버 준비 전 → 예전 방식
+        return runSyncChat(opts, epoch, st);
+      });
+    }
+    return runSyncBoard(opts, epoch);
+  }
+
+  function runSyncBoard(opts, epoch) {
+    if (epoch === undefined) epoch = sync.epoch;
     if (canPollLight(opts)) {
       return pullRemoteStamp().then(function (res) {
         if (epoch !== sync.epoch) return false; // 방이 바뀐 뒤 도착한 응답은 버린다
@@ -7552,7 +7567,14 @@
       // v1.8.12: 쪽지를 보고 있는 중이면 지금 읽음으로 표시(상대의 '1'이 다음 동기화에 사라짐)
       //   v1.8.37: 여기서는 읽음을 알리기만 하고, 서버 저장은 이 동기화의 push가 함께 한다.
       var markedRead = markChatReadIfVisible({ noPush: true });
-      if (mergedFp !== remoteFp || markedRead || needStampPush) {
+      /* v1.8.79: 갈라진 뒤에는 채팅·읽음은 채팅 표로 오가므로 보드 비교에서 뺀다.
+         서버 보드에 채팅이 남아 있으면(예전 앱이 다시 넣음) 빼서 다시 올린다. */
+      var needPush = mergedFp !== remoteFp || markedRead;
+      if (chatSplitActive()) {
+        needPush = C.boardFingerprint(stripChat(board)) !== C.boardFingerprint(stripChat(remote)) ||
+          ((remote && remote.notes) || []).length > 0;
+      }
+      if (needPush || needStampPush) {
         return pushRemote(remoteStamp).then(function (pr) {
           if (epoch !== sync.epoch) return false;
           if (pr.conflict) return retryAfterConflict(opts, epoch); // v1.8.48: 읽은 뒤 상대가 저장했다
@@ -7633,6 +7655,357 @@
     clearInterval(sync.timer);
     sync.pollMs = currentPollMs();
     sync.timer = setInterval(pollTick, sync.pollMs);
+    return true;
+  }
+
+  /* ================= 채팅 따로 주고받기 (v1.8.79) =================
+     채팅 한 건이 오갈 때마다 보드 JSON 전체(최대 수백 KB)를 받던 것을, 바뀐 채팅만 받게 한다.
+     서버: schema.sql 13절(couple_chat·couple_notes와 dory_get_stamps 등). 설계: docs/chat-split.md
+     - 5초 확인은 dory_get_stamps 하나로 보드 시각과 채팅 번호(head)를 함께 본다.
+       채팅 번호가 바뀌었으면 dory_get_notes로 그 뒤에 바뀐 채팅만 받는다.
+     - 내가 바꾼 채팅(새 채팅·수정·삭제·반응)은 dory_put_notes로 올린다.
+       chat.known[id] = 서버에 있다고 아는 그 채팅의 updatedAt. 다르면 '올릴 것'이다.
+     - 읽음 시각은 dory_mark_read로 따로 올린다.
+     - 화면은 예전처럼 board.notes를 그린다(채팅을 받으면 board.notes에 합친다).
+     - 두 사람 앱이 모두 v1.8.79 이상이면(board.versions) '갈라짐' 상태가 되어 보드 JSON에서
+       채팅·읽음을 빼고 올린다. 그 전까지는 보드에도 채팅을 계속 써서 예전 앱도 채팅을 받는다.
+     - 서버에 13절이 없으면(함수 없음) 예전 방식 그대로 돌고, 10분마다 다시 확인한다. */
+  var CHAT_SPLIT_FROM = 'v1.8.79';
+  var CHAT_PAGE = 300;          // 이후 변경 한 번에 받는 수
+  var CHAT_FIRST_PAGE = 600;    // 처음 받기(보드에 있던 채팅 최대 550개를 한 번에 덮게)
+  var CHAT_PUT_MAX = 100;       // 한 번에 올리는 수(서버 상한과 같음)
+  var CHAT_RETRY_MS = 10 * 60 * 1000;
+  var CHAT_LOCAL_KEEP = 500;    // 갈라진 뒤 폰에 두는 최근 채팅 수(나머지는 위로 올려 불러온다)
+  var CHAT_LOCAL_SLACK = 50;
+  var LS_CHAT = 'couple-board:chat:v1';
+  var chat = {
+    state: 'unknown', room: '', head: 0, synced: false, known: {}, readAt: 0, missingAt: 0,
+    pulls: 0, puts: 0, putNotes: 0, rejected: 0, imports: 0, hints: 0
+  };
+
+  function chatLoad() {
+    var raw = readLS(LS_CHAT), o = null;
+    try { o = raw ? JSON.parse(raw) : null; } catch (e) { o = null; }
+    if (!o || typeof o !== 'object') return false;
+    chat.room = String(o.room || '');
+    chat.head = Math.max(0, Math.floor(Number(o.head) || 0));
+    chat.synced = o.synced === true;
+    chat.known = (o.known && typeof o.known === 'object' && !Array.isArray(o.known)) ? o.known : {};
+    chat.readAt = Math.max(0, Math.floor(Number(o.readAt) || 0));
+    return true;
+  }
+  function chatSave() {
+    // 지금 보드에 있는 채팅만 기억한다(끝없이 커지지 않게)
+    var keep = {}, list = board.notes || [];
+    for (var i = 0; i < list.length; i++) {
+      var it = list[i];
+      if (it && it.id && Object.prototype.hasOwnProperty.call(chat.known, it.id)) keep[it.id] = chat.known[it.id];
+    }
+    chat.known = keep;
+    return writeLS(LS_CHAT, JSON.stringify({ room: chat.room, head: chat.head, synced: chat.synced, known: keep, readAt: chat.readAt }));
+  }
+  function chatReset(room) {
+    chat.room = room; chat.head = 0; chat.synced = false; chat.known = {}; chat.readAt = 0;
+  }
+  function chatRoomCheck() {
+    var r = roomCode();
+    if (chat.room !== r) { chatReset(r); chatSave(); }
+  }
+  /* 이번 동기화에서 채팅 방식을 시도할지(서버에 함수가 없으면 10분 쉬었다 다시) */
+  function chatWanted() {
+    return !(chat.state === 'missing' && Date.now() - chat.missingAt < CHAT_RETRY_MS);
+  }
+  function chatOn() { return chat.state === 'on' && chat.room === roomCode(); }
+  /* 두 사람 앱이 모두 채팅 표를 쓰는 버전이면 보드 JSON에서 채팅을 뺀다. */
+  function chatSplitActive(b) {
+    if (!chatOn()) return false;
+    var v = ((b || board) && (b || board).versions) || {};
+    var need = C.versionScore(CHAT_SPLIT_FROM);
+    return C.USERS.every(function (u) { return C.versionScore(v[u]) >= need; });
+  }
+  function stripChat(b) {
+    var out = {};
+    Object.keys(b || {}).forEach(function (k) { out[k] = b[k]; });
+    out.notes = [];
+    out.chatRead = {};
+    return out;
+  }
+  /* 서버 보드에 올릴 모양(갈라진 뒤에는 채팅·읽음을 뺀다) */
+  function boardForServer() {
+    return chatSplitActive() ? stripChat(board) : board;
+  }
+  /* 할 일·데이트·기념일·공지·버전처럼 보드에 남는 값을 이 기기에서 바꿨는지 */
+  function localBoardChanged() {
+    if (!sync.sigs || sync.stampPending) return true;
+    var s = boardSigs(board);
+    return ['shopping', 'plans', 'anniversaries', 'notice'].some(function (k) { return s[k] !== sync.sigs[k]; });
+  }
+
+  function chatStamps() {
+    return rpcCall('dory_get_stamps', { p_room: roomCode() }).then(function (res) {
+      var rows = (res && res.ok && Array.isArray(res.data)) ? res.data : null;
+      if (rows && rows.length === 1 && rows[0] && Object.prototype.hasOwnProperty.call(rows[0], 'chat_head')) {
+        chat.state = 'on';
+        var h = rows[0].chat_head;
+        return { boardAt: rows[0].updated_at || '', head: (h === null || h === undefined) ? null : Math.floor(Number(h) || 0) };
+      }
+      if (res && !res.ok && !isMissingFn(res)) throw new SyncError(friendlyError(res.status, res.data));
+      chat.state = 'missing';
+      chat.missingAt = Date.now();
+      return null;
+    });
+  }
+
+  function runSyncChat(opts, epoch, st) {
+    chatRoomCheck();
+    var split = chatSplitActive();
+    var boardMoved = !st.boardAt || stampKey(st.boardAt) !== sync.lastRemoteAt || sync.lastRemoteRoom !== roomCode();
+    var needBoard = split ? (boardMoved || opts.silent !== true || localBoardChanged())
+      : (boardMoved || !canPollLight(opts));
+    return chatPullIfNeeded(st.head, epoch).then(function (pulled) {
+      if (pulled === false || epoch !== sync.epoch) return false;
+      if (needBoard) return fullSync(opts, epoch);
+      cfg.lastSyncAt = Date.now();
+      saveCfg();
+      if (!split && sync.readPending) return pushReadOnly(epoch, st.boardAt, opts);
+      return true;
+    }).then(function (v) {
+      if (v !== true || epoch !== sync.epoch) return v;
+      return chatPush(epoch).then(function (ok) {
+        if (ok === false) return false;
+        return chatMarkRead(epoch);
+      }).then(function (ok) {
+        if (ok === false || epoch !== sync.epoch) return false;
+        if (chatSplitActive() && !needBoard && !localBoardChanged()) sync.dirty = false; // 채팅만 바뀐 저장은 끝났다
+        if (chatTrimLocal()) saveDataSoon();
+        setSyncState('live');
+        return true;
+      });
+    });
+  }
+
+  function chatPullIfNeeded(head, epoch) {
+    if (head === null) {
+      // 이 방은 아직 채팅 표가 없다 → 보드의 채팅을 옮긴 뒤 처음부터 받는다
+      return rpcCall('dory_import_board_notes', { p_room: roomCode() }, 20000).then(function (res) {
+        if (epoch !== sync.epoch) return false;
+        if (!res || !res.ok) throw new SyncError(friendlyError(res && res.status, res && res.data));
+        chat.imports += 1;
+        return chatPull(epoch, true, 0);
+      });
+    }
+    if (chat.synced && chat.head > head) chatReset(roomCode()); // 서버가 새로 만들어졌다
+    if (!chat.synced) return chatPull(epoch, true, 0);
+    if (head === chat.head) return Promise.resolve(true);
+    return chatPull(epoch, false, 0);
+  }
+
+  function chatPull(epoch, first, rounds) {
+    var room = roomCode();
+    var after = first ? 0 : chat.head;
+    var limit = first ? CHAT_FIRST_PAGE : CHAT_PAGE;
+    return rpcCall('dory_get_notes', { p_room: room, p_after: after, p_limit: limit }, 20000).then(function (res) {
+      if (epoch !== sync.epoch || room !== roomCode()) return false;
+      if (!res || !res.ok) throw new SyncError(friendlyError(res && res.status, res && res.data));
+      chat.pulls += 1;
+      var rows = Array.isArray(res.data) ? res.data : [];
+      if (!rows.length) { chatReset(room); chatSave(); return true; } // 방 행이 사라졌다 → 다음에 옮기기부터
+      var head = Math.floor(Number(rows[0].head) || 0);
+      var items = [], maxSeq = after, oldest = 0;
+      rows.forEach(function (r) {
+        if (!r || !r.id || !r.data) return;
+        items.push(r.data);
+        var s = Math.floor(Number(r.seq) || 0);
+        if (s > maxSeq) maxSeq = s;
+        var c = Number(r.data.createdAt) || 0;
+        if (c && (!oldest || c < oldest)) oldest = c;
+      });
+      chatTakeRead(rows[0].chat_read);
+      chatApplyServer(items, { first: first, more: first && items.length >= limit ? oldest : 0 });
+      var more = !first && items.length >= limit && maxSeq < head;
+      chat.head = more ? maxSeq : head;
+      chat.synced = true;
+      chatSave();
+      if (more && rounds < 20) return chatPull(epoch, false, rounds + 1);
+      return true;
+    });
+  }
+
+  /* 서버의 읽음 시각을 합친다(사용자별로 늦은 값). 상대가 더 읽었으면 내 말풍선의 '1'을 지운다. */
+  function chatTakeRead(raw) {
+    var srv = C.normChatRead(raw);
+    if ((srv[cfg.user] || 0) > chat.readAt) chat.readAt = srv[cfg.user];
+    var before = JSON.stringify(C.normChatRead(board.chatRead));
+    var next = C.mergeChatRead(board.chatRead, srv);
+    if (JSON.stringify(next) === before) return false;
+    var other = OTHER[cfg.user] || '';
+    var prevPeer = C.chatReadAt(board, other);
+    board.chatRead = next;
+    var nowPeer = C.chatReadAt(board, other);
+    if (nowPeer > prevPeer) paintReadNotes(prevPeer, nowPeer);
+    saveDataSoon();
+    renderBadges();
+    return true;
+  }
+
+  /* 서버에서 온 채팅을 board.notes에 합치고 바뀐 말풍선만 다시 그린다.
+     내 폰의 판이 더 새로우면(아직 못 올림) 그대로 두고, 같거나 오래됐으면 서버 판을 쓴다. */
+  function chatApplyServer(rawList, info) {
+    var before = C.archiveBefore(board);
+    var list = (board.notes || []).slice();
+    var index = {};
+    list.forEach(function (it, i) { if (it && it.id) index[it.id] = i; });
+    var added = [], changed = [];
+    (rawList || []).forEach(function (raw) {
+      var s = C.safeNote(raw);
+      if (!s) return;
+      var at = Number(s.updatedAt) || 0;
+      var i = index[s.id];
+      var local = i === undefined ? null : list[i];
+      if (local && (Number(local.updatedAt) || 0) > at) return; // 내 것이 더 새롭다 → 곧 올린다
+      chat.known[s.id] = at;
+      if (before && (Number(s.createdAt) || 0) < before) return; // 보관 기준보다 오래된 채팅
+      if (local && (Number(local.updatedAt) || 0) === at && JSON.stringify(C.safeNote(local)) === JSON.stringify(s)) return;
+      if (local) { list[i] = s; changed.push({ it: s, had: true }); }
+      else { index[s.id] = list.length; list.push(s); added.push(s); }
+    });
+    if (info && info.more && chatSplitActive()) {
+      // 처음 받기가 꽉 찼다 = 서버에 더 오래된 채팅이 있다 → 위로 올리면 불러오게 기준을 둔다
+      if (info.more > before) { board.notesArchive = { before: info.more }; before = info.more; }
+      list = list.filter(function (n) { return !n || (Number(n.createdAt) || 0) >= before; });
+    }
+    if (!added.length && !changed.length) { if (info && info.more) board.notes = list; return 0; }
+    var peerBefore = latestPeerNote(board);
+    var atEnd = chatAtEnd();
+    board.notes = list;
+    saveDataSoon();
+    added.sort(function (a, b) { return (Number(a.createdAt) || 0) - (Number(b.createdAt) || 0); });
+    var need = (info && info.first) || added.length + changed.length > 8;
+    chatKeepScroll = !atEnd;
+    try {
+      if (!need) {
+        changed.forEach(function (c) { if (!paintNoteNode(c.it)) need = true; });
+        added.forEach(function (it) {
+          var preview = takePeerPreview(it.id);
+          var painted = preview ? paintNoteNode(it) : appendNoteNode(it);
+          if (!painted) need = true;
+        });
+      } else {
+        added.forEach(function (it) { takePeerPreview(it.id); });
+      }
+      if (need) renderNotes();
+    } finally { chatKeepScroll = false; }
+    if (added.some(function (it) { return it.author !== cfg.user; })) rtHidePeerTyping();
+    var peerAfter = latestPeerNote(board);
+    if (!atEnd && peerAfter && (!peerBefore || (Number(peerAfter.createdAt) || 0) > (Number(peerBefore.createdAt) || 0))) {
+      showNewBelow(peerAfter);
+    }
+    markChatReadIfVisible({ defer: true });
+    renderBadges();
+    renderSummary();
+    if (ui.galleryOpen) renderGallery();
+    return added.length + changed.length;
+  }
+
+  /* 갈라진 뒤에는 오래된 채팅을 폰에서 덜어낸다(서버 채팅 표에 다 있고, 위로 올리면 불러온다).
+     채팅을 보고 있는 중에는 화면이 흔들리지 않게 하지 않는다. */
+  function chatTrimLocal() {
+    if (!chatSplitActive() || ui.tab === 'notes') return false;
+    var vis = visible(board.notes);
+    if (vis.length <= CHAT_LOCAL_KEEP + CHAT_LOCAL_SLACK) return false;
+    var times = vis.map(function (n) { return Number(n.createdAt) || 0; }).sort(function (a, b) { return b - a; });
+    var cut = times[CHAT_LOCAL_KEEP - 1];
+    if (!(cut > C.archiveBefore(board))) return false;
+    board.notesArchive = { before: cut };
+    board.notes = (board.notes || []).filter(function (n) { return !n || (Number(n.createdAt) || 0) >= cut; });
+    return true;
+  }
+
+  /* 서버에 있다고 아는 판과 다른 채팅(새로 썼거나 고친 것). 아직 Storage에 안 올린 사진이 있는 채팅은 뺀다. */
+  function chatDirtyNotes() {
+    var out = [], before = C.archiveBefore(board);
+    (board.notes || []).forEach(function (it) {
+      if (!it || !it.id) return;
+      if (Object.prototype.hasOwnProperty.call(chat.known, it.id) && (Number(it.updatedAt) || 0) === Number(chat.known[it.id])) return;
+      if (before && (Number(it.createdAt) || 0) < before) return;
+      if (noteHasPendingPhoto(it)) return;
+      var s = C.safeNote(it);
+      if (s) out.push(s);
+    });
+    return out;
+  }
+
+  function chatPush(epoch, rounds) {
+    if (!chatOn()) return Promise.resolve(true);
+    var all = chatDirtyNotes();
+    if (!all.length) return Promise.resolve(true);
+    var batch = all.slice(0, CHAT_PUT_MAX);
+    var room = roomCode();
+    var startHead = chat.head;
+    return rpcCall('dory_put_notes', { p_room: room, p_notes: batch }, 20000).then(function (res) {
+      if (epoch !== sync.epoch || room !== roomCode()) return false;
+      if (!res || !res.ok) throw new SyncError(friendlyError(res && res.status, res && res.data));
+      chat.puts += 1;
+      chat.putNotes += batch.length;
+      var rows = Array.isArray(res.data) ? res.data : [];
+      var back = [], seqs = {}, nSeq = 0, head = 0;
+      rows.forEach(function (r) {
+        if (!r) return;
+        head = Math.max(head, Math.floor(Number(r.head) || 0));
+        if (r.seq === null || r.seq === undefined || !r.data) {
+          // 서버가 받지 않은 채팅(사진 data URL·너무 큼 등) — 같은 판을 되풀이해 올리지 않는다
+          var mine = findItem('notes', String(r.id || ''));
+          if (mine) chat.known[mine.id] = Number(mine.updatedAt) || 0;
+          chat.rejected += 1;
+          return;
+        }
+        back.push(r.data);
+        var s = Math.floor(Number(r.seq) || 0);
+        if (s > startHead && !seqs[s]) { seqs[s] = true; nSeq += 1; }
+      });
+      chatApplyServer(back);
+      // 그 사이 새로 매겨진 번호가 모두 이번 응답에 있으면 head를 바로 따라간다(다시 받을 것 없음)
+      if (chat.synced && chat.head === startHead && head > startHead && nSeq === head - startHead) chat.head = head;
+      chatSave();
+      if (nSeq) rtBroadcast('chat', { user: cfg.user, head: head });
+      if (all.length > batch.length && (rounds || 0) < 10) return chatPush(epoch, (rounds || 0) + 1);
+      return true;
+    });
+  }
+
+  function chatMarkRead(epoch) {
+    if (!chatOn()) return Promise.resolve(true);
+    var mine = C.chatReadAt(board, cfg.user);
+    if (!(mine > chat.readAt)) {
+      if (chatSplitActive()) sync.readPending = false;
+      return Promise.resolve(true);
+    }
+    var room = roomCode(), startHead = chat.head;
+    return rpcCall('dory_mark_read', { p_room: room, p_user: cfg.user, p_at: mine }).then(function (res) {
+      if (epoch !== sync.epoch || room !== roomCode()) return false;
+      if (!res || !res.ok) throw new SyncError(friendlyError(res && res.status, res && res.data));
+      var row = Array.isArray(res.data) ? res.data[0] : null;
+      if (mine > chat.readAt) chat.readAt = mine;
+      if (row) {
+        var h = Math.floor(Number(row.head) || 0);
+        if (chat.synced && chat.head === startHead && h === startHead + 1) chat.head = h;
+        chatTakeRead(row.chat_read);
+      }
+      if (chatSplitActive()) sync.readPending = false;
+      chatSave();
+      return true;
+    });
+  }
+
+  /* 상대가 채팅을 올렸다는 신호 → 그 뒤 바뀐 채팅만 받는다(보드는 받지 않는다). */
+  function rtOnPeerChat(data) {
+    if (!data || typeof data !== 'object') return false;
+    if (String(data.user || '') === cfg.user) return false;
+    if (!syncConfigured() || !chatOn()) return false;
+    var h = Math.floor(Number(data.head) || 0);
+    if (!(h > chat.head)) return false;
+    chat.hints += 1;
+    syncNow({ silent: true, immediate: true });
     return true;
   }
 
@@ -8308,6 +8681,8 @@
     if (name === 'react') return rtOnPeerReact(data);
     // v1.8.37: 상대가 읽었다 — 내 쪽지의 '1'만 바로 지운다.
     if (name === 'read') return rtOnPeerRead(data);
+    // v1.8.79: 상대가 채팅 표에 올렸다 — 바뀐 채팅만 받는다
+    if (name === 'chat') return rtOnPeerChat(data);
     return false;
   }
 
@@ -10881,6 +11256,7 @@
   /* ================= 시작 ================= */
   function init() {
     loadAll();
+    chatLoad(); // v1.8.79: 채팅 표 받기 위치(head)·아는 판
     applyTheme(themeMode()); // 화면 테마를 다른 것보다 먼저 맞춘다(첫 화면 깜빡임 방지와 한 쌍)
     if (!readLS(LS_DATA)) {
       // 첫 실행: 빈 보드 저장
@@ -11046,6 +11422,20 @@
       setBoard: function (b) { board = C.normalizeBoard(b); renderAll(); },
       syncState: function () { return sync.state; },
       /* v1.8.12: 동기화 점증 확인(updated_at만 보기) 점검용 */
+      // v1.8.79: 채팅 따로 주고받기
+      chatSplit: {
+        info: function () {
+          return { state: chat.state, room: chat.room, head: chat.head, synced: chat.synced, readAt: chat.readAt,
+            known: Object.keys(chat.known).length, pulls: chat.pulls, puts: chat.puts, putNotes: chat.putNotes,
+            rejected: chat.rejected, imports: chat.imports, hints: chat.hints };
+        },
+        split: function () { return chatSplitActive(); },
+        dirty: function () { return chatDirtyNotes().map(function (n) { return n.id; }); },
+        serverBoard: function () { return boardForServer(); },
+        trim: function () { return chatTrimLocal(); },
+        peerChat: function (d) { return rtOnPeerChat(d); },
+        setMissingAt: function (t) { chat.missingAt = Number(t) || 0; }
+      },
       sync: {
         now: syncNow,
         light: canPollLight,

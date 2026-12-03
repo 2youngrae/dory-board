@@ -1,0 +1,216 @@
+"""채팅 분리(schema.sql 13절) 로컬 PostgreSQL 점검.
+
+실행: DORY_PG='-h <소켓 폴더> -p <포트> -U postgres' python3 tests/test_sql_notes.py
+  · 빈 DB에 anon/authenticated/service_role 롤과 storage.buckets 표를 만든 뒤 schema.sql 전체를 넣는다.
+  · DORY_PG가 없으면 건너뛴다(0으로 끝남).
+"""
+import json, os, pathlib, shlex, subprocess, sys, threading, time
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+PG = os.environ.get('DORY_PG')
+if not PG:
+    print('DORY_PG 없음 — 건너뜀')
+    sys.exit(0)
+BASE = ['psql'] + shlex.split(PG)
+DB = 'dory_notes_test'
+
+def run(sql, db=DB, role=None, check=True):
+    if role:
+        sql = f'set role {role};\n' + sql
+    p = subprocess.run(BASE + ['-d', db, '-v', 'ON_ERROR_STOP=1', '-qtAX', '-F', '\t'],
+                       input=sql, capture_output=True, text=True)
+    if check and p.returncode != 0:
+        raise RuntimeError(p.stderr)
+    return p.stdout.strip() if p.returncode == 0 else ('ERR:' + p.stderr.strip())
+
+def one(sql, **kw):
+    return run(sql, **kw).split('\n')[0]
+
+results = []
+def ok(cond, name):
+    results.append((bool(cond), name))
+    print(('ok   ' if cond else 'FAIL ') + name)
+
+# --- 준비 ---
+run(f'drop database if exists {DB};', db='postgres')
+run(f'create database {DB};', db='postgres')
+run("""do $$ begin
+  if not exists (select 1 from pg_roles where rolname='anon') then create role anon nologin; end if;
+  if not exists (select 1 from pg_roles where rolname='authenticated') then create role authenticated nologin; end if;
+  if not exists (select 1 from pg_roles where rolname='service_role') then create role service_role nologin bypassrls; end if;
+end $$;
+create schema if not exists storage;
+create table if not exists storage.buckets(id text primary key, name text, public boolean, file_size_limit bigint, allowed_mime_types text[]);""")
+run(ROOT.joinpath('schema.sql').read_text())
+run(ROOT.joinpath('schema.sql').read_text())   # 두 번 실행해도 되는지
+ok(True, '13절 포함 schema.sql을 두 번 넣어도 오류 없음')
+
+NOW = int(time.time() * 1000)
+def note(i, text='안녕', upd=None, **extra):
+    n = {'id': f'n{i}', 'text': text, 'author': '도리', 'createdAt': NOW - 100000 + i, 'updatedAt': upd or (NOW - 100000 + i)}
+    n.update(extra)
+    return n
+def J(v):
+    return "'" + json.dumps(v, ensure_ascii=False).replace("'", "''") + "'::jsonb"
+
+# --- 옮기기 ---
+board = {'shopping': [], 'plans': [], 'anniversaries': [],
+         'notes': [note(i) for i in range(1, 6)] + [{'id': 'old', 'text': '보관된', 'createdAt': NOW - 900000, 'updatedAt': NOW - 900000}],
+         'notesArchive': {'before': NOW - 500000},
+         'chatRead': {'도리': NOW - 5000, '모고도리': NOW - 7000}}
+run(f"insert into couple_board(room, data) values ('r1', {J(board)});")
+ok(run("select count(*) from dory_get_notes('r1', 0, 10)", role='anon') == '0', '옮기기 전: 채팅 표가 없으면 행 0개')
+imp = one("select changed || ',' || head from dory_import_board_notes('r1')", role='anon')
+ok(imp.startswith('5,'), f'옮기기: 보관 기준보다 새 채팅 5건만 들어감 ({imp})')
+head1 = int(imp.split(',')[1])
+ok(head1 == 7, f'옮기기: 읽음 시각 2명까지 head 7 ({head1})')
+imp2 = one("select changed || ',' || head from dory_import_board_notes('r1')", role='anon')
+ok(imp2 == f'0,{head1}', f'옮기기를 다시 불러도 바뀌는 것 없음 ({imp2})')
+cr = json.loads(one("select chat_read from dory_get_notes('r1', 0, 1)"))
+ok(cr == board['chatRead'], '옮기기: 읽음 시각도 옮겨짐')
+
+# --- 받기 ---
+rows = run("select id, seq, head from dory_get_notes('r1', 0, 300)", role='anon').split('\n')
+ok(len(rows) == 5 and rows[0].startswith('n1\t') and rows[-1].startswith('n5\t'), '처음 받기: 최근 채팅을 오래된 순으로')
+ok(run(f"select coalesce(id,'-') || ',' || head from dory_get_notes('r1', {head1}, 300)", role='anon') == f'-,{head1}', '바뀐 것 없으면 id 없는 한 행(head만)')
+ok(run("select count(*) from dory_get_notes('r1', 0, 2)") == '2', '처음 받기 개수 제한')
+
+# --- 올리기 ---
+r = one(f"select id || ',' || seq || ',' || head from dory_put_notes('r1', {J([note(6, '새 채팅')])})", role='anon')
+ok(r == f'n6,{head1+1},{head1+1}', f'새 채팅은 다음 번호 ({r})')
+got = run(f"select id from dory_get_notes('r1', {head1}, 300)", role='anon')
+ok(got == 'n6', '이후 변경만 받으면 새 채팅 한 건')
+stamp = one("select chat_head from dory_get_stamps('r1')", role='anon')
+ok(stamp == str(head1 + 1), '가벼운 확인에 채팅 head가 나옴')
+
+h = head1 + 1
+r = one(f"select seq || ',' || head || ',' || (data->>'text') from dory_put_notes('r1', {J([note(6, '옛 글', upd=NOW-999999)])})")
+ok(r == f'{h},{h},새 채팅', f'더 오래된 판은 무시하고 서버 판을 돌려줌 ({r})')
+r = one(f"select seq || ',' || (data->>'text') from dory_put_notes('r1', {J([note(6, '새 채팅')])})")
+ok(r == f'{h},새 채팅', '같은 내용을 다시 올려도 번호가 안 바뀜')
+r = one(f"select seq || ',' || (data->>'text') from dory_put_notes('r1', {J([note(6, '고친 글', upd=NOW+10)])})")
+h += 1
+ok(r == f'{h},고친 글', '더 늦게 고친 판이 이김')
+r = one(f"select (data->>'deleted') from dory_put_notes('r1', {J([note(6, '', upd=NOW+10, deleted=True)])})")
+h += 1
+ok(r == 'true', '같은 시각이면 삭제가 이김')
+r = one(f"select (data->>'deleted') from dory_put_notes('r1', {J([note(6, '되살림', upd=NOW+10)])})")
+ok(r == 'true', '같은 시각의 삭제 안 된 판은 삭제를 되돌리지 못함')
+
+# 반응: 사용자별 t로 합치기
+run(f"select * from dory_put_notes('r1', {J([note(2, reactions={'도리': {'e': '❤️', 't': 100}})])})")
+h += 1
+r = one(f"select data->'reactions' from dory_put_notes('r1', {J([note(2, upd=NOW-100000+2, reactions={'모고도리': {'e': '😂', 't': 200}})])})")
+h += 1
+ok(json.loads(r) == {'도리': {'e': '❤️', 't': 100}, '모고도리': {'e': '😂', 't': 200}}, '두 사람 반응이 둘 다 남음')
+r = one(f"select data->'reactions' from dory_put_notes('r1', {J([note(2, reactions={'도리': {'e': '', 't': 100}})])})")
+h += 1
+ok(json.loads(r)['도리'] == {'e': '', 't': 100}, '같은 시각이면 반응 취소가 이김')
+r = one(f"select data->'reactions' from dory_put_notes('r1', {J([note(2, reactions={'도리': {'e': '👍', 't': 50}})])})")
+ok(json.loads(r)['도리'] == {'e': '', 't': 100}, '더 오래된 반응은 취소를 되돌리지 못함')
+r = one(f"select data->'reactions'->'도리' from dory_put_notes('r1', {J([note(3, reactions={'도리': '❤️'})])})")
+h += 1
+ok(json.loads(r) == {'e': '❤️', 't': 0}, '예전 문자열 반응도 {e,t}로')
+
+# 거절
+bad = [note(7, photos=[{'url': 'data:image/jpeg;base64,AAAA'}]), {'id': 'x', 'text': 'a'}, note(8, text='가' * 6000), {'text': 'id 없음', 'createdAt': 1, 'updatedAt': 1}]
+r = run(f"select coalesce(seq::text,'null') from dory_put_notes('r1', {J(bad)})").split('\n')
+ok(r == ['null'] * 4, f'사진 data URL·시각 없음·16KB 초과·id 없음은 받지 않음 ({r})')
+ok(one("select chat_head from dory_get_stamps('r1')") == str(h), '거절만 있으면 head 그대로')
+r = run(f"select 1 from dory_put_notes('r1', {J([note(i) for i in range(100, 202)])})", check=False)
+ok(r.startswith('ERR:') and 'too many' in r, '한 번에 100건 넘게는 못 올림')
+
+# 페이지 받기
+before_h = h
+run(f"select * from dory_put_notes('r1', {J([note(i) for i in range(10, 15)])})")
+pg = run(f"select id, seq from dory_get_notes('r1', {before_h}, 2)").split('\n')
+ok([x.split('\t')[0] for x in pg] == ['n10', 'n11'], '이후 변경이 많으면 번호 순으로 나눠 받음')
+last = int(pg[-1].split('\t')[1])
+pg2 = run(f"select id from dory_get_notes('r1', {last}, 300)").split('\n')
+ok(pg2 == ['n12', 'n13', 'n14'], '마지막 번호로 다시 부르면 나머지')
+h += 5
+
+# 읽음
+r = one("select head || ',' || (chat_read->>'도리') from dory_mark_read('r1', '도리', %d)" % (NOW + 1), role='anon')
+h += 1
+ok(r == f'{h},{NOW+1}', '읽음 시각이 앞으로 가면 head도 오름')
+r = one("select head || ',' || (chat_read->>'도리') from dory_mark_read('r1', '도리', %d)" % (NOW - 1))
+ok(r == f'{h},{NOW+1}', '읽음 시각은 뒤로 가지 않음')
+r = one("select head from dory_mark_read('r1', '도리', %d)" % (NOW + 10 * 86400000))
+ok(r == str(h), '너무 먼 미래 시각은 무시')
+ok(run(f"select count(*) from dory_get_notes('r1', {h-1}, 300) where id is null") == '1', '읽음만 바뀌면 행 없이 head·읽음만 받음')
+
+# 예전 채팅 더 보기(채팅 표 + 보관함)
+run(f"insert into couple_board_notes_archive(room, id, created_at, data) values ('r1','a1',{NOW-800000},{J({'id':'a1','text':'보관','createdAt':NOW-800000,'updatedAt':NOW-800000})}), ('r1','n1',{NOW-100000+1},{J({'id':'n1','text':'중복'})});")
+old = run(f"select data->>'id' from dory_get_notes_before('r1', {NOW-100000+4}, 10)", role='anon').split('\n')
+ok(old == ['n3', 'n2', 'n1', 'a1'], f'예전 채팅: 표와 보관함을 최신순으로, 겹치면 표 쪽 ({old})')
+
+# 권한
+ok(run('select count(*) from couple_notes', role='anon', check=False).startswith('ERR:'), 'anon은 채팅 표를 직접 못 읽음')
+ok(run('select count(*) from couple_chat', role='anon', check=False).startswith('ERR:'), 'anon은 채팅 상태 표를 직접 못 읽음')
+ok(run(f"select 1 from dory_notes_apply('r1', '[]'::jsonb)", role='anon', check=False).startswith('ERR:'), 'anon은 내부 함수(600건 허용)를 못 부름')
+ok(run("select 1 from dory_put_notes('', '[]'::jsonb)", role='anon', check=False).startswith('ERR:'), '빈 방 코드는 거절')
+ok(run("select count(*) from dory_get_notes('r2', 5, 10)", role='anon') == '0', '다른 방 채팅은 안 보임')
+
+# 동시에 쓰기: 먼저 번호를 받은 쪽이 커밋 전이면 다른 쪽은 기다렸다가 다음 번호
+start = int(one("select chat_head from dory_get_stamps('r1')"))
+holder = subprocess.Popen(BASE + ['-d', DB, '-qtAX'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+holder.stdin.write(f"begin; select seq from dory_put_notes('r1', {J([note(300)])});\n"); holder.stdin.flush()
+time.sleep(0.5)
+other = {}
+def put_other():
+    other['v'] = one(f"select seq from dory_put_notes('r1', {J([note(301)])})")
+t = threading.Thread(target=put_other); t.start()
+time.sleep(0.8)
+mid = run(f"select count(*) from dory_get_notes('r1', {start}, 300) where id is not null")
+waited = t.is_alive()
+out, _ = holder.communicate('commit;\n', timeout=10)
+t.join(5)
+a, b = int(out.strip().split('\n')[0]), int(other['v'])
+ok(waited and mid == '0', '커밋 전 번호는 남에게 안 보이고, 다른 쓰기는 기다림')
+ok(a == start + 1 and b == start + 2, f'번호가 커밋 순서대로 ({a}, {b})')
+
+# 서버 합치기 = 앱 합치기(core.js mergeBoards) — 무작위 비교
+try:
+    import quickjs, random
+    ctx = quickjs.Context()
+    ctx.eval(ROOT.joinpath('core.js').read_text())
+    rnd = random.Random(7)
+    USERS = ['도리', '모고도리']
+    def rnote(v):
+        n = {'id': 'm', 'author': '도리', 'text': rnd.choice(['가', '나', '다']), 'createdAt': NOW, 'updatedAt': NOW + rnd.choice([1, 2, 3])}
+        if rnd.random() < 0.3: n['deleted'] = True; n['text'] = ''
+        rx = {}
+        for u in USERS:
+            if rnd.random() < 0.6: rx[u] = {'e': rnd.choice(['', '❤️', '😂']), 't': rnd.choice([0, 10, 20])}
+        if rx: n['reactions'] = rx
+        return n
+    pairs, bad = [], 0
+    for _ in range(300):
+        a, b = rnote(0), rnote(1)
+        pairs.append((a, b))
+    sql = 'select ' + ', '.join(f"dory_note_merge({J(a)}, {J(b)})::text" for a, b in pairs) + ';'
+    sres = run(sql).split('\t')
+    compared = 0
+    for (a, b), sj in zip(pairs, sres):
+        same_t = a['updatedAt'] == b['updatedAt'] and bool(a.get('deleted')) == bool(b.get('deleted'))
+        js = json.loads(ctx.eval('JSON.stringify(CoupleBoardCore.mergeBoards(CoupleBoardCore.normalizeBoard({notes:[%s]}), CoupleBoardCore.normalizeBoard({notes:[%s]}), %d).notes[0] || null)'
+                                 % (json.dumps(a, ensure_ascii=False), json.dumps(b, ensure_ascii=False), NOW)))
+        sv = json.loads(sj)
+        if js is None: continue
+        def rxn(m):
+            return {u: v for u, v in (m or {}).items() if not (v.get('e', '') == '' and not v.get('t'))}
+        if rxn(js.get('reactions')) != rxn(sv.get('reactions')):
+            bad += 1
+            continue
+        if same_t: continue   # 시각·삭제가 같으면 이긴 쪽은 서버가 정한다(앱은 서버 판을 따름)
+        compared += 1
+        if bool(js.get('deleted')) != bool(sv.get('deleted')) or (js.get('text') or '') != (sv.get('text') or '') or js.get('updatedAt') != sv.get('updatedAt'):
+            bad += 1
+    ok(bad == 0 and compared > 100, f'무작위 300쌍: 서버 합치기가 앱 합치기와 같음(본문 {compared}쌍 비교, 반응 전부, 다른 것 {bad})')
+except ImportError:
+    print('quickjs 없음 — 합치기 비교 건너뜀')
+
+fails = [n for c, n in results if not c]
+print(f'\n{len(results)} checks, {len(fails)} failure(s)')
+sys.exit(1 if fails else 0)
