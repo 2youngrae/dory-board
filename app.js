@@ -22,7 +22,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.8.61';
+  var APP_VERSION = 'v1.8.65';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -1784,7 +1784,7 @@
     if (!ids || !file) return;
     var btn = $id(ids.btn);
     var heic = isHeicFile(file);
-    var busyText = heic ? '📷 변환 중…' : '⏳ 사진 준비 중';
+    var busyText = heic ? '📷 변환 중…' : '📷 사진 준비 중…'; // v1.8.64: 모래시계 없이
     /* 쪽지의 사진 버튼은 글자 없는 아이콘(📷)이라, 글자를 넣으면 40px 버튼이 깨진다.
        아이콘 버튼은 이름(aria-label)만 바꿔 진행 상태를 알린다. */
     function markBusy(text) {
@@ -1955,6 +1955,68 @@
     };
   }
 
+  /* ---- 미리보기 칸이 깜빡이지 않게 (v1.8.62) ----
+     칸의 그림은 고르면 원본(또는 HEIC 썸네일) → 변환 끝나면 줄인 data: → 업로드 끝나면 https:로 바뀌었다.
+     바뀔 때마다 줄 전체를 새로 그려, 같은 사진을 서버에서 다시 받는 동안 칸이 잠깐 비었다(깜빡임).
+     - 업로드 뒤에도 칸은 이미 폰에 있는 그림(data:·blob:)을 계속 보여 준다(보낼 때는 slot.src의 https:를 쓴다).
+     - 썸네일 → 고화질처럼 그림이 바뀔 때는 새 그림을 뒤에서 다 읽은 뒤 같은 <img>의 주소만 바꾼다.
+     - 다시 그릴 때 이미 보이는 <img>는 새로 만들지 않고 그대로 옮겨 붙인다. */
+  function stripShowSrc(slot) {
+    var want = (slot && slot.src && !slot.broken) ? slot.src : '';
+    if (!want) return '';
+    var shown = slot.shown || '';
+    if (!shown || want === shown) return want;
+    if (/^https:/i.test(want) && /^(?:data|blob):/i.test(shown)) return shown; // 같은 사진 — 다시 받지 않는다
+    stripPreload(slot, want);
+    return shown;
+  }
+
+  function stripPreload(slot, want) {
+    if (slot.preloading === want || !root.Image) return;
+    slot.preloading = want;
+    var im = new root.Image();
+    function done(ok) {
+      if (slot.preloading !== want) return;
+      slot.preloading = '';
+      if (slot.dropped) return;
+      slot.shown = want;
+      if (ok && slot.imgEl) {
+        slot.imgEl.setAttribute('data-src', want);
+        slot.imgEl.src = want; // 이미 읽어 둔 그림이라 비는 틈 없이 바뀐다
+      } else {
+        renderNotePhotoStrip();
+      }
+    }
+    im.onload = function () {
+      if (typeof im.decode === 'function') im.decode().then(function () { done(true); }, function () { done(true); });
+      else done(true);
+    };
+    im.onerror = function () { done(false); };
+    im.src = want;
+  }
+
+  /* 칸의 <img> — 같은 그림이면 지난번 것을 그대로 쓴다(새로 만들면 다시 그리느라 깜빡인다). */
+  function stripImg(slot, show, idx) {
+    if (slot.imgEl && slot.imgEl.getAttribute('data-src') === show) return slot.imgEl;
+    var img = h('img', {
+      attrs: { src: show, alt: '첨부한 사진 ' + (idx + 1) + ' 미리보기', 'data-src': show },
+      on: {
+        error: function () {
+          if (slot.imgEl !== img) return;
+          /* 브라우저가 못 그리는 사진(대개 HEIC)은 그림 대신 '변환 중' 칸으로 바꾼다. */
+          slot.broken = true;
+          slot.shown = '';
+          slot.imgEl = null;
+          paintPendingSendOf(slot);
+          renderNotePhotoStrip();
+        }
+      }
+    });
+    slot.imgEl = img;
+    slot.shown = show;
+    return img;
+  }
+
   function renderNotePhotoStrip() {
     var box = $id('notePhotoPreview'), btn = $id('notePhotoBtn');
     if (btn) {
@@ -1965,7 +2027,12 @@
       /* v1.8.33: 변환 중에도 사진 버튼은 잠그지 않는다(최대 6장이 찼을 때만 아래에서 안내). */
       btn.disabled = false;
     }
-    var count = notePicker.length;
+    /* v1.8.64: 그림이 아직 없는 칸(변환 중)은 아예 그리지 않는다 — 기다림 표시 없이,
+       그림이 준비되는 순간 칸이 나타난다. 변환에 실패한 칸(×)은 빼라고 알려야 하므로 남긴다. */
+    var visibleSlots = notePicker.filter(function (slot) {
+      return !!(slot && (slot.failed || stripShowSrc(slot)));
+    });
+    var count = visibleSlots.length;
     /* v1.8.44: 미리보기 줄이 새로 생기거나 칸이 늘면 그만큼 대화창이 줄어
        마지막 쪽지가 줄에 가려진다. 바뀌기 전에 맨 아래를 보고 있었을 때만,
        그린 직후(과 다음 프레임) 대화창을 다시 맨 아래로 내린다.
@@ -1977,35 +2044,22 @@
     box.hidden = !count;
     noteStripShown = count;
     if (!count) return;
-    notePicker.forEach(function (slot, idx) {
+    visibleSlots.forEach(function (slot) {
+      var idx = notePicker.indexOf(slot);
       var converting = !!(slot && slot.state === 'converting' && !slot.dropped);
       var failed = !!(slot && slot.failed);
       var kids = [];
-      if (slot && slot.src && !slot.broken) {
-        kids.push(h('img', {
-          attrs: { src: slot.src, alt: '첨부한 사진 ' + (idx + 1) + ' 미리보기' },
-          on: {
-            error: function () {
-              /* 브라우저가 못 그리는 사진(대개 HEIC)은 그림 대신 '변환 중' 칸으로 바꾼다. */
-              slot.broken = true;
-              paintPendingSendOf(slot);
-              renderNotePhotoStrip();
-            }
-          }
-        }));
+      var show = slot ? stripShowSrc(slot) : '';
+      if (show) {
+        kids.push(stripImg(slot, show, idx)); // v1.8.62: 깜빡이지 않게 같은 <img>를 이어 쓴다
       } else if (failed) {
         kids.push(h('div', { className: 'strip-wait is-failed', attrs: { 'aria-label': '사진을 넣지 못했어요' } }, [
           h('span', { text: '×' })
         ]));
-      } else {
-        kids.push(h('div', { className: 'strip-wait', attrs: { 'aria-label': '사진 변환 중' } }, [
-          h('span', { text: '⏳' })
-        ]));
       }
-      /* v1.8.47: HEIC 썸네일이 이미 보이면 '변환 중' 배지·흐림 없이 그대로 보여 준다
-         (고화질 변환은 뒤에서 계속되고, 그동안 전송도 막지 않는다). */
-      if (converting && slot.thumbUrl && slot.src === slot.thumbUrl && !slot.broken) converting = false;
-      if (converting) kids.push(h('span', { className: 'strip-badge', text: '변환 중' }));
+      /* v1.8.63: '변환 중' 배지와 흐림을 없앴다. 고른 사진(또는 HEIC 썸네일)이 바로 또렷하게 보이고,
+         변환·업로드는 뒤에서 조용히 끝난다(그동안 전송도 막지 않는다). v1.8.64: 그림이 아직 없는 칸은 숨긴다.
+         'converting' 클래스는 상태 표시용으로만 남는다(모양은 바꾸지 않는다). */
       kids.push(h('button', {
         className: 'photo-remove',
         text: '×',
@@ -2291,12 +2345,13 @@
     }, [thumbImg(src, { alt: '', loading: 'lazy', decoding: 'async' })]); // v1.8.58: 작은 칸에는 썸네일
   }
 
-  /* v1.8.33: 사진이 아직 변환 중인 자리(말풍선 안의 빈 칸) */
+  /* v1.8.33: 사진이 아직 변환 중인 자리(말풍선 안의 빈 칸)
+     v1.8.64: ⏳·점선 없이 눈에 띄지 않는 빈 자리 — 여러 장일 때 칸 수·순서만 지킨다. */
   function photoWaitingTile(idx) {
     return h('div', {
       className: 'thumb thumb-wait',
       attrs: { role: 'img', 'aria-label': '사진 ' + (idx + 1) + ' 준비 중' }
-    }, [h('span', { text: '⏳' })]);
+    });
   }
 
   /* ================= 사진 크게 보기 (라이트박스) =================
@@ -2963,7 +3018,7 @@
       wrap.hidden = false;
       if (toggle) {
         toggle.setAttribute('aria-expanded', 'true');
-        toggle.textContent = '🗺️ 지도 접기';
+        toggle.textContent = '🗺️ 접기';
       }
     }
     if (!planPlaceItems().length) {
@@ -2992,7 +3047,7 @@
     wrap.hidden = true;
     if (toggle) {
       toggle.setAttribute('aria-expanded', 'false');
-      toggle.textContent = '🗺️ 지도 보기';
+      toggle.textContent = '🗺️ 지도';
     }
   }
 
@@ -3543,32 +3598,55 @@
     });
   }
 
-  /* --- 데이트 --- */
+  /* --- 데이트 ---
+     v1.8.65: 2열 타일(빈틈 없이 쌓기). 타일 = [사진(있으면 위에 크게)] · 완료○ ⋯ · 이름(2줄) ·
+     [메모(주소와 다를 때만)] · [날짜(정했을 때만)] [📍 시·구(누르면 지도)]. 전체 주소는 📍의 title과 ⋯ 수정에서 본다. */
+
+  /* 주소 → 타일에 쓸 짧은 지역 이름(시·구까지). 예: '서울 강남구 …' → '서울 강남구',
+     '부산광역시 금정구 …' → '부산 금정구', '강원특별자치도 강릉시 …' → '강릉시', '경기도 성남시 분당구 …' → '성남시 분당구'. */
+  function shortAddress(addr) {
+    var t = String(addr || '').trim().split(/\s+/).filter(function (x) { return !!x; });
+    if (!t.length) return '';
+    var first = t[0];
+    var cityShort = first.replace(/(특별시|광역시|특별자치시)$/, '');
+    if (cityShort !== first || /^(서울|부산|대구|인천|광주|대전|울산|세종)$/.test(first)) {
+      // 특별시·광역시: '부산 금정구'
+      return (t[1] && /(구|군)$/.test(t[1])) ? cityShort + ' ' + t[1] : cityShort;
+    }
+    if (/도$/.test(first) && t[1]) {
+      // 도 아래 시·군(+구): '강릉시', '성남시 분당구'
+      return (t[2] && /구$/.test(t[2])) ? t[1] + ' ' + t[2] : t[1];
+    }
+    return t.slice(0, 2).join(' ');
+  }
+
+  function sameText(a, b) {
+    var x = String(a || '').replace(/\s+/g, ''), y = String(b || '').replace(/\s+/g, '');
+    return !!x && x === y;
+  }
+
   function planCard(it) {
     var today = C.todayKey();
     var isPast = it.when && it.when < today;
+    var full = it.place ? (it.place.address || it.place.name || '') : '';
     var meta = h('div', { className: 'meta' }, [
-      it.when ? h('span', { className: 'chip' + (isPast && !it.done ? '' : ' ok'), text: (isPast && !it.done ? '지난 ' : '') + C.formatDateKo(it.when) }) : h('span', { className: 'chip', text: '날짜 미정' }),
-      it.place ? h('span', { className: 'chip place', text: '📍 ' + (it.place.address || it.place.name) }) : null
-    ]);
-    if (it.place) {
-      meta.appendChild(h('button', {
-        className: 'mini-btn map-link',
-        text: '🗺️',
-        attrs: { type: 'button', 'aria-label': it.title + ' 지도에서 보기' },
+      // 날짜는 정했을 때만(예전에는 모든 카드에 '날짜 미정'이 붙었다)
+      it.when ? h('span', { className: 'chip' + (isPast && !it.done ? '' : ' ok'), text: (isPast && !it.done ? '지난 ' : '') + C.formatDateKo(it.when) }) : null,
+      // 📍 칩을 누르면 지도에서 그 장소를 연다(예전의 🗺️ 버튼과 합침)
+      it.place ? h('button', {
+        className: 'chip place map-link',
+        text: '📍 ' + (shortAddress(it.place.address) || it.place.name || full),
+        attrs: { type: 'button', title: full, 'aria-label': it.title + ' 지도에서 보기 (' + full + ')' },
         on: {
           click: function (e) {
             if (e && e.stopPropagation) e.stopPropagation();
             openPlanMap(it.id);
           }
         }
-      }));
-    }
-    var body = h('div', { className: 'grow' }, [
-      h('div', { className: 'title', text: it.title }),
-      it.memo ? h('div', { className: 'meta memo-line', text: it.memo }) : null,
-      meta
+      }) : null
     ]);
+    // 메모가 고른 장소의 주소·이름과 같으면(장소를 고르면 주소가 메모에 들어간다) 다시 쓰지 않는다
+    var memo = it.memo && !(it.place && (sameText(it.memo, it.place.address) || sameText(it.memo, it.place.name))) ? it.memo : '';
     var check = h('button', {
       className: 'check', text: '✓',
       attrs: { type: 'button', 'aria-pressed': it.done ? 'true' : 'false', 'aria-label': it.title + ' 완료' },
@@ -3579,7 +3657,15 @@
       attrs: { type: 'button', 'aria-label': it.title + ' 수정·삭제' },
       on: { click: function () { openEdit('plans', it.id); } }
     });
-    return h('div', { className: 'item' + (it.done ? ' done' : '') }, [check, photoThumb(it.photo, it.title), body, more]);
+    var photo = it.photo ? photoThumb(it.photo, it.title) : null;
+    if (photo && photo.className) photo.className += ' tile-photo';
+    return h('div', { className: 'item plan-tile' + (it.done ? ' done' : '') + (photo ? ' has-photo' : '') }, [
+      photo,
+      h('div', { className: 'tile-top' }, [check, more]),
+      h('div', { className: 'title', text: it.title }),
+      memo ? h('div', { className: 'memo-line', text: memo }) : null,
+      meta.childNodes && meta.childNodes.length ? meta : null
+    ]);
   }
 
   function renderPlans() {
@@ -3596,6 +3682,7 @@
     done.sort(function (a, b) { return (b.updatedAt || 0) - (a.updatedAt || 0); });
 
     clear(box);
+    box.classList.remove('plan-tiles');
     var count = $id('planCount');
     if (count) count.textContent = open.length ? open.length + '개 예정' : (items.length ? '완료' : '');
     setPressed('#planFilter [data-pfilter]', 'data-pfilter', ui.planFilter);
@@ -3616,6 +3703,7 @@
       return;
     }
 
+    box.classList.add('plan-tiles'); // v1.8.65: 2열로 빈틈 없이 쌓기(안내 문구만 있을 때는 1열)
     shown.forEach(function (it) { box.appendChild(planCard(it)); });
     refreshPlanMap();
   }
@@ -8715,7 +8803,7 @@
       var open = form.hidden;
       form.hidden = !open;
       this.setAttribute('aria-expanded', open ? 'true' : 'false');
-      this.textContent = open ? '－ 접기' : '＋ 새 계획 / 맛집 추가';
+      this.textContent = open ? '－ 접기' : '＋ 추가';
       if (open) $id('planPlaceQuery').focus();
     });
 
@@ -8746,7 +8834,7 @@
       clearSelectedPlace();
       $id('planForm').hidden = true;
       $id('planToggle').setAttribute('aria-expanded', 'false');
-      $id('planToggle').textContent = '＋ 새 계획 / 맛집 추가';
+      $id('planToggle').textContent = '＋ 추가';
       toast('계획을 추가했어요');
     });
 
@@ -9722,6 +9810,9 @@
         restart: rtRestart,
         flush: rtFlushQueue,
         broadcast: rtBroadcast
+      },
+      strip: { // v1.8.62: 미리보기 칸이 보여 줄 그림
+        showSrc: stripShowSrc
       },
       peerUpdate: { // v1.8.60
         state: function () { return { want: peerUpdate.want, tries: peerUpdate.tries, lastAt: peerUpdate.lastAt }; },

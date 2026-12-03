@@ -1705,7 +1705,8 @@ function checkPhase7d() {
   eq('지도: 저장 후 폼의 장소 비움', app().place.selected(), null);
   eq('지도: 저장 후 칩 숨김', byId('planPlaceChipRow').hidden, true);
   eq('지도: 저장 후 검색칸 비움', byId('planPlaceQuery').value, '');
-  has('지도: 카드에 📍 주소', byId('planList').textContent, '📍 서울 성동구 성수이로 1');
+  has('지도: 카드에 📍 짧은 주소(v1.8.65)', byId('planList').textContent, '📍 서울 성동구');
+  eq('지도: 📍 칩의 title에 전체 주소(v1.8.65)', Array.prototype.some.call(byId('planList').querySelectorAll('.map-link'), function (b) { return b.getAttribute('title') === '서울 성동구 성수이로 1'; }), true);
   eq('지도: 카드에 지도 버튼 수', byId('planList').querySelectorAll('.map-link').length, 2);
   return __T;
 }
@@ -1719,7 +1720,7 @@ function runPhase7e() {
 function checkPhase7e() {
   __T = [];
   eq('지도: 토글 열림', app().place.mapOpen(), true);
-  eq('지도: 토글 문구', byId('planMapToggle').textContent, '🗺️ 지도 접기');
+  eq('지도: 토글 문구(v1.8.65)', byId('planMapToggle').textContent, '🗺️ 접기');
   eq('지도: aria-expanded', byId('planMapToggle').getAttribute('aria-expanded'), 'true');
   eq('지도: 지도 1개 생성', __KAKAO.maps.length, 1);
   eq('지도: 마커 2개', app().place.markers().length, 2);
@@ -1794,7 +1795,7 @@ function checkPhase7h() {
   navigator.onLine = false;
   byId('planMapToggle').click();
   eq('지도: 토글 접기', app().place.mapOpen(), false);
-  eq('지도: 접으면 문구 복귀', byId('planMapToggle').textContent, '🗺️ 지도 보기');
+  eq('지도: 접으면 문구 복귀(v1.8.65)', byId('planMapToggle').textContent, '🗺️ 지도');
   byId('planMapToggle').click();
   has('지도: 오프라인 지도 안내', byId('planMapStatus').textContent, '오프라인');
   eq('지도: 오프라인엔 캔버스 숨김', byId('planMap').hidden, true);
@@ -6200,7 +6201,7 @@ function checkPhaseV1833a() {
   eq('v1.8.33 즉시: 변환 전에는 저장용 값이 없음', app().notePhotos().length, 0);
   eq('v1.8.33 즉시: 사진 버튼은 잠기지 않음', byId('notePhotoBtn').disabled, false);
   eq('v1.8.33 즉시: 버튼 이름에 장수', byId('notePhotoBtn').getAttribute('aria-label'), '사진 더 붙이기 (3/6)');
-  eq('v1.8.33 즉시: 변환 중 배지 세 개', byId('notePhotoPreview').querySelectorAll('.strip-badge').length, 3);
+  eq('v1.8.33 즉시: 변환 중 배지 없음(v1.8.63)', byId('notePhotoPreview').querySelectorAll('.strip-badge').length, 0);
   t('v1.8.33 즉시: 칸은 blob 썸네일', function () {
     var s = app().noteStrip();
     return { ok: s.length === 3 && s.every(function (x) { return x.blob && x.state === 'converting'; }), info: JSON.stringify(s) };
@@ -6364,11 +6365,11 @@ function runPhaseV1833d() {
 function checkPhaseV1833d() {
   __T = [];
   eq('v1.8.33 HEIC: 칸은 먼저 잡힘', app().noteStrip().length, 1);
-  eq('v1.8.33 HEIC: 변환 중 배지', byId('notePhotoPreview').querySelectorAll('.strip-badge').length, 1);
+  eq('v1.8.33 HEIC: 변환 중 배지 없음(v1.8.63)', byId('notePhotoPreview').querySelectorAll('.strip-badge').length, 0);
   eq('v1.8.33 HEIC: 사진 버튼은 열려 있음', byId('notePhotoBtn').disabled, false);
   var img = byId('notePhotoPreview').querySelector('img');
   if (img) img.dispatchEvent({ type: 'error' });
-  eq('v1.8.33 HEIC: 못 그리면 안내 칸으로', byId('notePhotoPreview').querySelectorAll('.strip-wait').length, 1);
+  eq('v1.8.33 HEIC: 못 그리면 칸을 숨김(v1.8.64)', byId('notePhotoPreview').querySelectorAll('.strip-item').length, 0);
   eq('v1.8.33 HEIC: 그림은 감춤', byId('notePhotoPreview').querySelectorAll('img').length, 0);
   app().setNotePhotos([]);
   return __T;

@@ -298,7 +298,7 @@ for _id, _label in [
 ]:
     ok(f'id="{_id}"' in plan_html, f'카카오맵: {_label} ({_id}) — 주말 탭 안')
 ok('placeholder="장소 검색 (예: 성수 카페)"' in html, '카카오맵: 장소 검색 placeholder')
-ok('🗺️ 지도 보기' in html, '카카오맵: 지도 보기 버튼 문구')
+ok('>🗺️ 지도</button>' in html, '카카오맵: 지도 버튼 문구(v1.8.65: 반반 배치라 짧게)')
 ok('aria-controls="planMapWrap"' in html, '카카오맵: 지도 토글 aria-controls')
 
 # SDK는 index.html에 미리 싣지 않고 app.js가 필요할 때만 동적으로 불러온다
@@ -406,7 +406,7 @@ ok('지도 링크 (선택)' not in html and '지도 링크 (선택)' not in app,
 ok('link-btn' not in app and 'link-btn' not in css, 'v1.7.1: 카드의 수동 ↗ 링크 버튼 없음')
 ok('id="planPhoto"' in plan_form and 'id="planPhotoBtn"' in plan_form, 'v1.7.1: 계획 폼의 사진 버튼은 유지(폼 안)')
 ok("it.link" not in app, 'v1.7.1: 카드 렌더링이 link를 참조하지 않음')
-ok('C.placeLink(' in app and '카카오맵' in app and "'🗺️'" in app, 'v1.7.1: 장소 지도 보기(🗺️)·카카오맵 링크 유지')
+ok('C.placeLink(' in app and '카카오맵' in app and "className: 'chip place map-link'" in app, 'v1.7.1: 장소 지도 보기·카카오맵 링크 유지(v1.8.65: 📍 칩이 지도 버튼)')
 ok('map-info-link' in app and '지도에서 보기' in app, 'v1.7.1: 말풍선 카카오맵 링크·지도에서 보기 유지')
 ok('it.place = pl' in core and 'placeLink' in core, 'v1.7.1: core의 place/placeLink 유지')
 ok('it.link = safeLink(raw.link)' in core, 'v1.7.1: core는 기존 link 데이터 정규화 유지(호환)')
@@ -2448,7 +2448,8 @@ ok('function uploadNoteSlot(slot, dataUrl) {' in _app33 and 'slotSettle(slot, sl
    'v1.8.33 app: 변환 뒤 곧바로 업로드까지 이어서 마감')
 ok('function removeNoteSlot(slot) {' in _app33 and 'slot.dropped = true;' in _app33 and 'slotSettle(slot, \'\');' in _app33,
    'v1.8.33 app: 뺀 칸은 늦은 결과를 무시하고 마감')
-ok('function renderNotePhotoStrip() {' in _app33 and "className: 'strip-badge'" in _app33 and 'strip-wait' in _app33,
+# v1.8.63: '변환 중' 배지·흐림을 없앴다 — 그림이 없을 때의 ⏳ 칸(strip-wait)만 남는다.
+ok('function renderNotePhotoStrip() {' in _app33 and "className: 'strip-badge'" not in _app33 and 'strip-wait' in _app33,
    'v1.8.33 app: 변환 중 배지·안내 칸')
 ok('btn.disabled = false;' in _app33[_app33.index('function renderNotePhotoStrip'):_app33.index('function removeNoteSlot')],
    'v1.8.33 app: 변환 중에도 사진 버튼은 활성')
@@ -2471,7 +2472,7 @@ ok('startPendingSend(text, usable, reply);' in _pst and 'detachNoteSlots();' in 
    'v1.8.33 app: 변환 중에 전송해도 막지 않음')
 ok('function photoWaitingTile(idx) {' in _app33 and 'photoWaitingTile(idx)' in _app33,
    'v1.8.33 app: 변환 중인 사진 자리(⏳)')
-ok('.strip-badge {' in css and '.strip-wait {' in css and '.thumb-wait {' in css,
+ok('.strip-badge {' not in css and '.strip-item.converting img { opacity' not in css and '.strip-wait {' in css and '.thumb-wait {' in css,
    'v1.8.33 CSS: 변환 중 배지·안내 칸·빈 자리')
 ok('## 10-28) 사진을 고르면 그 자리에서 보인다 — 선택 즉시 미리보기 · 변환·업로드 비동기 (v1.8.33)' in _README33,
    'v1.8.33 README: 절 제목')

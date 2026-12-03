@@ -15,7 +15,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="도리 보드">
-<link rel="stylesheet" href="styles.css?v=79">
+<link rel="stylesheet" href="styles.css?v=83">
 </head>
 <body>
 <script>
@@ -166,7 +166,11 @@
         <span class="count" id="planCount"></span>
       </div>
 
-      <button type="button" class="btn wide ghost" id="planToggle" style="margin-bottom:10px" aria-expanded="false" aria-controls="planForm">＋ 새 계획 / 맛집 추가</button>
+      <!-- v1.8.65: 추가·지도 버튼을 한 줄에 반반으로 -->
+      <div class="plan-actions">
+        <button type="button" class="btn ghost" id="planToggle" aria-expanded="false" aria-controls="planForm">＋ 추가</button>
+        <button type="button" class="btn ghost" id="planMapToggle" aria-expanded="false" aria-controls="planMapWrap">🗺️ 지도</button>
+      </div>
 
       <form class="form" id="planForm" autocomplete="off" hidden>
         <div class="place-first">
@@ -200,7 +204,6 @@
       </form>
 
       <div class="map-panel">
-        <button type="button" class="btn wide ghost" id="planMapToggle" aria-expanded="false" aria-controls="planMapWrap">🗺️ 지도 보기</button>
         <div class="map-wrap" id="planMapWrap" hidden>
           <p class="map-status" id="planMapStatus" hidden></p>
           <div class="map-canvas" id="planMap" hidden role="region" aria-label="데이트 장소 지도"></div>
@@ -434,7 +437,7 @@
             <b>안드로이드(크롬)</b>: ⋮ → <b>앱 설치</b> · <b>홈 화면에 추가</b><br>
             <b>삼성 인터넷</b>: ≡ 메뉴 → <b>현재 페이지 추가</b> → <b>홈 화면</b>
           </p>
-          <p class="note-text">도리 보드 <span id="appVersionNote">v1.8.61</span> · 오프라인에서도 열립니다.</p>
+          <p class="note-text">도리 보드 <span id="appVersionNote">v1.8.65</span> · 오프라인에서도 열립니다.</p>
         </div>
       </div>
 
@@ -444,7 +447,7 @@
         <div class="card">
           <div class="version-line">
             <span class="version-who" id="myVersionLabel">내 버전 (모고도리):</span>
-            <span class="version-val" id="myVersionValue">v1.8.61</span>
+            <span class="version-val" id="myVersionValue">v1.8.65</span>
           </div>
           <div class="version-line">
             <span class="version-who" id="peerVersionLabel">상대 버전 (도리):</span>
@@ -540,7 +543,7 @@
   </div>
 </div>
 
-<script src="core.js?v=79"></script>
-<script src="app.js?v=79"></script>
+<script src="core.js?v=83"></script>
+<script src="app.js?v=83"></script>
 </body>
 </html>

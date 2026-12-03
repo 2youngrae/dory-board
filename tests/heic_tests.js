@@ -475,10 +475,10 @@ function runPhaseV1844e() {
 
 function checkPhaseV1844e() {
   __T = [];
-  eq('v1.8.44 HEIC 폴백: 그림 대신 기다림 칸', byId('notePhotoPreview').querySelectorAll('.strip-wait').length, 1);
+  eq('v1.8.44 HEIC 폴백: 그림이 없으면 칸을 숨김(v1.8.64)', byId('notePhotoPreview').querySelectorAll('.strip-item').length, 0);
   eq('v1.8.44 HEIC 폴백: 그림 없음', byId('notePhotoPreview').querySelectorAll('img').length, 0);
   eq('v1.8.44 HEIC 폴백: blob 주소를 만들지 않음', __H44.made.length, 0);
-  eq('v1.8.44 HEIC 폴백: 변환 중 배지', byId('notePhotoPreview').querySelectorAll('.strip-badge').length, 1);
+  eq('v1.8.44 HEIC 폴백: 변환 중 배지 없음(v1.8.63)', byId('notePhotoPreview').querySelectorAll('.strip-badge').length, 0);
   releaseHeicAt(0);
   return __T;
 }
@@ -751,7 +751,7 @@ function runPhaseV1845d() {
 
 function checkPhaseV1845d() {
   __T = [];
-  eq('v1.8.45 없는 파일: 그림 대신 기다림 칸', byId('notePhotoPreview').querySelectorAll('.strip-wait').length, 1);
+  eq('v1.8.45 없는 파일: 그림이 없으면 칸을 숨김(v1.8.64)', byId('notePhotoPreview').querySelectorAll('.strip-item').length, 0);
   eq('v1.8.45 없는 파일: 그림 없음', byId('notePhotoPreview').querySelectorAll('img').length, 0);
   eq('v1.8.45 없는 파일: blob 주소를 만들지 않음', __H44.made.length, 0);
   eq('v1.8.45 없는 파일: 본문은 앞·뒤 두 번 읽음', __F45D.reads.filter(function (r) {
@@ -778,7 +778,7 @@ function checkPhaseV1845e() {
   eq('v1.8.45 경계: 꼭 512KB는 본문 한 번만 읽음', __F45E.reads.filter(function (r) {
     return r[1] - r[0] > 16;
   }).length, 1);
-  eq('v1.8.45 경계: JPEG 없으니 기다림 칸', byId('notePhotoPreview').querySelectorAll('.strip-wait').length, 1);
+  eq('v1.8.45 경계: JPEG 없으니 칸을 숨김(v1.8.64)', byId('notePhotoPreview').querySelectorAll('.strip-item').length, 0);
   releaseHeicAt(0);
   try { delete globalThis.HeicTo; } catch (e) { globalThis.HeicTo = undefined; }
   return __T;

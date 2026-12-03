@@ -2732,8 +2732,8 @@ rec('v1.8.42 촬영 사진: ×로 빼면 빈 줄로 돌아감',
 # --- ⑦ 6장이 차 있으면 메뉴 대신 안내 토스트 ---
 c42.eval("CoupleBoardApp._debug.pickNotePhotos([1,2,3,4,5,6].map(function (i) {"
          " return { type: 'image/jpeg', size: 1000 + i }; }));")
-rec('v1.8.42 6장: 미리보기 칸 6개',
-    c42.eval("document.querySelectorAll('#notePhotoPreview .strip-item').length") == 6)
+rec('v1.8.42 6장: 붙인 사진 6장(v1.8.64: 그림이 없는 칸은 화면에 숨기므로 붙인 수로 셈)',
+    c42.eval("CoupleBoardApp._debug.noteStrip().length") == 6)
 c42.eval("document.getElementById('toast').textContent = ''; document.getElementById('notePhotoBtn').click();")
 rec('v1.8.42 6장: 메뉴를 열지 않는다', c42.eval("document.getElementById('notePhotoMenu').hidden") is True)
 rec('v1.8.42 6장: 안내 토스트',
@@ -2743,6 +2743,62 @@ rec('v1.8.42 6장: aria-expanded는 false 그대로',
     c42.eval("document.getElementById('notePhotoBtn').getAttribute('aria-expanded')") == 'false')
 rec('v1.8.42 6장: 카메라 입력은 열지 않는다', c42.eval("globalThis.__CAM42") == 1)
 js(c42, "")
+
+# --- v1.8.62: 사진 미리보기 칸이 업로드 뒤에 깜빡이지 않게 ---
+def strip62(slot_js):
+    return c42.eval("(function () { var s = " + slot_js + "; var r = CoupleBoardApp._debug.strip.showSrc(s);"
+                    " return JSON.stringify({ r: r, shown: s.shown || '' }); })()")
+_s62 = json.loads(strip62("{ src: 'data:image/webp;base64,AAA' }"))
+rec('v1.8.62 미리보기 칸: 처음에는 지금 그림을 그대로', _s62['r'] == 'data:image/webp;base64,AAA', _s62)
+_s62 = json.loads(strip62("{ src: 'https://x.supabase.co/storage/v1/object/public/board-photos/a/b.webp', shown: 'data:image/webp;base64,AAA' }"))
+rec('v1.8.62 미리보기 칸: 업로드 뒤(https)에도 폰에 있는 그림을 계속 보여 줌(다시 받지 않음)',
+    _s62['r'] == 'data:image/webp;base64,AAA', _s62)
+_s62 = json.loads(strip62("{ src: 'data:image/webp;base64,BBB', shown: 'blob:thumb' }"))
+rec('v1.8.62 미리보기 칸: 썸네일 → 고화질은 새 그림을 다 읽기 전까지 지난 그림 유지',
+    _s62['r'] == 'blob:thumb', _s62)
+_s62 = json.loads(strip62("{ src: 'data:image/webp;base64,AAA', shown: 'data:image/webp;base64,AAA', broken: true }"))
+rec('v1.8.62 미리보기 칸: 못 그리는 사진은 그림 없음(대기 칸)', _s62['r'] == '', _s62)
+
+# --- v1.8.63: 미리보기 칸에 '변환 중' 배지·흐림 없음 ---
+c42.eval("CoupleBoardApp._debug.pickNotePhotos([{ type: 'image/jpeg', size: 2048 }]);")
+rec('v1.8.63 미리보기 칸: 변환 중에도 \'변환 중\' 배지가 없다',
+    c42.eval("document.querySelectorAll('#notePhotoPreview .strip-badge').length") == 0,
+    c42.eval("document.getElementById('notePhotoPreview').textContent"))
+rec('v1.8.63 미리보기 칸: 글자로 \'변환 중\'을 보여 주지 않는다',
+    '변환 중' not in c42.eval("document.getElementById('notePhotoPreview').textContent"))
+
+# --- v1.8.64: 그림이 아직 없는 칸은 숨기고, 모래시계도 없다 ---
+c42.eval("CoupleBoardApp._debug.setNotePhotos([]);")
+c42.eval("CoupleBoardApp._debug.pickNotePhotos([{ type: 'image/jpeg', size: 4096 }]);")
+rec('v1.8.64 미리보기 줄: 그림이 아직 없는 칸은 그리지 않는다',
+    c42.eval("document.querySelectorAll('#notePhotoPreview .strip-item').length") == 0)
+rec('v1.8.64 미리보기 줄: 보이는 칸이 없으면 줄도 숨긴다',
+    c42.eval("document.getElementById('notePhotoPreview').hidden") is True)
+rec('v1.8.64 미리보기 줄: 모래시계(⏳)를 그리지 않는다',
+    '⏳' not in c42.eval("document.getElementById('notePhotoPreview').textContent"))
+rec('v1.8.64 붙인 사진 수는 그대로 1장', c42.eval("CoupleBoardApp._debug.noteStrip().length") == 1)
+
+# --- v1.8.65: 데이트 2열 타일 ---
+c42.eval("(function () { var b = CoupleBoardApp._debug.board(); b.plans = ["
+         " { id: 'p1', title: '톤쇼우', when: '', memo: '부산 금정구 금강로 247-10', done: false, createdAt: 3, updatedAt: 3,"
+         "   place: { name: '톤쇼우', address: '부산 금정구 금강로 247-10', lat: 35.2, lng: 129.1 } },"
+         " { id: 'p2', title: '순두부', when: '2026-12-20', memo: '아침 일찍', done: false, createdAt: 2, updatedAt: 2,"
+         "   place: { name: '순두부', address: '강원특별자치도 강릉시 초당순두부길 96', lat: 37.8, lng: 128.9 } },"
+         " { id: 'p3', title: '산책', when: '', memo: '', done: false, createdAt: 1, updatedAt: 1, place: null }];"
+         " CoupleBoardApp._debug.setBoard(b); CoupleBoardApp._debug.setTab('plans'); })();")
+_pl = "document.getElementById('planList')"
+rec('v1.8.65 데이트: 목록이 2열 타일(plan-tiles)', c42.eval(_pl + ".classList.contains('plan-tiles')") is True)
+rec('v1.8.65 데이트: 타일 3개', c42.eval(_pl + ".querySelectorAll('.plan-tile').length") == 3)
+rec('v1.8.65 데이트: 날짜 미정 칩을 붙이지 않는다', '날짜 미정' not in c42.eval(_pl + ".textContent"))
+rec('v1.8.65 데이트: 주소와 같은 메모는 다시 쓰지 않는다', c42.eval(_pl + ".querySelectorAll('.memo-line').length") == 1,
+    c42.eval(_pl + ".textContent"))
+rec('v1.8.65 데이트: 직접 쓴 메모는 보인다', '아침 일찍' in c42.eval(_pl + ".textContent"))
+rec('v1.8.65 데이트: 짧은 주소(광역시)', '📍 부산 금정구' in c42.eval(_pl + ".textContent"))
+rec('v1.8.65 데이트: 짧은 주소(도 아래 시)', '📍 강릉시' in c42.eval(_pl + ".textContent"))
+rec('v1.8.65 데이트: 📍 칩이 지도 버튼(따로 된 🗺️ 버튼 없음)',
+    c42.eval(_pl + ".querySelectorAll('.map-link').length") == 2 and c42.eval(_pl + ".querySelectorAll('.mini-btn').length") == 0)
+rec('v1.8.65 데이트: 추가·지도 버튼이 한 줄에',
+    c42.eval("!!document.querySelector('.plan-actions #planToggle') && !!document.querySelector('.plan-actions #planMapToggle')") is True)
 
 
 fails = [r for r in results if not r['ok']]
