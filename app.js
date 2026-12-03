@@ -22,7 +22,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.8.60';
+  var APP_VERSION = 'v1.8.61';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -3248,7 +3248,8 @@
     view.className = 'sum-view';
     var tx = document.createElement('span');
     tx.className = 'sum-text';
-    tx.textContent = (item.title || '') + (item.label ? ' ' + item.label : '');
+    // v1.8.61: 날짜 미정 데이트는 제목만 보여 준다(예전: '보라시골 날짜 미정').
+    tx.textContent = (item.title || '') + (item.label && !item.undated ? ' ' + item.label : '');
     view.appendChild(tx);
     el.appendChild(view);
     return true;

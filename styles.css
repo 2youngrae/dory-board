@@ -561,8 +561,9 @@ main {
 .repeat-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .repeat-row .remind-label { flex: 0 0 auto; }
 .repeat-row .seg { flex: 1 1 auto; }
-.repeat-pick { display: flex; align-items: center; gap: 8px; }
-.repeat-pick select { flex: 0 0 auto; min-width: 88px; }
+/* v1.8.61: 매달 '날짜' 선택 칸이 카드 밖으로 밀려나 가로 스크롤이 생기던 문제 — 남는 폭에 맞춰 줄어든다. */
+.repeat-pick { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.repeat-pick select { flex: 1 1 auto; min-width: 0; max-width: 100%; }
 .seg.days button { min-width: 34px; padding: 8px 0; }
 .repeat-edit { display: flex; flex-direction: column; gap: 8px; }
 /* 예약 알림 입력줄: ⏰ 알림 (선택) + 날짜·시간 */
@@ -664,6 +665,8 @@ main {
   appearance: none;
 }
 .form textarea { resize: vertical; min-height: 60px; line-height: 1.4; }
+/* v1.8.61: 위 width:100%보다 우선해, 라벨 옆 남는 폭만 차지하게 한다. */
+.form .repeat-pick select { width: auto; }
 .form input:focus, .form textarea:focus, .form select:focus {
   border-color: var(--accent-2);
   background: var(--surface);
