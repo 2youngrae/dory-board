@@ -22,7 +22,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.8.65';
+  var APP_VERSION = 'v1.8.66';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -2236,11 +2236,183 @@
     return setNotePhotoMenu(true);
   }
 
-  /* 📷 사진 촬영 — 메뉴를 닫고 카메라 입력을 연다(capture=environment) */
+  /* 📷 사진 촬영 — v1.8.66: 화면 속 카메라(채팅 위에 아래쪽 창)로 바로 찍는다.
+     카메라를 못 쓰는 브라우저면 예전처럼 카메라 앱(capture=environment 입력)을 연다. */
   function startNoteCamera() {
     closeNotePhotoMenu();
+    if (camSupported()) return openNoteCam();
+    return openCameraApp();
+  }
+
+  function openCameraApp() {
     var input = $id('noteCameraInput');
     if (input) input.click();
+    return false;
+  }
+
+  /* ================= 화면 속 카메라 (v1.8.66) =================
+     getUserMedia로 카메라 화면을 아래쪽 창에 띄운다(채팅은 위에 그대로 보인다).
+     - 셔터: 갤럭시(크롬)는 ImageCapture.takePhoto()로 카메라 최대 해상도 사진을, 그 밖(아이폰 사파리 등)은
+       지금 화면을 그대로 캡처한다. 찍은 사진은 앨범과 같은 길(pickNotePhotos)로 미리보기 칸에 붙고 창은 닫힌다.
+     - 권한을 거절했거나 카메라를 열 수 없으면 창에 이유와 '카메라 앱으로 찍기' 버튼을 보여 준다.
+     - 창을 닫거나, 다른 탭으로 가거나, 앱이 가려지면 카메라를 바로 끈다(배터리·개인정보). */
+  var cam = { stream: null, facing: 'environment', busy: false, token: 0 };
+  var CAM_SHOT_TIMEOUT = 2500;
+
+  function camSupported() {
+    return !!(root.navigator && root.navigator.mediaDevices &&
+      typeof root.navigator.mediaDevices.getUserMedia === 'function');
+  }
+
+  function noteCamOpen() {
+    var s = $id('noteCamSheet');
+    return !!(s && !s.hidden);
+  }
+
+  function camStopStream() {
+    if (cam.stream) {
+      try { cam.stream.getTracks().forEach(function (t) { try { t.stop(); } catch (e) { /* 무시 */ } }); } catch (e2) { /* 무시 */ }
+      cam.stream = null;
+    }
+    var v = $id('noteCamVideo');
+    if (v) { try { v.srcObject = null; } catch (e3) { /* 무시 */ } }
+  }
+
+  function camMessage(text, fallback) {
+    var m = $id('noteCamMsg'), fb = $id('noteCamFallback');
+    if (m) { m.textContent = text || ''; m.hidden = !text; }
+    if (fb) fb.hidden = !fallback;
+  }
+
+  function camStart() {
+    var token = ++cam.token;
+    camStopStream();
+    camMessage('', false);
+    var view = $id('noteCamView');
+    if (view && view.classList) view.classList.toggle('front', cam.facing === 'user');
+    var constraints = {
+      audio: false,
+      video: { facingMode: { ideal: cam.facing }, width: { ideal: 1920 }, height: { ideal: 1440 } }
+    };
+    var p;
+    try { p = root.navigator.mediaDevices.getUserMedia(constraints); } catch (e) { p = Promise.reject(e); }
+    return Promise.resolve(p).then(function (stream) {
+      if (token !== cam.token || !noteCamOpen()) {
+        try { stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) { /* 무시 */ }
+        return false;
+      }
+      cam.stream = stream;
+      var v = $id('noteCamVideo');
+      if (v) {
+        try { v.srcObject = stream; } catch (e2) { /* 무시 */ }
+        try { var pl = v.play && v.play(); if (pl && pl.catch) pl.catch(function () { /* 자동 재생 실패: 무시 */ }); } catch (e3) { /* 무시 */ }
+      }
+      return true;
+    }, function (err) {
+      if (token !== cam.token) return false;
+      var name = String((err && err.name) || '');
+      var denied = name === 'NotAllowedError' || name === 'SecurityError' || name === 'PermissionDeniedError';
+      camMessage(denied
+        ? '카메라 권한이 꺼져 있어요. 휴대폰 설정에서 이 앱의 카메라를 허용하거나, 아래 버튼으로 카메라 앱을 쓰세요.'
+        : '카메라를 열지 못했어요. 아래 버튼으로 카메라 앱을 쓰세요.', true);
+      return false;
+    });
+  }
+
+  function openNoteCam() {
+    var s = $id('noteCamSheet');
+    if (!s) return openCameraApp();
+    if (notePicker.length >= C.NOTE_PHOTOS_MAX) {
+      toast('사진은 한 장에 ' + C.NOTE_PHOTOS_MAX + '장까지 붙일 수 있어요');
+      return false;
+    }
+    s.hidden = false;
+    camLiftChat(true);
+    camStart();
+    return true;
+  }
+
+  /* 카메라 창이 아래쪽을 덮으므로, 채팅 목록 아래에 창 높이만큼 여유를 주고 맨 아래로 내려
+     최근 메시지가 창 바로 위에 보이게 한다(입력줄은 열린 동안 숨긴다 — CSS body.cam-open). */
+  function camLiftChat(on) {
+    var body = document.body, list = $id('noteList'), s = $id('noteCamSheet');
+    if (body && body.classList) body.classList.toggle('cam-open', !!on);
+    if (!list || !list.style) return;
+    if (!on) { list.style.paddingBottom = ''; scrollChatToEnd(); return; }
+    list.style.paddingBottom = '';
+    var vh = root.innerHeight || 0;
+    var sheetTop = (s && s.getBoundingClientRect) ? s.getBoundingClientRect().top : vh;
+    var listBottom = list.getBoundingClientRect ? list.getBoundingClientRect().bottom : vh;
+    var covered = Math.max(0, Math.round(listBottom - sheetTop));
+    if (covered) list.style.paddingBottom = (covered + 8) + 'px';
+    scrollChatToEnd();
+  }
+
+  function closeNoteCam() {
+    cam.token++;
+    cam.busy = false;
+    camStopStream();
+    camMessage('', false);
+    var s = $id('noteCamSheet');
+    var wasOpen = !!(s && !s.hidden);
+    if (s) s.hidden = true;
+    if (wasOpen) camLiftChat(false);
+    return true;
+  }
+
+  function flipNoteCam() {
+    cam.facing = cam.facing === 'environment' ? 'user' : 'environment';
+    return camStart();
+  }
+
+  /* 지금 화면(<video>)을 그대로 JPEG로 */
+  function camGrabFrame() {
+    return new Promise(function (resolve) {
+      var v = $id('noteCamVideo');
+      var w = v && v.videoWidth, hh = v && v.videoHeight;
+      if (!w || !hh || !document.createElement) { resolve(null); return; }
+      var c = document.createElement('canvas');
+      c.width = w;
+      c.height = hh;
+      var ctx = c.getContext && c.getContext('2d');
+      if (!ctx) { resolve(null); return; }
+      try { ctx.drawImage(v, 0, 0, w, hh); } catch (e) { resolve(null); return; }
+      if (typeof c.toBlob === 'function') c.toBlob(function (b) { resolve(b || null); }, 'image/jpeg', 0.92);
+      else resolve(null);
+    });
+  }
+
+  function captureNoteCam() {
+    if (cam.busy || !cam.stream) return Promise.resolve(false);
+    cam.busy = true;
+    var view = $id('noteCamView');
+    if (view && view.classList) { view.classList.remove('shot'); void view.offsetWidth; view.classList.add('shot'); }
+    var track = null;
+    try { track = cam.stream.getVideoTracks()[0] || null; } catch (e) { track = null; }
+    var shot;
+    if (root.ImageCapture && track) {
+      var full;
+      try { full = new root.ImageCapture(track).takePhoto(); } catch (e2) { full = Promise.resolve(null); }
+      shot = withTimeoutOr(full, CAM_SHOT_TIMEOUT, null).then(function (b) {
+        return (b && b.size) ? b : camGrabFrame();
+      });
+    } else {
+      shot = camGrabFrame();
+    }
+    return shot.then(function (blob) {
+      cam.busy = false;
+      if (!blob) { toast('사진을 찍지 못했어요. 다시 해 보세요'); return false; }
+      var file;
+      try { file = new root.File([blob], 'camera-' + Date.now() + '.jpg', { type: 'image/jpeg' }); }
+      catch (e3) { file = blob; }
+      closeNoteCam();
+      pickNotePhotos([file]);
+      return true;
+    }, function () {
+      cam.busy = false;
+      toast('사진을 찍지 못했어요. 다시 해 보세요');
+      return false;
+    });
   }
 
   /* 🖼️ 앨범에서 선택 — 메뉴를 닫고 여러 장 고를 수 있는 입력을 연다 */
@@ -8536,6 +8708,7 @@
     ui.tab = tab;
     // v1.8.16: 다른 탭으로 가면 쪽지 입력 중(탭바 감춤) 상태를 바로 푼다.
     if (tab !== 'notes') setChatTyping(false);
+    if (tab !== 'notes' && noteCamOpen()) closeNoteCam(); // v1.8.66: 다른 탭이면 카메라를 끈다
     if (tab !== 'notes') resetArchiveView(); // v1.8.53: 다시 들어오면 최근 쪽지만
     Array.prototype.forEach.call(document.querySelectorAll('.view'), function (v) { v.classList.remove('active'); });
     var target = $id('view-' + tab);
@@ -9111,6 +9284,11 @@
     /* v1.8.42: 사진 촬영 · 앨범에서 선택 메뉴 */
     var photoCamBtn = $id('notePhotoCamBtn'), photoAlbumBtn = $id('notePhotoAlbumBtn');
     if (photoCamBtn) photoCamBtn.addEventListener('click', startNoteCamera);
+    /* v1.8.66: 화면 속 카메라 버튼 */
+    if ($id('noteCamClose')) $id('noteCamClose').addEventListener('click', closeNoteCam);
+    if ($id('noteCamShutter')) $id('noteCamShutter').addEventListener('click', function () { captureNoteCam(); });
+    if ($id('noteCamFlip')) $id('noteCamFlip').addEventListener('click', function () { flipNoteCam(); });
+    if ($id('noteCamFallback')) $id('noteCamFallback').addEventListener('click', function () { closeNoteCam(); openCameraApp(); });
     if (photoAlbumBtn) photoAlbumBtn.addEventListener('click', startNoteAlbum);
     var photoCamInput = $id('noteCameraInput');
     if (photoCamInput) {
@@ -9469,6 +9647,7 @@
     document.addEventListener('visibilitychange', function () {
       if (document.hidden) {
         rt.hiddenAt = Date.now(); // v1.8.56: 오래 가려졌다 돌아오면 Realtime을 새로 붙인다
+        if (noteCamOpen()) closeNoteCam(); // v1.8.66: 가려지면 카메라를 끈다(배터리·개인정보)
         flushSaveData(); // v1.8.32: 미뤄 둔 저장을 먼저 폰에 쓴다(가려지기 전에)
         rtSendTyping(false); // v1.8.23: 가려지면 '...'를 지운다
         rtUntrackPresence(); // v1.8.24: 가려지면 '접속 중'을 내린다(다른 앱을 쓰는 중이므로)
@@ -9813,6 +9992,15 @@
       },
       strip: { // v1.8.62: 미리보기 칸이 보여 줄 그림
         showSrc: stripShowSrc
+      },
+      cam: { // v1.8.66: 화면 속 카메라
+        open: openNoteCam,
+        close: closeNoteCam,
+        capture: captureNoteCam,
+        flip: flipNoteCam,
+        isOpen: noteCamOpen,
+        supported: camSupported,
+        state: function () { return { facing: cam.facing, streaming: !!cam.stream, busy: cam.busy }; }
       },
       peerUpdate: { // v1.8.60
         state: function () { return { want: peerUpdate.want, tries: peerUpdate.tries, lastAt: peerUpdate.lastAt }; },

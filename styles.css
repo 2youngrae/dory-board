@@ -2163,3 +2163,93 @@ body.chat-typing main { padding-bottom: calc(var(--sab) + 8px); }
   box-shadow: none;
 }
 .plan-tile .thumb.tile-photo img { width: 100%; height: 100%; object-fit: cover; }
+
+/* ---------- 화면 속 카메라 (v1.8.66) ----------
+   채팅은 위에 그대로 보이고, 아래쪽 창(탭바 위)에서 바로 찍는다. 탭바(30)보다 위, 토스트(60)보다 아래. */
+.cam-sheet {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 50;
+  height: min(62vh, 560px);
+  display: flex;
+  flex-direction: column;
+  background: #000;
+  border-radius: 22px 22px 0 0;
+  box-shadow: 0 -8px 30px rgba(0, 0, 0, .45);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+.cam-sheet[hidden] { display: none; }
+body.cam-open .chat-composer, body.cam-open #notePhotoPreview { visibility: hidden; } /* 창 뒤에 가려지는 입력줄은 숨긴다(자리는 유지) */
+.cam-view {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  margin: 10px 10px 0;
+  border-radius: 18px;
+  overflow: hidden;
+  background: #111;
+}
+.cam-view video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.cam-view.front video { transform: scaleX(-1); } /* 앞 카메라는 거울처럼 보여 준다(찍힌 사진은 그대로) */
+.cam-view.shot::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  animation: cam-flash .25s ease-out forwards;
+  pointer-events: none;
+}
+@keyframes cam-flash { from { opacity: .85; } to { opacity: 0; } }
+.cam-msg {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  color: #ddd;
+  font-size: 14px;
+  line-height: 1.5;
+  text-align: center;
+}
+.cam-msg[hidden] { display: none; }
+.cam-fallback {
+  margin: 10px auto 0;
+  padding: 9px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, .3);
+  background: rgba(255, 255, 255, .12);
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+}
+.cam-fallback[hidden] { display: none; }
+.cam-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 14px 28px 18px;
+}
+.cam-btn {
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  border: 0;
+  background: rgba(255, 255, 255, .14);
+  color: #fff;
+  font-size: 20px;
+  display: grid;
+  place-items: center;
+}
+.cam-shutter {
+  width: 70px;
+  height: 70px;
+  border-radius: 50%;
+  border: 5px solid rgba(255, 255, 255, .35);
+  background: #fff;
+  background-clip: padding-box;
+}
+.cam-shutter:active { transform: scale(.94); }

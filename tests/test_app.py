@@ -2800,6 +2800,26 @@ rec('v1.8.65 데이트: 📍 칩이 지도 버튼(따로 된 🗺️ 버튼 없�
 rec('v1.8.65 데이트: 추가·지도 버튼이 한 줄에',
     c42.eval("!!document.querySelector('.plan-actions #planToggle') && !!document.querySelector('.plan-actions #planMapToggle')") is True)
 
+# --- v1.8.66: 화면 속 카메라 ---
+rec('v1.8.66 카메라 창: 처음에는 닫혀 있다', c42.eval("document.getElementById('noteCamSheet').hidden") is True)
+rec('v1.8.66 카메라 창: 셔터·닫기·앞뒤 버튼', c42.eval("!!document.getElementById('noteCamShutter') && !!document.getElementById('noteCamClose') && !!document.getElementById('noteCamFlip')") is True)
+# getUserMedia가 없으면(이 점검 환경) 예전처럼 카메라 앱 입력으로 넘어간다
+c42.eval("globalThis.__CAM66 = 0; document.getElementById('noteCameraInput').click = function () { globalThis.__CAM66++; };"
+         " CoupleBoardApp._debug.setTab('notes'); CoupleBoardApp._debug.setNotePhotos([]);")
+c42.eval("document.getElementById('notePhotoBtn').click(); document.getElementById('notePhotoCamBtn').click();")
+rec('v1.8.66 카메라 기능이 없으면 카메라 앱으로', c42.eval("globalThis.__CAM66") == 1 and c42.eval("document.getElementById('noteCamSheet').hidden") is True)
+# getUserMedia가 있으면 창을 열고, 닫으면 스트림을 멈춘다
+c42.eval("globalThis.__STOP66 = 0; globalThis.navigator = globalThis.navigator || {};"
+         " navigator.mediaDevices = { getUserMedia: function () { return Promise.resolve({ getTracks: function () { return [{ stop: function () { globalThis.__STOP66++; } }]; },"
+         "   getVideoTracks: function () { return []; } }); } };")
+c42.eval("document.getElementById('notePhotoBtn').click(); document.getElementById('notePhotoCamBtn').click();")
+rec('v1.8.66 카메라 창이 열린다', c42.eval("document.getElementById('noteCamSheet').hidden") is False)
+rec('v1.8.66 카메라 창이 열리면 입력줄을 숨긴다(body.cam-open)', c42.eval("document.body.classList.contains('cam-open')") is True)
+rec('v1.8.66 열린 동안 카메라 앱 입력은 쓰지 않는다', c42.eval("globalThis.__CAM66") == 1)
+c42.eval("CoupleBoardApp._debug.setTab('plans');")
+rec('v1.8.66 다른 탭으로 가면 창이 닫힌다', c42.eval("document.getElementById('noteCamSheet').hidden") is True)
+rec('v1.8.66 닫히면 입력줄이 돌아온다', c42.eval("document.body.classList.contains('cam-open')") is False)
+
 
 fails = [r for r in results if not r['ok']]
 native = json.loads(ctx.eval('JSON.stringify(globalThis.__NATIVE_CONFIRM__)'))
