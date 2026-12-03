@@ -3187,6 +3187,12 @@ ok('word-break: keep-all' in css, 'v1.8.76 css: 한글 단어 단위 줄바꿈')
 ok('.bubble.photo.photo-only' in css and "' photo-only'" in app, 'v1.8.76: 사진만 보낸 말풍선 틀 없음')
 ok("setBadge('tabBadgeShopping', c.shopping, 'dot')" in app and '.badge[data-kind="dot"]' in css, 'v1.8.76: 탭 배지 점')
 
+# v1.8.77: 키보드 위 자동완성 띠(크롬 안드로이드)
+ok('type="password"' not in html and 'id="sbKey" class="masked"' in html and 'input.masked { -webkit-text-security: disc;' in css, 'v1.8.77: 비밀번호 칸 없음(키는 점으로 가림)')
+ok('주소 (선택)' not in html and '주소 (선택)' not in app, 'v1.8.77: 입력칸 이름에 "주소" 없음(크롬이 주소 칸으로 보지 않게)')
+import re as _re77
+ok(all('autocomplete=' in t for t in _re77.findall(r'<input\b[^>]*>', html) if 'type="file"' not in t), 'v1.8.77: 입력칸은 모두 autocomplete 지정')
+
 print()
 print(f'{len(fails)} failure(s)')
 sys.exit(1 if fails else 0)

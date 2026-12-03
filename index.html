@@ -15,7 +15,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="도리 보드">
-<link rel="stylesheet" href="styles.css?v=94">
+<link rel="stylesheet" href="styles.css?v=95">
 </head>
 <body>
 <!-- v1.8.76: 아이콘(Lucide, ISC 라이선스 — lucide.dev). 쓰는 것만 넣었다. <svg class="i"><use href="#i-이름"/></svg>로 쓴다. -->
@@ -100,7 +100,7 @@
 
       <form class="form slim" id="shopForm" autocomplete="off">
         <div class="row">
-          <input type="text" id="shopName" placeholder="할 일 (예: 분리수거, 택배 부치기)" maxlength="80" aria-label="할 일" required>
+          <input type="text" id="shopName" placeholder="할 일 (예: 분리수거, 택배 부치기)" maxlength="80" aria-label="할 일" required autocomplete="off">
           <button class="btn primary add" type="submit">추가</button>
         </div>
         <button type="button" class="opt-toggle" id="shopOptToggle" aria-expanded="false" aria-controls="shopOptions">
@@ -115,7 +115,7 @@
             </div>
           </div>
           <div class="row">
-            <input type="text" id="shopMemo" placeholder="메모 (선택) 예: 오늘 밤까지" maxlength="120" aria-label="메모">
+            <input type="text" id="shopMemo" placeholder="메모 (선택) 예: 오늘 밤까지" maxlength="120" aria-label="메모" autocomplete="off">
           </div>
           <div class="row repeat-row">
             <span class="remind-label">🔁 반복 (선택)</span>
@@ -144,7 +144,7 @@
           </div>
           <div class="row remind-row">
             <label class="remind-label" for="shopRemind">⏰ 알림 (선택)</label>
-            <input type="datetime-local" id="shopRemind" aria-label="알림 날짜·시간">
+            <input type="datetime-local" id="shopRemind" aria-label="알림 날짜·시간" autocomplete="off">
           </div>
           <div class="row" id="shopRemindToRow" hidden>
             <span class="remind-label">알림 받을 사람</span>
@@ -205,13 +205,13 @@
           </div>
         </div>
         <div class="row">
-          <input type="text" id="planTitle" placeholder="제목 (예: 남산 산책, 가고 싶은 파스타집)" maxlength="80" aria-label="제목" required>
+          <input type="text" id="planTitle" placeholder="제목 (예: 남산 산책, 가고 싶은 파스타집)" maxlength="80" aria-label="제목" required autocomplete="off">
         </div>
         <div class="row">
-          <input type="date" id="planWhen" aria-label="날짜(선택)">
+          <input type="date" id="planWhen" aria-label="날짜(선택)" autocomplete="off">
         </div>
         <div class="row">
-          <input type="text" id="planMemo" placeholder="메모 / 주소 (선택)" maxlength="200" aria-label="메모">
+          <input type="text" id="planMemo" placeholder="메모 (선택)" maxlength="200" aria-label="메모" autocomplete="off">
         </div>
         <div class="row photo-row">
           <input type="file" id="planPhoto" class="photo-input" accept="image/*,.heic,.heif" hidden>
@@ -251,7 +251,7 @@
 
       <form class="form" id="annForm" autocomplete="off" hidden>
         <div class="row">
-          <input type="text" id="annTitle" placeholder="기념일 이름 (예: 결혼기념일, 생일)" maxlength="80" aria-label="기념일 이름" required>
+          <input type="text" id="annTitle" placeholder="기념일 이름 (예: 결혼기념일, 생일)" maxlength="80" aria-label="기념일 이름" required autocomplete="off">
         </div>
         <div class="row">
           <div class="seg" role="group" aria-label="달력 기준">
@@ -261,7 +261,7 @@
           <button type="button" class="btn small" id="annLeap" aria-pressed="false" hidden>윤달</button>
         </div>
         <div class="row">
-          <input type="date" id="annDate" aria-label="날짜" required>
+          <input type="date" id="annDate" aria-label="날짜" required autocomplete="off">
         </div>
         <p class="lunar-preview" id="annLunarPreview" hidden></p>
         <div class="row">
@@ -442,7 +442,8 @@
             </div>
             <div class="field">
               <label for="sbKey">Anon (public) Key</label>
-              <input type="password" id="sbKey" placeholder="eyJhbGciOiJIUzI1NiIs..." autocomplete="off" spellcheck="false">
+              <!-- v1.8.77: 비밀번호 칸이 화면에 있으면 크롬(안드로이드)이 로그인 화면으로 보고 키보드 위에 비밀번호·카드·주소 띠를 띄웠다 → 글자칸 + 점 가리기 -->
+              <input type="text" id="sbKey" class="masked" placeholder="eyJhbGciOiJIUzI1NiIs..." autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false">
             </div>
             <div class="field">
               <label for="sbRoom">방 코드</label>
@@ -489,7 +490,7 @@
             <b>안드로이드(크롬)</b>: ⋮ → <b>앱 설치</b> · <b>홈 화면에 추가</b><br>
             <b>삼성 인터넷</b>: ≡ 메뉴 → <b>현재 페이지 추가</b> → <b>홈 화면</b>
           </p>
-          <p class="note-text">도리 보드 <span id="appVersionNote">v1.8.76</span> · 오프라인에서도 열립니다.</p>
+          <p class="note-text">도리 보드 <span id="appVersionNote">v1.8.77</span> · 오프라인에서도 열립니다.</p>
         </div>
       </div>
 
@@ -499,7 +500,7 @@
         <div class="card">
           <div class="version-line">
             <span class="version-who" id="myVersionLabel">내 버전 (모고도리):</span>
-            <span class="version-val" id="myVersionValue">v1.8.76</span>
+            <span class="version-val" id="myVersionValue">v1.8.77</span>
           </div>
           <div class="version-line">
             <span class="version-who" id="peerVersionLabel">상대 버전 (도리):</span>
@@ -600,7 +601,7 @@
   </div>
 </div>
 
-<script src="core.js?v=94"></script>
-<script src="app.js?v=94"></script>
+<script src="core.js?v=95"></script>
+<script src="app.js?v=95"></script>
 </body>
 </html>

@@ -22,7 +22,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.8.76';
+  var APP_VERSION = 'v1.8.77';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -6430,7 +6430,7 @@
       body.appendChild(editField('장소 (선택)', placeBox));
       body.appendChild(editField('제목', editInput('editTitle', { value: it.title, maxlength: 80, placeholder: '예: 남산 산책', aria: '제목' })));
       body.appendChild(editField('날짜 (선택)', editInput('editWhen', { type: 'date', value: it.when || '', aria: '날짜' })));
-      body.appendChild(editField('메모 / 주소 (선택)', editInput('editMemo', { value: it.memo, maxlength: 200, placeholder: '예: 오전 10시 출발', aria: '메모' })));
+      body.appendChild(editField('메모 (선택)', editInput('editMemo', { value: it.memo, maxlength: 200, placeholder: '예: 오전 10시 출발', aria: '메모' })));
       body.appendChild(editPhotoField());
     } else if (sec === 'anniversaries') {
       editState.yearly = !!it.yearly;

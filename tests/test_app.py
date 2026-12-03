@@ -3035,6 +3035,10 @@ rec('v1.8.76 왼쪽 탭으로 가면 data-enter=prev', js(c76, "document.getElem
 js(c76, "CoupleBoardApp._debug.setTab('notes');")
 rec('v1.8.76 오른쪽 탭으로 가면 data-enter=next', js(c76, "document.getElementById('view-notes').getAttribute('data-enter')") == 'next')
 
+# --- v1.8.77: 자동완성 띠 없애기 ---
+rec('v1.8.77 Anon Key 칸은 글자칸(점으로 가림)', js(c76, "document.getElementById('sbKey').getAttribute('type')") == 'text'
+    and 'masked' in js(c76, "document.getElementById('sbKey').className"))
+
 
 fails = [r for r in results if not r['ok']]
 native = json.loads(ctx.eval('JSON.stringify(globalThis.__NATIVE_CONFIRM__)'))

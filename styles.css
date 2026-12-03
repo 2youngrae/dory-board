@@ -677,6 +677,8 @@ main {
   appearance: none;
 }
 .form textarea { resize: vertical; min-height: 60px; line-height: 1.4; }
+/* v1.8.77: 비밀번호 칸 대신 글자칸 + 점으로 가리기(크롬 자동완성 띠가 뜨지 않게) */
+input.masked { -webkit-text-security: disc; text-security: disc; }
 /* v1.8.61: 위 width:100%보다 우선해, 라벨 옆 남는 폭만 차지하게 한다. */
 .form .repeat-pick select { width: auto; }
 .form input:focus, .form textarea:focus, .form select:focus {
