@@ -914,6 +914,44 @@
     return out;
   }
 
+  /* ---------- 채팅방 공지 (v1.8.73) ----------
+     채팅 하나를 골라 채팅 맨 위에 고정해 둔다. 보드에는 그 채팅의 id와 그때 글(미리보기)만 담아,
+     원본이 보관함으로 옮겨지거나 지워져도 공지 글은 남는다.
+     내리면 { off: true, updatedAt }만 남겨 다른 폰의 예전 공지가 되살아나지 않게 한다.
+     두 폰의 값은 updatedAt이 늦은 쪽을 남긴다. */
+  var NOTICE_TEXT_MAX = 300;
+  function normNotice(raw) {
+    if (!raw || typeof raw !== 'object') return null;
+    var at = num(raw.updatedAt);
+    if (!(at > 0)) return null;
+    if (raw.off === true) return { off: true, updatedAt: at };
+    var id = str(raw.id).slice(0, 80);
+    // 줄바꿈은 살리고(펼치면 그대로 보이게) 가로 공백·빈 줄만 줄인다
+    var text = str(raw.text).replace(/\r/g, '').replace(/[ \t]+/g, ' ').replace(/\n{3,}/g, '\n\n').trim().slice(0, NOTICE_TEXT_MAX);
+    if (!id || !text) return null;
+    var out = { id: id, text: text, updatedAt: at };
+    if (raw.author) out.author = normUser(raw.author);
+    if (raw.by) out.by = normUser(raw.by);
+    var created = num(raw.createdAt);
+    if (created > 0) out.createdAt = created;
+    return out;
+  }
+  function mergeNotice(a, b) {
+    var A = normNotice(a), B = normNotice(b);
+    if (!A) return B;
+    if (!B) return A;
+    if (B.updatedAt > A.updatedAt) return B;
+    if (A.updatedAt > B.updatedAt) return A;
+    // 같은 시각이면 내림(off)을 우선하고, 그다음은 문자열 비교로 결정적으로
+    if (!!A.off !== !!B.off) return A.off ? A : B;
+    return JSON.stringify(A) >= JSON.stringify(B) ? A : B;
+  }
+  /* 지금 보여 줄 공지(내린 상태면 null) */
+  function activeNotice(board) {
+    var n = normNotice(board && board.notice);
+    return (n && !n.off) ? n : null;
+  }
+
   /* 이 사용자가 마지막으로 읽은 시각(없으면 0) */
   function chatReadAt(board, user) {
     var c = normChatRead(board && board.chatRead);
@@ -975,6 +1013,9 @@
     out.versions = normVersions(raw.versions);
     // 쪽지 읽음 시각(사용자별). 없거나 깨진 값은 빈 값으로 두고 나머지는 살린다.
     out.chatRead = normChatRead(raw.chatRead);
+    // v1.8.73: 채팅방 공지(없으면 키를 두지 않는다 — 예전 보드와 모양이 같게)
+    var notice = normNotice(raw.notice);
+    if (notice) out.notice = notice;
     // v1.8.51: 쪽지 보관 기준 — 이 시각보다 먼저 쓴 쪽지는 서버 보관함에 있다(보드에서 뺀다).
     var before = archiveBefore(raw);
     if (before) {
@@ -1061,6 +1102,9 @@
     merged.versions = mergeVersions(base && base.versions, incoming && incoming.versions);
     // 쪽지 읽음 시각: 사용자별로 더 늦은 값을 남긴다(오래된 기기가 되돌리지 못하게).
     merged.chatRead = mergeChatRead(base && base.chatRead, incoming && incoming.chatRead);
+    // v1.8.73: 채팅방 공지는 늦게 바꾼 쪽
+    var notice = mergeNotice(base && base.notice, incoming && incoming.notice);
+    if (notice) merged.notice = notice;
     // v1.8.51: 보관 기준은 더 늦은 쪽을 남기고, 그보다 먼저 쓴 쪽지는 합친 보드에서 뺀다.
     var before = Math.max(archiveBefore(base), archiveBefore(incoming));
     if (before) {
@@ -1646,6 +1690,9 @@
     LUNAR_LAST_YEAR: LUNAR_LAST_YEAR,
     normChatRead: normChatRead,
     mergeChatRead: mergeChatRead,
+    normNotice: normNotice,
+    mergeNotice: mergeNotice,
+    activeNotice: activeNotice,
     chatReadAt: chatReadAt,
     nextChatRead: nextChatRead,
     latestNoteTs: latestNoteTs,

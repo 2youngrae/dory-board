@@ -660,7 +660,7 @@ assert ctx.eval("document.querySelectorAll('#noteList .msg-swipe-hint').length")
 ctx.eval("CoupleBoardApp._debug.note.openPicker('sv1')")
 assert ctx.eval("document.querySelectorAll('#noteList .msg[data-note-id=\"sv1\"] .msg-menu').length") == 1, 'v1.8.30: 통합 메뉴가 없음'
 assert ctx.eval("document.querySelectorAll('#noteList .msg[data-note-id=\"sv1\"] .react-pick').length") == 5, 'v1.8.30: 이모지가 다섯이 아님'
-assert ctx.eval("document.querySelectorAll('#noteList .msg[data-note-id=\"sv1\"] .msg-act').length") == 2, 'v1.8.30: 수정·삭제가 없음'
+assert ctx.eval("document.querySelectorAll('#noteList .msg[data-note-id=\"sv1\"] [data-act=\"edit\"]').length + document.querySelectorAll('#noteList .msg[data-note-id=\"sv1\"] [data-act=\"delete\"]').length") == 2, 'v1.8.30: 수정·삭제가 없음'
 assert ctx.eval("CoupleBoardApp._debug.note.outside(document.querySelector('#noteList .msg[data-note-id=\"sv1\"] .msg-row'))") is True, 'v1.8.30: 같은 줄 빈 공간이 바깥이 아님'
 ctx.eval("document.dispatchEvent({ type: 'pointerdown', target: document.querySelector('#noteList .msg[data-note-id=\"sv1\"] .msg-row') })")
 assert ctx.eval("CoupleBoardApp._debug.note.pickerOpen() === ''"), 'v1.8.30: 같은 줄 빈 공간을 눌러도 안 닫힘'

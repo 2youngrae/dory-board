@@ -511,6 +511,8 @@ main {
 .item .title { font-weight: 600; word-break: keep-all; overflow-wrap: anywhere; }
 .item .meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 5px; font-size: 12px; color: var(--muted); }
 .item.done .title { text-decoration: line-through; color: var(--muted); }
+/* v1.8.72: 데이트는 다녀온 곳도 다시 봐야 하므로 완료해도 제목(장소)에 빗금을 긋지 않는다(흐린 글자색은 그대로). */
+#planList .item.done .title { text-decoration: none; }
 .item.done { background: var(--surface-2); }
 
 .check {
@@ -1010,6 +1012,29 @@ main {
 }
 .bubble.dragging { transition: none; }
 .bubble .body { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* ---------- v1.8.73: 링크 · 링크 미리보기 카드 ---------- */
+.bubble .msg-link { color: inherit; text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.msg.theirs .bubble .msg-link { color: var(--accent); }
+.bubble.has-link { max-width: 260px; }
+.link-card {
+  display: flex; flex-direction: column;
+  margin-top: 8px; border-radius: 12px; overflow: hidden;
+  background: var(--surface); border: 1px solid var(--line);
+  color: var(--text); text-decoration: none;
+}
+.msg.mine .link-card { border-color: var(--bubble-mine-line); }
+.link-card-img { display: block; width: 100%; height: 130px; object-fit: cover; background: var(--surface-2); } /* 높이 고정: 사진이 늦게 와도 대화가 밀리지 않게 */
+.link-card-text { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px 9px; min-width: 0; }
+.link-card-title {
+  font-weight: 700; font-size: 13.5px; line-height: 1.35;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.link-card-desc {
+  font-size: 12.5px; color: var(--muted); line-height: 1.35;
+  display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+}
+.link-card-site { font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .bubble.photo { padding: 6px; }
 .bubble.photo .body { padding: 4px 6px 2px; }
 .bubble .thumb {
@@ -1040,7 +1065,50 @@ main {
 .bubble .msg-photos + .body { margin-top: 4px; }
 
 /* 입력바: 쪽지 탭 맨 아래에 고정된 채팅 입력줄 */
-.chat-form { flex: none; margin-top: 8px; }
+.chat-form { flex: none; margin-top: 8px; position: relative; /* v1.8.73: 새 메시지 띠의 기준점 */ }
+
+/* ---------- v1.8.73: 새 메시지 띠(위를 보는 동안 상대 쪽지가 오면) ---------- */
+.chat-new-below {
+  position: absolute; left: 50%; bottom: calc(100% + 8px); transform: translateX(-50%);
+  z-index: 5; display: flex; align-items: center; gap: 6px;
+  max-width: min(320px, calc(100% - 24px)); padding: 7px 12px;
+  border-radius: 999px; border: 1px solid var(--line);
+  background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg);
+  font: inherit; font-size: 13px; cursor: pointer;
+}
+.chat-new-below[hidden] { display: none; }
+.chat-new-who { font-weight: 700; flex: none; }
+.chat-new-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.chat-new-arrow { flex: none; color: var(--accent); font-weight: 700; }
+
+/* ---------- v1.8.73: 채팅방 공지 ---------- */
+.chat-notice {
+  flex: none; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 4px;
+  margin: 0 0 8px; padding: 4px 4px 4px 10px;
+  border-radius: 12px; border: 1px solid var(--line);
+  background: var(--surface); box-shadow: var(--shadow);
+}
+.chat-notice[hidden] { display: none; }
+.chat-notice-body {
+  flex: 1 1 0; min-width: 0; display: flex; align-items: flex-start; gap: 8px;
+  padding: 6px 0; border: 0; background: none; color: var(--text);
+  font: inherit; font-size: 13.5px; text-align: left; cursor: pointer;
+}
+.chat-notice-label {
+  flex: none; padding: 1px 7px; border-radius: 6px;
+  background: var(--accent-soft); color: var(--accent); font-size: 12px; font-weight: 700; line-height: 1.5;
+}
+.chat-notice-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.5; }
+.chat-notice.open .chat-notice-text { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow-y: auto; }
+.chat-notice-actions { flex: none; display: flex; align-items: center; gap: 2px; }
+.chat-notice-go {
+  /* 펼쳤을 때 글 아래 오른쪽 줄에 따로(글을 좁히지 않게) */
+  flex: 0 0 100%; margin: 0 0 4px; text-align: right;
+  border: 0; background: none; color: var(--accent); font: inherit; font-size: 12.5px; font-weight: 600;
+  padding: 4px 6px; cursor: pointer; white-space: nowrap;
+}
+.chat-notice-go[hidden] { display: none; }
+.chat-notice-close { width: 32px; height: 32px; font-size: 18px; color: var(--muted); }
 .chat-composer {
   position: relative;   /* v1.8.42: 사진 메뉴(#notePhotoMenu)의 기준점 */
   display: flex;
@@ -1383,7 +1451,7 @@ body.chat-typing main { padding-bottom: calc(var(--sab) + 8px); }
 .react-pick:active { transform: scale(1.15); }
 
 /* v1.8.30: 고르개 옆 작은 액션 칩 — ✏️ 수정 · 🗑️ 삭제 (테마 색만 사용) */
-.msg-actions { display: inline-flex; align-items: center; gap: 4px; }
+.msg-actions { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; } /* v1.8.73: 복사·공지·수정·삭제 네 개가 좁은 화면에서 넘치지 않게 */
 .msg-act {
   display: inline-flex;
   align-items: center;

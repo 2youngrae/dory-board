@@ -5849,13 +5849,15 @@ function runPhaseV1830b() {
   var menu = app().note.menu('w1');
   eq('v1.8.30 메뉴: 통합 메뉴 있음', menu !== null, true);
   eq('v1.8.30 메뉴: 이모지 다섯', menu.querySelectorAll('.react-pick').length, 5);
-  eq('v1.8.30 메뉴: 액션 두 개(수정·삭제)', menu.querySelectorAll('.msg-act').length, 2);
+  eq('v1.8.30 메뉴: 수정·삭제 둘(v1.8.73: 복사·공지도 함께)', (menu.querySelectorAll('[data-act="edit"]').length + menu.querySelectorAll('[data-act="delete"]').length), 2);
+  eq('v1.8.73 메뉴: 내 쪽지는 복사·공지·수정·삭제 넷', menu.querySelectorAll('.msg-act').length, 4);
   // v1.8.69: 상대(도리)가 보낸 쪽지는 반응 고르개만 — 수정·삭제 없음
   eq('v1.8.69 남의 쪽지: 메뉴는 열림', app().note.openPicker('w2'), 'w2');
   var theirMenu = app().note.menu('w2');
   eq('v1.8.69 남의 쪽지: 이모지 다섯', theirMenu.querySelectorAll('.react-pick').length, 5);
-  eq('v1.8.69 남의 쪽지: 수정·삭제 없음', theirMenu.querySelectorAll('.msg-act').length, 0);
-  eq('v1.8.69 남의 쪽지: 액션 줄 없음', theirMenu.querySelector('.msg-actions'), null);
+  eq('v1.8.69 남의 쪽지: 수정·삭제 없음', (theirMenu.querySelectorAll('[data-act="edit"]').length + theirMenu.querySelectorAll('[data-act="delete"]').length), 0);
+  eq('v1.8.73 남의 쪽지: 복사·공지는 있음', theirMenu.querySelectorAll('.msg-act').length, 2);
+  eq('v1.8.69 남의 쪽지: 수정 단추 없음', theirMenu.querySelector('[data-act="edit"]') === null, true);
   app().note.closePicker();
   eq('v1.8.69 남의 쪽지: 수정창 안 열림', app().note.editStart('w2'), false);
   eq('v1.8.69 남의 쪽지: 수정 바 없음', app().note.editBar(), false);

@@ -1860,7 +1860,10 @@ for _needle, _label in [
 
 ok("rtStart(); // v1.8.23: Realtime(브로드캐스트)도 함께 붙여 본다" in app, 'v1.8.23 app: 폴링 시작 때 연결')
 ok("rtStop(); // v1.8.23: Realtime 연결도 함께 끊는다" in app, 'v1.8.23 app: 폴링 정지 때 연결 해제')
-ok("sync.sigs = sig;" in app and "rtSendSync({" in app, 'v1.8.23 app: 저장 성공 시 sync 신호')
+ok("sync.sigs = sig;" in app and "rtSendSync(hint);" in app, 'v1.8.23 app: 저장 성공 시 sync 신호')
+ok("var extra = peerItemsHint(changed, prev, sig);" in app and "applyPeerItems(data, others)" in app,
+   'v1.8.72 app: 바뀐 할 일·데이트·기념일 항목을 신호에 싣고 받아서 합친다')
+ok("#planList .item.done .title { text-decoration: none; }" in css, 'v1.8.72 css: 완료한 데이트는 빗금 없음')
 ok("growNoteText();\n      rtNoteInput();" in app, 'v1.8.23 app: 입력 이벤트에 typing 연결')
 ok("rtSendTyping(false); // v1.8.23: 보냈으니" in app, 'v1.8.23 app: 보내면 typing 끔')
 # 보안: 보드 내용을 Realtime에 싣지 않는다 · 표 직접 접근 없음 · 외부 CDN 없음
@@ -2048,7 +2051,10 @@ ok('var swallowClick = false;' in app, 'v1.8.27 app: 꾹 누른 뒤 click 한 �
 ok('swallowClick = true; // v1.8.26: 손을 뗄 때 오는 click 한 번은 무시' in app, 'v1.8.26 app: 꾹 누르기 발동 때 표시')
 ok('swallowClick = false; // v1.8.26: 새로 누르는 gesture면 꾹 누르기 click 무시는 끝' in app,
    'v1.8.27 app: 새 pointerdown에서 표시 해제')
-ok('if (swallowClick) { swallowClick = false; return; }' in app, 'v1.8.27 app: 그 click 한 번은 바깥 누름으로 보지 않음')
+ok('if (swallowClick) {\n        swallowClick = false;' in app and 'reactOwnerOf(e && e.target) === true' in app,
+   'v1.8.27 app: 그 click 한 번은 바깥 누름으로 보지 않음(v1.8.71: 메뉴 안이면 버튼까지 보내지 않음)')
+ok('closedByThis = !!pressClosedPicker && pressClosedPicker === e;' in app and 'if (closedByThis) return;' in app and 'el.isConnected === false' in app,
+   'v1.8.71 app: 메뉴를 닫은 누름은 꾹 누르기로 치지 않음')
 ok('swallow: function () { return swallowClick; },' in app and 'owner: reactOwnerOf,' in app,
    'v1.8.27 app: 점검용 훅(swallow·owner)')
 ok('.react-picker {' in css and 'display: inline-flex' in css[css.index('.react-picker {'):css.index('.react-picker {') + 420],
@@ -3147,3 +3153,12 @@ print()
 print(f'{len(fails)} failure(s)')
 sys.exit(1 if fails else 0)
 
+
+# v1.8.73: 복사·공지·새 메시지 띠·링크 미리보기
+ok("data-act': 'copy'" in app and "data-act': 'notice'" in app, 'v1.8.73 app: 메뉴에 복사·공지')
+ok('id="noteNotice"' in html and 'id="noteNewBelow"' in html, 'v1.8.73 html: 공지 띠·새 메시지 띠')
+ok("rel: 'noopener noreferrer'" in app or "rel', 'noopener noreferrer'" in app or "'noopener noreferrer'" in app, 'v1.8.73 app: 링크는 noopener')
+_lp = (ROOT/'supabase/functions/link-preview/index.ts').read_text()
+ok("const FN_VERSION = 'v1.8.73'" in _lp, 'v1.8.73 link-preview: 함수 버전')
+ok('ipv4Private' in _lp and "redirect: 'manual'" in _lp and 'MAX_BYTES' in _lp, 'v1.8.73 link-preview: 내부 주소 차단·넘겨주기 검사·크기 제한')
+ok('link-preview' in (ROOT/'CLAUDE.md').read_text(), 'v1.8.73 CLAUDE.md: link-preview 배포 규칙')

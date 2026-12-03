@@ -16,7 +16,7 @@
 
 ## 서버(Supabase) 쪽
 - 프로젝트 ref: `ddzjafiynieshpqrztbc`. SQL은 `schema.sql`의 번호 붙은 절 단위로 실행합니다.
-- Edge Function은 `supabase/functions/<이름>/index.ts` 한 파일씩 배포합니다. `upload-photo`·`push-photo`는 `verify_jwt = false`, 나머지(`notify-room`·`send-due-reminders`·`cleanup-photos`)는 `true`.
+- Edge Function은 `supabase/functions/<이름>/index.ts` 한 파일씩 배포합니다. `upload-photo`·`push-photo`는 `verify_jwt = false`, 나머지(`notify-room`·`send-due-reminders`·`cleanup-photos`·`link-preview`)는 `true`.
 - 운영 서버를 바꾸는 작업(SQL 실행·함수 배포·예약 변경·데이터 삭제)은 사용자 확인을 받은 뒤에 합니다.
 - Supabase 무료 플랜 전송량(월 5GB)을 아낍니다. 보드 JSON에 사진(data URL)이 들어가지 않게 하고, 매분 도는 작업이 큰 데이터를 읽지 않게 합니다.
 

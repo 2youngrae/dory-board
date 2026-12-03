@@ -22,7 +22,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.8.70';
+  var APP_VERSION = 'v1.8.73';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -3311,6 +3311,7 @@
   /* ================= 렌더링 ================= */
   function renderAll() {
     renderHeader();
+    renderNotice(); // v1.8.73: 채팅방 공지
     renderShop();
     renderPlans();
     renderAnn();
@@ -4354,6 +4355,203 @@
   }
 
   /* 쪽지 한 개의 DOM(.msg). renderNotes와 증분 추가·교체가 함께 쓴다. */
+  /* ================= 링크 열기·미리보기 카드 (v1.8.73) =================
+     글 속 http(s) 주소는 누르면 새 창으로 열린다. 첫 주소는 서버 함수 link-preview가 읽어 준
+     제목·설명·대표 사진으로 카드를 그린다. 결과는 이 폰에 저장(최대 200개, 성공 14일·실패 1일)해
+     같은 링크를 다시 묻지 않는다. 함수가 아직 배포되지 않았으면(404) 6시간 동안 묻지 않고 링크만 보여 준다.
+     카드 사진은 그 사이트에서 바로 받는다(Supabase 전송량과 무관). */
+  var LINK_RE = /https?:\/\/[^\s<>"'`]+/gi;
+  var LS_LINK_PREVIEW = 'couple-board:link-preview:v1';
+  var LINK_PREVIEW_FN = 'link-preview';
+  var LINK_CACHE_MAX = 200;
+  var LINK_OK_TTL = 14 * 24 * 3600 * 1000;
+  var LINK_FAIL_TTL = 24 * 3600 * 1000;
+  var LINK_OFF_MS = 6 * 3600 * 1000;
+  var LINK_SESSION_MAX = 40;          // 한 번 켤 때 새로 묻는 링크 수 상한
+  var linkPrev = { cache: null, queue: [], busy: false, asked: 0, offUntil: 0 };
+  function trimLink(u) {
+    var s = String(u || '');
+    // 문장 끝 문장부호·닫는 괄호(여는 괄호가 없을 때)는 주소에서 뺀다
+    for (;;) {
+      var last = s.charAt(s.length - 1);
+      if (/[.,!?;:…'"”’」』>\]]/.test(last)) { s = s.slice(0, -1); continue; }
+      if (last === ')' && (s.split('(').length - 1) < (s.split(')').length - 1)) { s = s.slice(0, -1); continue; }
+      break;
+    }
+    return s;
+  }
+  function linksOf(text) {
+    var out = [], m;
+    LINK_RE.lastIndex = 0;
+    while ((m = LINK_RE.exec(String(text || '')))) {
+      var u = trimLink(m[0]);
+      if (u.length > 10) out.push({ url: u, index: m.index });
+    }
+    return out;
+  }
+  function firstLinkOf(text) {
+    var l = linksOf(text);
+    return l.length ? l[0].url : '';
+  }
+  function linkifyText(text) {
+    var t = String(text || '');
+    var parts = [], pos = 0;
+    linksOf(t).forEach(function (l) {
+      if (l.index > pos) parts.push(t.slice(pos, l.index));
+      parts.push(h('a', {
+        className: 'msg-link', text: l.url,
+        attrs: { href: l.url, target: '_blank', rel: 'noopener noreferrer' }
+      }));
+      pos = l.index + l.url.length;
+    });
+    if (pos < t.length) parts.push(t.slice(pos));
+    return parts;
+  }
+  function linkCache() {
+    if (linkPrev.cache) return linkPrev.cache;
+    var c = {};
+    try { c = JSON.parse(readLS(LS_LINK_PREVIEW) || '{}') || {}; } catch (e) { c = {}; }
+    if (!c || typeof c !== 'object') c = {};
+    linkPrev.cache = c;
+    linkPrev.offUntil = Number(c.__off) || 0;
+    return c;
+  }
+  function linkCacheSave() {
+    var c = linkCache();
+    var keys = Object.keys(c).filter(function (k) { return k !== '__off'; });
+    if (keys.length > LINK_CACHE_MAX) {
+      keys.sort(function (a, b) { return (Number(c[a].t) || 0) - (Number(c[b].t) || 0); });
+      keys.slice(0, keys.length - LINK_CACHE_MAX).forEach(function (k) { delete c[k]; });
+    }
+    c.__off = linkPrev.offUntil || 0;
+    try { writeLS(LS_LINK_PREVIEW, JSON.stringify(c)); } catch (e) { /* 저장 공간이 없으면 다음에 다시 묻는다 */ }
+  }
+  function linkEntry(url) {
+    var e = linkCache()[url];
+    if (!e || typeof e !== 'object') return null;
+    var ttl = e.ok ? LINK_OK_TTL : LINK_FAIL_TTL;
+    if (Date.now() - (Number(e.t) || 0) > ttl) return null;
+    return e;
+  }
+  function safeHttpsUrl(v) {
+    var s = String(v || '');
+    return /^https:\/\/[^\s"'<>]+$/i.test(s) && s.length <= 1000 ? s : '';
+  }
+  function linkCardFor(url, it) {
+    var e = linkEntry(url);
+    if (!e) {
+      if (it && !it._archived) queueLinkPreview(url, Number(it.createdAt) || 0);
+      return null;
+    }
+    if (!e.ok || !(e.title || e.desc)) return null;
+    var img = safeHttpsUrl(e.image);
+    return h('a', {
+      className: 'link-card' + (img ? ' with-img' : ''),
+      attrs: { href: url, target: '_blank', rel: 'noopener noreferrer', 'aria-label': (e.title || url) + ' 링크 열기' }
+    }, [
+      img ? h('img', { className: 'link-card-img', attrs: { src: img, alt: '', loading: 'lazy', referrerpolicy: 'no-referrer' },
+        on: { error: function () { if (this.parentNode) this.parentNode.removeChild(this); } } }) : null,
+      h('span', { className: 'link-card-text' }, [
+        e.title ? h('span', { className: 'link-card-title', text: String(e.title).slice(0, 120) }) : null,
+        e.desc ? h('span', { className: 'link-card-desc', text: String(e.desc).slice(0, 200) }) : null,
+        h('span', { className: 'link-card-site', text: String(e.site || '').slice(0, 60) })
+      ])
+    ]);
+  }
+  function linkPreviewOn() {
+    linkCache();
+    if (!syncConfigured()) return false;
+    if (linkPrev.offUntil && Date.now() < linkPrev.offUntil) return false;
+    if (root.navigator && navigator.onLine === false) return false;
+    return true;
+  }
+  function queueLinkPreview(url, at) {
+    if (!linkPreviewOn()) return false;
+    if (linkPrev.asked >= LINK_SESSION_MAX) return false;
+    for (var i = 0; i < linkPrev.queue.length; i++) if (linkPrev.queue[i].url === url) return false;
+    if (linkPrev.current === url) return false;
+    linkPrev.queue.push({ url: url, at: at || 0 });
+    // 최근 쪽지의 링크부터
+    linkPrev.queue.sort(function (a, b) { return b.at - a.at; });
+    setTimeout(runLinkQueue, 0);
+    return true;
+  }
+  function runLinkQueue() {
+    if (linkPrev.busy || !linkPrev.queue.length) return;
+    if (!linkPreviewOn() || linkPrev.asked >= LINK_SESSION_MAX) { linkPrev.queue = []; return; }
+    var job = linkPrev.queue.shift();
+    linkPrev.busy = true;
+    linkPrev.current = job.url;
+    linkPrev.asked += 1;
+    fetchJSON(sbBase() + '/functions/v1/' + LINK_PREVIEW_FN, {
+      method: 'POST', headers: sbHeaders(), body: JSON.stringify({ url: job.url })
+    }, 8000).then(function (res) {
+      if (res && res.status === 404) { // 함수가 아직 없다
+        linkPrev.offUntil = Date.now() + LINK_OFF_MS;
+        linkPrev.queue = [];
+        linkCacheSave();
+        return;
+      }
+      var d = (res && res.ok && res.data) || null;
+      var ok = !!(d && d.ok);
+      linkCache()[job.url] = ok
+        ? { t: Date.now(), ok: true, title: String(d.title || '').slice(0, 120), desc: String(d.desc || '').slice(0, 200),
+            image: safeHttpsUrl(d.image), site: String(d.site || '').slice(0, 60) }
+        : { t: Date.now(), ok: false };
+      linkCacheSave();
+      if (ok) paintLinkNotes(job.url);
+    }, function () {
+      linkCache()[job.url] = { t: Date.now(), ok: false };
+      linkCacheSave();
+    }).then(function () {
+      linkPrev.busy = false;
+      linkPrev.current = '';
+      setTimeout(runLinkQueue, 0);
+    });
+  }
+  /* 미리보기가 도착하면 그 링크가 든 말풍선만 다시 그린다(맨 아래를 보고 있었으면 맨 아래 유지). */
+  function paintLinkNotes(url) {
+    if (ui.tab !== 'notes') return 0;
+    var atEnd = chatAtEnd();
+    var n = 0;
+    (board.notes || []).forEach(function (it) {
+      if (!it || it.deleted || !it.text || firstLinkOf(it.text) !== url) return;
+      chatKeepScroll = true;
+      try { if (paintNoteNode(it)) n++; } finally { chatKeepScroll = false; }
+    });
+    if (n && atEnd) scrollChatToEnd();
+    return n;
+  }
+
+  /* ================= 새 메시지 ↓ (v1.8.73) =================
+     위로 올려 지난 대화를 보는 동안 상대 쪽지가 오면 입력줄 위에 '새 메시지' 띠를 띄운다.
+     누르면 맨 아래로 내려가고, 직접 맨 아래까지 내려가도 사라진다. */
+  function showNewBelow(item) {
+    var btn = $id('noteNewBelow');
+    if (!btn || !item) return false;
+    if (ui.tab !== 'notes') return false;
+    if (chatAtEnd()) return false;
+    var who = $id('noteNewBelowWho'), txt = $id('noteNewBelowText');
+    if (who) who.textContent = String(item.author || '');
+    if (txt) txt.textContent = notePreviewText(item, 30) || '새 메시지';
+    btn.hidden = false;
+    ui.newBelow = String(item.id || '');
+    return true;
+  }
+  function hideNewBelow() {
+    var btn = $id('noteNewBelow');
+    if (btn) btn.hidden = true;
+    ui.newBelow = '';
+  }
+  function latestPeerNote(b) {
+    var best = null;
+    ((b || board).notes || []).forEach(function (it) {
+      if (!it || it.deleted || it.author === cfg.user) return;
+      if (!best || (Number(it.createdAt) || 0) > (Number(best.createdAt) || 0)) best = it;
+    });
+    return best;
+  }
+
   function noteItemNode(it) {
     var mine = it.author === cfg.user;
     var other = OTHER[cfg.user] || '';
@@ -4394,8 +4592,14 @@
         : photoWaitingTile(0);
       bubbleKids.push((!live && photos[0]) ? applyPhotoPlaceholder(one, photoPlaceholderOf(it.id, 0)) : one); // v1.8.55
     }
-    if (it.text) bubbleKids.push(h('div', { className: 'body', text: it.text }));
-    var bubble = h('div', { className: 'bubble' + (photos.length ? ' photo' : '') }, bubbleKids);
+    // v1.8.73: 글 속 링크는 누르면 열리고, 첫 링크는 미리보기 카드(제목·사진)를 말풍선 안에 붙인다.
+    var link = it.text ? firstLinkOf(it.text) : '';
+    if (it.text) bubbleKids.push(link
+      ? h('div', { className: 'body' }, linkifyText(it.text))
+      : h('div', { className: 'body', text: it.text }));
+    var card = link ? linkCardFor(link, it) : null;
+    if (card) bubbleKids.push(card);
+    var bubble = h('div', { className: 'bubble' + (photos.length ? ' photo' : '') + (card ? ' has-link' : '') }, bubbleKids);
     /* v1.8.20: 꾹 누르면(0.45초) 이 쪽지의 이모지 고르개가 열린다.
        v1.8.30: 좌우로 밀면 답장 — 미는 동안 뒤에 ↩ 힌트가 보이도록 말풍선을 감싼다.
        v1.8.33: 아직 보드에 없는 전송 준비 중인 말풍선은 메뉴·답장을 달지 않는다. */
@@ -5177,19 +5381,29 @@
               on: { click: function () { setNoteReaction(it.id, e); } }
             });
           })),
-        // v1.8.69: 수정·삭제는 내가 보낸 쪽지에만. 상대 쪽지는 반응 고르개만 뜬다.
-        isMyNote(it) ? h('div', { className: 'msg-actions' }, [
+        /* v1.8.73: 복사(글이 있을 때)·공지는 누구 쪽지든, 수정·삭제는 내가 보낸 쪽지에만(v1.8.69). */
+        h('div', { className: 'msg-actions' }, [
+          it.text ? h('button', {
+            className: 'msg-act act-copy', text: '복사',
+            attrs: { type: 'button', 'data-act': 'copy', 'aria-label': '채팅 글 복사' },
+            on: { click: function () { copyNoteFromMenu(it.id); } }
+          }) : null,
           h('button', {
+            className: 'msg-act act-notice', text: noticeIsNote(it.id) ? '공지 내리기' : '공지',
+            attrs: { type: 'button', 'data-act': 'notice', 'aria-label': noticeIsNote(it.id) ? '공지 내리기' : '채팅방 공지로 올리기' },
+            on: { click: function () { noticeFromMenu(it.id); } }
+          }),
+          isMyNote(it) ? h('button', {
             className: 'msg-act act-edit', text: '수정', // v1.8.70: 이모지 없이
             attrs: { type: 'button', 'data-act': 'edit', 'aria-label': '채팅 수정' },
             on: { click: function () { editNoteFromMenu(it.id); } }
-          }),
-          h('button', {
+          }) : null,
+          isMyNote(it) ? h('button', {
             className: 'msg-act act-delete', text: '삭제',
             attrs: { type: 'button', 'data-act': 'delete', 'aria-label': '채팅 삭제' },
             on: { click: function () { deleteNoteFromMenu(it.id); } }
-          })
-        ]) : null
+          }) : null
+        ])
       ]));
     }
     return wrap;
@@ -5292,6 +5506,73 @@
   }
 
   /* 통합 메뉴의 🗑️ 삭제 — 메뉴를 닫고 확인창(커스텀 모달)을 띄운다. */
+  /* ---- v1.8.73: 메뉴의 복사 ---- */
+  function copyNoteFromMenu(id) {
+    if (ui.reactOpen) closeReactPicker();
+    var it = findItem('notes', id);
+    var text = String((it && it.text) || '');
+    if (!text) return false;
+    copyText(text).then(function () { toast('복사했어요'); }, function () { toast('복사하지 못했어요'); });
+    return true;
+  }
+
+  /* ---- v1.8.73: 채팅방 공지 ---- */
+  function noticeIsNote(id) {
+    var n = C.activeNotice(board);
+    return !!n && String(n.id) === String(id);
+  }
+  function noticeFromMenu(id) {
+    if (ui.reactOpen) closeReactPicker();
+    if (noticeIsNote(id)) return clearNotice();
+    var it = findItem('notes', id);
+    if (!it) return false;
+    var text = String(it.text || '').trim() || notePreviewText(it, 60);
+    if (!text) return false;
+    return setNotice({ id: String(it.id), text: text, author: it.author, by: cfg.user, createdAt: it.createdAt, updatedAt: Date.now() });
+  }
+  function setNotice(raw) {
+    var n = C.normNotice(raw);
+    if (!n) return false;
+    board.notice = n;
+    ui.noticeOpen = false;
+    renderNotice();
+    commit({ immediate: true, light: true });
+    toast(n.off ? '공지를 내렸어요' : '공지로 올렸어요');
+    return true;
+  }
+  function clearNotice() {
+    if (!C.activeNotice(board)) return false;
+    return setNotice({ off: true, updatedAt: Date.now() });
+  }
+  function renderNotice() {
+    var bar = $id('noteNotice');
+    if (!bar) return;
+    var n = C.activeNotice(board);
+    bar.hidden = !n;
+    if (!n) { ui.noticeOpen = false; return; }
+    var txt = $id('noteNoticeText');
+    if (txt) txt.textContent = n.text;
+    bar.classList.toggle('open', !!ui.noticeOpen);
+    var openBtn = $id('noteNoticeOpen');
+    if (openBtn) openBtn.setAttribute('aria-expanded', ui.noticeOpen ? 'true' : 'false');
+    var go = $id('noteNoticeGo');
+    if (go) go.hidden = !(ui.noticeOpen && findItem('notes', n.id));
+  }
+  function toggleNotice() {
+    if (!C.activeNotice(board)) return false;
+    ui.noticeOpen = !ui.noticeOpen;
+    renderNotice();
+    return ui.noticeOpen;
+  }
+  function confirmClearNotice() {
+    if (!C.activeNotice(board)) return Promise.resolve(false);
+    return showConfirm({
+      title: '공지를 내릴까요?',
+      message: '채팅 맨 위의 공지가 두 사람 화면에서 모두 사라져요. 채팅은 그대로예요.',
+      confirmText: '내리기'
+    }).then(function (ok) { return ok ? clearNotice() : false; });
+  }
+
   function deleteNoteFromMenu(id) {
     if (ui.reactOpen) closeReactPicker();
     if (!isMyNote(findItem('notes', id))) return false;
@@ -5410,6 +5691,7 @@
      그 click을 바깥 누름으로 오해해 열자마자 닫히지 않도록, 꾹 누르기가 발동한 gesture의 click
      한 번만 건너뛴다(다음 pointerdown에서 다시 켜 둔다 — 진짜 바깥 누름은 그대로 닫힌다). */
   var swallowClick = false;
+  var pressClosedPicker = null; // v1.8.71: 열린 반응 메뉴를 닫은 누름(pointerdown 이벤트)
   /* v1.8.30: 스와이프로 손을 뗀 직후의 click(사진 크게 보기 등)도 한 번은 무시한다. */
   var swipeAteClick = false;
 
@@ -5457,6 +5739,7 @@
     if (!el || !el.addEventListener) return;
     var timer = 0, sx = 0, sy = 0, held = false;
     var dragging = false, dx = 0;
+    var closedByThis = false; // v1.8.71: 이 누름이 열린 메뉴를 닫았는지
     function stop() {
       if (timer) { clearTimeout(timer); timer = 0; }
       held = false;
@@ -5470,12 +5753,20 @@
       dx = 0;
       resetSwipe(el);
       held = true;
+      /* v1.8.71: 메뉴가 열린 채 다른 말풍선을 누르면, 문서 쪽(capture)이 먼저 메뉴를 닫고
+         목록을 다시 그려 이 말풍선 노드가 바뀐다. 손을 떼도 옛 노드에는 pointerup이 오지 않아
+         타이머가 남고, 0.45초 뒤 짧게 탭한 쪽지의 메뉴가 다시 떴다. 메뉴를 닫은 누름은
+         꾹 누르기로 치지 않는다(카톡처럼 바깥 탭은 닫기만). */
+      closedByThis = !!pressClosedPicker && pressClosedPicker === e; // 같은 누름(같은 이벤트)일 때만
       sx = Number(ev.clientX) || 0;
       sy = Number(ev.clientY) || 0;
       timer = setTimeout(function () {
         timer = 0;
         if (!held) return;
         held = false;
+        if (closedByThis) return;              // v1.8.71: 메뉴를 닫은 누름
+        if (el.isConnected === false) return;  // v1.8.71: 다시 그려져 화면에서 빠진 옛 말풍선
+
         swallowClick = true; // v1.8.26: 손을 뗄 때 오는 click 한 번은 무시
         openReactPicker(id);
       }, LONGPRESS_MS);
@@ -5553,6 +5844,15 @@
   }
 
   /* 고르개 바깥을 누르면 즉시 닫는다(고르개·그 쪽지 자체를 누른 것은 제외). */
+  function insideLink(node) {
+    var n = node;
+    while (n && n !== document) {
+      if (n.tagName && String(n.tagName).toUpperCase() === 'A') return true;
+      n = n.parentNode;
+    }
+    return false;
+  }
+
   function outsideReactPicker(node) {
     var owner = reactOwnerOf(node);
     if (owner === true) return false;
@@ -6625,6 +6925,103 @@
     }
     return n + ':' + at;
   }
+  /* ---- v1.8.72: 할 일·데이트·기념일도 바뀐 항목만 실어 보내기 ----
+     예전에는 이 세 구간이 바뀌면 '바뀌었어' 신호만 가고, 상대 폰은 보드 전체(약 45KB)를
+     서버에서 다시 내려받았다(Supabase 전송량). 이제 저장 신호에 바뀐 항목(지움 표시 포함)과
+     그 구간의 지문(개수:마지막 updatedAt)을 함께 싣는다. 받는 쪽은 항목을 합친 뒤 지문이
+     같으면 내려받기를 건너뛰고, 하나라도 다르면 예전처럼 전체 동기화한다(정확성 우선). */
+  var PEER_ITEM_SECS = ['shopping', 'plans', 'anniversaries'];
+  var PEER_ITEMS_MAX = 30;          // 한 신호에 싣는 항목 수 상한(넘으면 예전처럼 전체 동기화)
+  var PEER_ITEMS_MAX_CHARS = 48000; // 실을 항목 JSON 길이 상한(Realtime 메시지 크기 여유)
+  function sigAt(sig) {
+    var m = /:(\d+)$/.exec(String(sig || ''));
+    return m ? Number(m[1]) : -1;
+  }
+  function itemHasLocalPhoto(it) {
+    if (!it) return false;
+    if (photoUploadable(it.photo) || isBlobUrl(it.photo)) return true;
+    return Array.isArray(it.photos) && it.photos.some(function (src) { return photoUploadable(src) || isBlobUrl(src); });
+  }
+  /* 지난번 올린 뒤 바뀐 항목(updatedAt이 그때의 마지막 값보다 늦은 것). 실을 수 없으면 null. */
+  function changedItemsOf(sec, prevSig) {
+    var since = sigAt(prevSig);
+    if (since < 0) return null;
+    var out = [];
+    var list = board[sec] || [];
+    for (var i = 0; i < list.length; i++) {
+      var it = list[i];
+      if (!it || !it.id) continue;
+      if (!((Number(it.updatedAt) || 0) > since)) continue;
+      if (itemHasLocalPhoto(it)) return null; // 아직 Storage에 안 올라간 사진은 싣지 않는다
+      out.push(it);
+    }
+    return out;
+  }
+  function peerItemsHint(changed, prev, sig) {
+    if (!prev) return null;
+    var items = {}, sigs = {}, n = 0, any = false;
+    for (var i = 0; i < changed.length; i++) {
+      var sec = changed[i];
+      if (PEER_ITEM_SECS.indexOf(sec) < 0) continue;
+      var list = changedItemsOf(sec, prev[sec]);
+      if (!list) return null;
+      n += list.length;
+      if (n > PEER_ITEMS_MAX) return null;
+      items[sec] = list;
+      sigs[sec] = sig[sec];
+      any = true;
+    }
+    if (!any) return null;
+    try { if (JSON.stringify(items).length > PEER_ITEMS_MAX_CHARS) return null; } catch (e) { return null; }
+    return { items: items, sigs: sigs };
+  }
+  /* 받은 항목을 내 보드에 합치고, 바뀐 구간의 지문이 보낸 쪽과 같은지 본다. */
+  function applyPeerItems(data, secs) {
+    if (!secs.length) return true;
+    var items = data && data.items, sigs = data && data.sigs;
+    if (!items || typeof items !== 'object' || !sigs || typeof sigs !== 'object') return false;
+    var part = {}, i;
+    for (i = 0; i < secs.length; i++) {
+      var sec = secs[i];
+      if (PEER_ITEM_SECS.indexOf(sec) < 0) return false;
+      if (!Array.isArray(items[sec]) || typeof sigs[sec] !== 'string') return false;
+      if (items[sec].length > PEER_ITEMS_MAX) return false;
+      part[sec] = items[sec];
+    }
+    var before = {};
+    PEER_ITEM_SECS.forEach(function (k) { before[k] = sectionSig(board[k]); });
+    var merged = C.mergeBoards(board, part);
+    var touched = PEER_ITEM_SECS.some(function (k) { return sectionSig(merged[k]) !== before[k]; });
+    if (touched) {
+      // 쪽지·읽음 등 다른 값은 지금 보드 그대로 둔다(받은 세 구간만 바꿔 끼운다).
+      PEER_ITEM_SECS.forEach(function (k) { board[k] = merged[k]; });
+      saveDataSoon();
+      renderShop(); renderPlans(); renderAnn();
+      renderSummary(); renderBadges();
+      if (ui.galleryOpen) renderGallery();
+      peerItems.applied += 1;
+    }
+    for (i = 0; i < secs.length; i++) {
+      if (sectionSig(board[secs[i]]) !== sigs[secs[i]]) return false;
+    }
+    return true;
+  }
+  var peerItems = { applied: 0, covered: 0, fallback: 0 };
+  /* v1.8.73: 신호에 실려 온 채팅방 공지를 합친다. 합친 값이 보낸 값과 같아야 '맞춤'이다. */
+  function applyPeerNotice(data) {
+    if (!data || !Object.prototype.hasOwnProperty.call(data, 'notice')) return false;
+    var theirs = C.normNotice(data.notice);
+    if (!theirs) return false;
+    var before = noticeSig(board);
+    var merged = C.mergeNotice(board.notice, theirs);
+    if (merged) board.notice = merged;
+    if (noticeSig(board) !== before) {
+      saveDataSoon();
+      renderNotice();
+    }
+    return noticeSig(board) === noticeSig({ notice: theirs });
+  }
+
   function notesAtOf(list) {
     var at = 0;
     for (var i = 0; i < (list || []).length; i++) {
@@ -6641,8 +7038,13 @@
     return {
       shopping: sectionSig(b && b.shopping), plans: sectionSig(b && b.plans),
       anniversaries: sectionSig(b && b.anniversaries), notes: sectionSig(notes),
-      notesAt: notesAtOf(notes), noteCount: notes.length
+      notesAt: notesAtOf(notes), noteCount: notes.length,
+      notice: noticeSig(b) // v1.8.73: 채팅방 공지
     };
+  }
+  function noticeSig(b) {
+    var n = C.normNotice(b && b.notice);
+    return n ? (n.off ? 'off:' : n.id + ':') + n.updatedAt : '';
   }
 
   /* v1.8.48: 충돌 감지 저장.
@@ -6692,7 +7094,9 @@
     var sig = boardSigs(board);
     var prev = sync.sigs;
     var changed = [];
-    ['shopping', 'plans', 'anniversaries', 'notes'].forEach(function (k) {
+    ['shopping', 'plans', 'anniversaries', 'notes', 'notice'].forEach(function (k) {
+      // v1.8.73: 공지는 실제로 바뀌었을 때만(처음 올릴 때 공지가 없으면 넣지 않는다)
+      if (k === 'notice' && ((!prev && !sig.notice) || (prev && prev.notice === undefined))) return;
       if (!prev || prev[k] !== sig[k]) changed.push(k);
     });
     /* v1.8.37: 네 구간이 그대로면 읽음 시각(chatRead)·버전처럼 '상대가 이미 아는 값'만 바뀐 저장이다.
@@ -6708,10 +7112,14 @@
         sync.sigs = sig;
         sync.dirty = false;
         sync.readPending = false; // v1.8.37: 읽음 시각도 함께 올라갔다
-        rtSendSync({
+        var hint = {
           changed: changed, notesAt: sig.notesAt, noteCount: sig.noteCount,
           stamp: pushedStamp(res), readOnly: readOnly
-        });
+        };
+        var extra = peerItemsHint(changed, prev, sig); // v1.8.72: 바뀐 할 일·데이트·기념일 항목
+        if (extra) { hint.items = extra.items; hint.sigs = extra.sigs; }
+        if (changed.indexOf('notice') >= 0) hint.notice = board.notice || null; // v1.8.73
+        rtSendSync(hint);
       }
       return res;
     });
@@ -6837,9 +7245,15 @@
       var merged = C.mergeBoards(board, remote);
       var mergedFp = C.boardFingerprint(merged);
       if (mergedFp !== C.boardFingerprint(board)) {
+        var peerBefore = latestPeerNote(board); // v1.8.73: 새로 온 상대 쪽지가 있는지
+        var wasAtEnd = chatAtEnd();
         board = merged;
         saveData();
         renderAll();
+        var peerAfter = latestPeerNote(board);
+        if (!wasAtEnd && peerAfter && (!peerBefore || (Number(peerAfter.createdAt) || 0) > (Number(peerBefore.createdAt) || 0))) {
+          showNewBelow(peerAfter);
+        }
       }
       // v1.8.34: 새 기기·방에서 처음 받았거나 예전 앱이 버전을 지웠다면 내 버전을 다시 적는다
       //   (이미 같으면 아무 일도 하지 않는다 → 매번 push하지 않는다).
@@ -7634,10 +8048,22 @@
        받을 것이 없다 — 읽음 신호는 이미 WebSocket으로 받았다. */
     if (data.readOnly === true) {
       if (hasUnreadMine()) return false;
-    } else if (!(Array.isArray(changed) && changed.length === 1 && changed[0] === 'notes')) return false;
+    } else {
+      if (!Array.isArray(changed) || !changed.length) return false;
+      // v1.8.72: 쪽지 말고 바뀐 구간(할 일·데이트·기념일)은 실려 온 항목으로 맞춰 본다.
+      var others = changed.filter(function (k) { return k !== 'notes' && k !== 'notice'; });
+      // v1.8.73: 공지는 신호에 실린 값으로 맞춘다(없으면 예전처럼 전체 동기화).
+      if (changed.indexOf('notice') >= 0 && !applyPeerNotice(data)) { peerItems.fallback += 1; return false; }
+      if (others.length) {
+        if (!applyPeerItems(data, others)) { peerItems.fallback += 1; return false; }
+      }
+    }
     var at = Number(data.notesAt) || 0;
     var n = Number(data.noteCount);
-    if (!at || !isFinite(n) || n < 0) return false;
+    /* v1.8.72: 쪽지가 바뀌지 않은 저장(할 일·데이트·기념일만)은 쪽지가 하나도 없어도(at = 0)
+       개수·시각만 같으면 된다. 쪽지가 바뀐 저장·읽음 저장은 예전처럼 at이 있어야 한다. */
+    var notesTouched = data.readOnly === true || (Array.isArray(changed) && changed.indexOf('notes') >= 0);
+    if ((notesTouched && !at) || !isFinite(n) || n < 0) return false;
     var mine = boardSigs(board);
     if (mine.noteCount !== n) return false;
     if (mine.notesAt < at) return false;
@@ -7647,6 +8073,7 @@
       sync.lastRemoteAt = stampKey(stamp);
       sync.lastRemoteRoom = roomCode();
     }
+    if (data.items) peerItems.covered += 1; // v1.8.72: 항목만으로 맞춰 내려받기를 건너뜀
     return true;
   }
 
@@ -7709,6 +8136,7 @@
       if (!painted) renderNotes();
     } finally { chatKeepScroll = false; }
     if (preview && atEnd) scrollChatToEnd(); // 미리보기 자리에서 커진 말풍선도 끝까지 보이게
+    if (!atEnd && !existing) showNewBelow(item); // v1.8.73: 위를 보고 있었으면 '새 메시지' 띠
     renderBadges();
     renderSummary();
     if (ui.galleryOpen) renderGallery();
@@ -8798,6 +9226,7 @@
     if (tab !== ui.tab) ui.lastTab = ui.tab; // 설정에서 Escape로 돌아갈 곳
     // v1.8.31: 채팅을 떠나면 미니 수정창은 접는다(저장하지 않은 글은 버린다).
     if (tab !== 'notes' && noteEditOpen()) closeNoteEdit();
+    if (tab !== 'notes') hideNewBelow(); // v1.8.73
     // v1.8.42: 다른 탭으로 가면 사진 붙이기 메뉴도 접는다.
     if (tab !== 'notes' && notePhotoMenuOpen()) closeNotePhotoMenu();
     ui.tab = tab;
@@ -9316,10 +9745,25 @@
     root.addEventListener('resize', function () { syncViewportHeight(); });
     root.addEventListener('orientationchange', function () { syncViewportHeight(); });
     syncViewportHeight();
+    // v1.8.73: 채팅방 공지 · 새 메시지 띠
+    if ($id('noteNoticeOpen')) $id('noteNoticeOpen').addEventListener('click', toggleNotice);
+    if ($id('noteNoticeClose')) $id('noteNoticeClose').addEventListener('click', confirmClearNotice);
+    if ($id('noteNoticeGo')) $id('noteNoticeGo').addEventListener('click', function () {
+      var n = C.activeNotice(board);
+      if (!n) return;
+      ui.noticeOpen = false;
+      renderNotice();
+      scrollToNote(n.id);
+    });
+    if ($id('noteNewBelow')) $id('noteNewBelow').addEventListener('click', function () {
+      hideNewBelow();
+      scrollChatToEnd();
+    });
     var chatBox = $id('noteList');
     if (chatBox && chatBox.addEventListener) {
       chatBox.addEventListener('scroll', function () {
         if (chatTypingOn()) typingNearEnd = chatAtEnd();
+        if (ui.newBelow && chatAtEnd()) hideNewBelow(); // v1.8.73
         onChatScrollArchive(); // v1.8.52: 맨 위 근처면 이전 대화를 불러온다
       }, { passive: true });
     }
@@ -9652,8 +10096,10 @@
     document.addEventListener('pointerdown', function (e) {
       swallowClick = false; // v1.8.26: 새로 누르는 gesture면 꾹 누르기 click 무시는 끝
       swipeAteClick = false; // v1.8.30: 같은 식으로 스와이프 click 무시도 새 누름에서 끝
+      pressClosedPicker = null; // v1.8.71: 이 누름이 메뉴를 닫는지(말풍선 꾹 누르기가 읽는다)
       if (!ui.reactOpen) return;
       if (!outsideReactPicker(e && e.target)) return;
+      pressClosedPicker = e || null;
       closeReactPicker();
     }, true);
     document.addEventListener('click', function (e) {
@@ -9665,7 +10111,19 @@
         return;
       }
       // v1.8.26: 꾹 누른 손가락을 떼며 생긴 click 한 번은 누른 곳으로 치지 않는다.
-      if (swallowClick) { swallowClick = false; return; }
+      if (swallowClick) {
+        swallowClick = false;
+        /* v1.8.71: 메뉴가 손가락 밑에 생기면 손을 떼며 생긴 click이 이모지·수정·삭제를 눌러 버릴 수 있다.
+           그 click은 메뉴 안까지 보내지 않는다. */
+        if (reactOwnerOf(e && e.target) === true) {
+          if (e && e.stopPropagation) e.stopPropagation();
+          if (e && e.preventDefault) e.preventDefault();
+        } else if (insideLink(e && e.target)) {
+          // v1.8.73: 링크를 꾹 눌러 메뉴를 연 손을 떼며 생긴 click이 링크를 열지 않게
+          if (e && e.preventDefault) e.preventDefault();
+        }
+        return;
+      }
       if (!ui.reactOpen) return;
       if (!outsideReactPicker(e && e.target)) return;
       closeReactPicker();
@@ -10115,6 +10573,26 @@
         isOpen: noteCamOpen,
         supported: camSupported,
         state: function () { return { facing: cam.facing, streaming: !!cam.stream, busy: cam.busy }; }
+      },
+      chatExtras: { // v1.8.73: 복사·공지·새 메시지 띠·링크 미리보기
+        copy: copyNoteFromMenu,
+        notice: function () { return C.activeNotice(board); },
+        noticeFromMenu: noticeFromMenu,
+        clearNotice: clearNotice,
+        toggleNotice: toggleNotice,
+        newBelow: function () { return ui.newBelow || ''; },
+        showNewBelow: function (id) { return showNewBelow(findItem('notes', id)); },
+        links: function (t) { return linksOf(t).map(function (l) { return l.url; }); },
+        linkEntry: linkEntry,
+        linkQueue: function () { return { queue: linkPrev.queue.map(function (j) { return j.url; }), busy: linkPrev.busy, asked: linkPrev.asked, offUntil: linkPrev.offUntil }; },
+        resetLinks: function () { linkPrev.cache = {}; linkPrev.queue = []; linkPrev.asked = 0; linkPrev.offUntil = 0; linkPrev.busy = false; }
+      },
+      peerItems: { // v1.8.72: 바뀐 할 일·데이트·기념일 항목을 신호에 실어 보내기
+        stats: function () { return { applied: peerItems.applied, covered: peerItems.covered, fallback: peerItems.fallback }; },
+        hint: function (changed, prev, sig) { return peerItemsHint(changed, prev, sig); },
+        sigs: function () { return boardSigs(board); },
+        onSync: function (data) { return rtOnPeerSync(data); },
+        maxItems: PEER_ITEMS_MAX
       },
       localView: { // v1.8.68: 방금 올린 사진의 폰 쪽 그림
         of: localViewOf,

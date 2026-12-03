@@ -15,7 +15,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="도리 보드">
-<link rel="stylesheet" href="styles.css?v=88">
+<link rel="stylesheet" href="styles.css?v=91">
 </head>
 <body>
 <script>
@@ -279,11 +279,29 @@
         <button type="button" class="icon-btn note-search-close" id="noteSearchClose" aria-label="검색 닫기">✕</button>
       </div>
 
+      <!-- v1.8.73: 채팅방 공지 — 누르면 펼쳐 전체 글, 원본으로 이동·내리기 -->
+      <div class="chat-notice" id="noteNotice" hidden>
+        <button type="button" class="chat-notice-body" id="noteNoticeOpen" aria-expanded="false" aria-controls="noteNoticeText">
+          <span class="chat-notice-label">공지</span>
+          <span class="chat-notice-text" id="noteNoticeText"></span>
+        </button>
+        <div class="chat-notice-actions">
+          <button type="button" class="icon-btn chat-notice-close" id="noteNoticeClose" aria-label="공지 내리기">×</button>
+        </div>
+        <button type="button" class="chat-notice-go" id="noteNoticeGo" hidden>채팅에서 보기</button>
+      </div>
+
       <!-- 카톡 대화창 형식(v1.8.11): 날짜 구분선 + 말풍선(내 것 오른쪽·상대 왼쪽) -->
       <div class="chat" id="noteList" role="log" aria-live="polite" aria-label="채팅 대화"></div>
 
       <!-- v1.8.16: autocomplete="off" + data-form-type="other"로 크롬·1Password의 자동완성 띠가 붙지 않게 -->
       <form class="chat-form" id="noteForm" autocomplete="off" data-form-type="other">
+        <!-- v1.8.73: 위를 보는 동안 상대 쪽지가 오면 뜨는 '새 메시지' 띠(누르면 맨 아래로) -->
+        <button type="button" class="chat-new-below" id="noteNewBelow" hidden aria-label="새 메시지 보기 (맨 아래로)">
+          <span class="chat-new-who" id="noteNewBelowWho"></span>
+          <span class="chat-new-text" id="noteNewBelowText"></span>
+          <span class="chat-new-arrow" aria-hidden="true">↓</span>
+        </button>
         <div class="photo-preview note-photo-preview" id="notePhotoPreview" hidden></div>
         <!-- v1.8.19: 답장(인용) 미리보기 — 쪽지의 ↩를 누르면 입력줄 위에 뜬다 -->
         <div class="reply-bar" id="noteReplyBar" hidden>
@@ -451,7 +469,7 @@
             <b>안드로이드(크롬)</b>: ⋮ → <b>앱 설치</b> · <b>홈 화면에 추가</b><br>
             <b>삼성 인터넷</b>: ≡ 메뉴 → <b>현재 페이지 추가</b> → <b>홈 화면</b>
           </p>
-          <p class="note-text">도리 보드 <span id="appVersionNote">v1.8.70</span> · 오프라인에서도 열립니다.</p>
+          <p class="note-text">도리 보드 <span id="appVersionNote">v1.8.73</span> · 오프라인에서도 열립니다.</p>
         </div>
       </div>
 
@@ -461,7 +479,7 @@
         <div class="card">
           <div class="version-line">
             <span class="version-who" id="myVersionLabel">내 버전 (모고도리):</span>
-            <span class="version-val" id="myVersionValue">v1.8.70</span>
+            <span class="version-val" id="myVersionValue">v1.8.73</span>
           </div>
           <div class="version-line">
             <span class="version-who" id="peerVersionLabel">상대 버전 (도리):</span>
@@ -557,7 +575,7 @@
   </div>
 </div>
 
-<script src="core.js?v=88"></script>
-<script src="app.js?v=88"></script>
+<script src="core.js?v=91"></script>
+<script src="app.js?v=91"></script>
 </body>
 </html>

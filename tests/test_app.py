@@ -2859,10 +2859,10 @@ c42.eval("""(function () { var me = CoupleBoardApp._debug.cfg().user; var other 
     { id: 'm69', author: me, text: '내 글', createdAt: 2000, updatedAt: 2000 } ] });
   CoupleBoardApp._debug.setTab('notes'); })();""")
 c42.eval("CoupleBoardApp._debug.note.openPicker('m69');")
-rec('v1.8.69 내 쪽지 메뉴: 수정·삭제 두 개', c42.eval("CoupleBoardApp._debug.note.menu('m69').querySelectorAll('.msg-act').length") == 2)
+rec('v1.8.69 내 쪽지 메뉴: 수정·삭제 두 개', c42.eval("(CoupleBoardApp._debug.note.menu('m69').querySelectorAll('[data-act=\"edit\"]').length + CoupleBoardApp._debug.note.menu('m69').querySelectorAll('[data-act=\"delete\"]').length)") == 2)
 c42.eval("CoupleBoardApp._debug.note.openPicker('o69');")
 rec('v1.8.69 상대 쪽지 메뉴: 이모지 고르개는 있다', c42.eval("CoupleBoardApp._debug.note.menu('o69').querySelectorAll('.react-pick').length") == 5)
-rec('v1.8.69 상대 쪽지 메뉴: 수정·삭제 없음', c42.eval("CoupleBoardApp._debug.note.menu('o69').querySelectorAll('.msg-act').length") == 0)
+rec('v1.8.69 상대 쪽지 메뉴: 수정·삭제 없음', c42.eval("(CoupleBoardApp._debug.note.menu('o69').querySelectorAll('[data-act=\"edit\"]').length + CoupleBoardApp._debug.note.menu('o69').querySelectorAll('[data-act=\"delete\"]').length)") == 0)
 c42.eval("CoupleBoardApp._debug.note.closePicker();")
 rec('v1.8.69 상대 쪽지: 수정창을 열 수 없다', c42.eval("CoupleBoardApp._debug.note.editStart('o69')") is False)
 rec('v1.8.69 상대 쪽지: 삭제도 거절', c42.eval("CoupleBoardApp._debug.note.delMenu('o69')") is False)
@@ -2874,6 +2874,90 @@ rec('v1.8.70 채팅 메뉴: 수정 글자만', c42.eval("CoupleBoardApp._debug.n
 rec('v1.8.70 채팅 메뉴: 삭제 글자만', c42.eval("CoupleBoardApp._debug.note.menu('m69').querySelector('[data-act=\"delete\"]').textContent") == '삭제')
 c42.eval("CoupleBoardApp._debug.note.closePicker();")
 rec('v1.8.70 수정 창 제목: 이모지 없음', '✏' not in c42.eval("document.getElementById('h-edit').textContent"))
+
+# --- v1.8.71: 메뉴가 열린 채 다른 말풍선을 짧게 누르면 닫히기만 한다(0.45초 뒤 다시 뜨지 않음) ---
+_FIRE71 = ("(function(){ var n = 0; for (var i = 0; i < __TIMERS__.length; i++) { var t = __TIMERS__[i];"
+           " if (!t.canceled && !t.done && t.ms === %d) { t.done = true; t.fn(); n++; } } return n; })()")
+_lp_ms = c42.eval("CoupleBoardApp._debug.note.longPressMs || 450")
+c42.eval("CoupleBoardApp._debug.note.openPicker('m69');")
+c42.eval("""globalThis.__B71 = document.querySelector('.msg[data-note-id="o69"] .bubble');
+  var ev = { type: 'pointerdown', target: __B71, pointerId: 7, pointerType: 'touch', clientX: 10, clientY: 10 };
+  document.dispatchEvent(ev); __B71.dispatchEvent(ev);""")
+rec('v1.8.71 다른 말풍선 누름: 메뉴가 바로 닫힘', c42.eval("CoupleBoardApp._debug.note.pickerOpen()") == '')
+c42.eval(_FIRE71 % _lp_ms)
+rec('v1.8.71 다른 말풍선 누름: 손을 못 떼도(옛 노드) 메뉴가 다시 뜨지 않음', c42.eval("CoupleBoardApp._debug.note.pickerOpen()") == '')
+c42.eval("""(function(){ var b = document.querySelector('.msg[data-note-id="o69"] .bubble');
+  var ev = { type: 'pointerdown', target: b, pointerId: 8, pointerType: 'touch', clientX: 10, clientY: 10 };
+  document.dispatchEvent(ev); b.dispatchEvent(ev); })();""")
+c42.eval(_FIRE71 % _lp_ms)
+rec('v1.8.71 메뉴가 닫힌 상태에서 꾹 누르기는 그대로 열림', c42.eval("CoupleBoardApp._debug.note.pickerOpen()") == 'o69')
+c42.eval("CoupleBoardApp._debug.note.closePicker();")
+
+# --- v1.8.72: 할 일·데이트·기념일도 바뀐 항목만 신호에 실어 보내기 ---
+c42.eval("""(function(){ CoupleBoardApp._debug.setBoard({ notes: [], anniversaries: [], plans: [],
+  shopping: [{ id: 'q1', name: '우유', done: false, createdAt: 1000, updatedAt: 1000 }] }); })();""")
+c42.eval("globalThis.__P72 = CoupleBoardApp._debug.peerItems.sigs();")
+c42.eval("""(function(){ var b = CoupleBoardApp._debug.board(); b.shopping.push({ id: 'q2', name: '빵', done: false, createdAt: 2000, updatedAt: 2000 });
+  CoupleBoardApp._debug.setBoard(b); globalThis.__S72 = CoupleBoardApp._debug.peerItems.sigs(); })();""")
+_h72 = json.loads(c42.eval("JSON.stringify(CoupleBoardApp._debug.peerItems.hint(['shopping'], __P72, __S72))"))
+rec('v1.8.72 신호: 지난번 올린 뒤 바뀐 항목만 싣는다', _h72 and [x['id'] for x in _h72['items']['shopping']] == ['q2'], _h72)
+rec('v1.8.72 신호: 그 구간 지문도 함께', _h72 and _h72['sigs']['shopping'] == c42.eval("__S72.shopping"))
+rec('v1.8.72 신호: 처음 올리는 저장(이전 기록 없음)은 싣지 않는다',
+    c42.eval("CoupleBoardApp._debug.peerItems.hint(['shopping'], null, __S72)") is None)
+rec('v1.8.72 신호: 쪽지만 바뀌면 싣지 않는다', c42.eval("CoupleBoardApp._debug.peerItems.hint(['notes'], __P72, __S72)") is None)
+c42.eval("""(function(){ var b = CoupleBoardApp._debug.board(); b.shopping[1].photo = 'data:image/webp;base64,UklGRg=='; b.shopping[1].updatedAt = 3000;
+  CoupleBoardApp._debug.setBoard(b); })();""")
+rec('v1.8.72 신호: 아직 안 올라간 사진(data:)이 있으면 싣지 않는다(예전처럼 전체 동기화)',
+    c42.eval("CoupleBoardApp._debug.peerItems.hint(['shopping'], __P72, CoupleBoardApp._debug.peerItems.sigs())") is None)
+c42.eval("""(function(){ var b = CoupleBoardApp._debug.board(); b.shopping[1].photo = ''; var t = 4000;
+  for (var i = 0; i < 31; i++) b.shopping.push({ id: 'm' + i, name: '많이' + i, done: false, createdAt: t + i, updatedAt: t + i });
+  CoupleBoardApp._debug.setBoard(b); })();""")
+rec('v1.8.72 신호: 한 번에 30개가 넘으면 싣지 않는다',
+    c42.eval("CoupleBoardApp._debug.peerItems.hint(['shopping'], __P72, CoupleBoardApp._debug.peerItems.sigs())") is None)
+
+# --- v1.8.73: 복사 · 채팅방 공지 · 새 메시지 띠 · 링크 미리보기 ---
+_C73 = "CoupleBoardCore"
+rec('v1.8.73 공지: 정상 값', json.loads(c42.eval(_C73 + ".normNotice({ id: 'n1', text: '  토요일\\n\\n\\n\\n11시  ', updatedAt: 5 }) && JSON.stringify(" + _C73 + ".normNotice({ id: 'n1', text: '  토요일\\n\\n\\n\\n11시  ', updatedAt: 5 }))")) == {'id': 'n1', 'text': '토요일\n11시', 'updatedAt': 5})
+rec('v1.8.73 공지: 시각 없으면 버림', c42.eval(_C73 + ".normNotice({ id: 'n1', text: 'a' })") is None)
+rec('v1.8.73 공지: 글 없으면 버림', c42.eval(_C73 + ".normNotice({ id: 'n1', text: ' ', updatedAt: 3 })") is None)
+rec('v1.8.73 공지: 내림 표시', c42.eval("JSON.stringify(" + _C73 + ".normNotice({ off: true, id: 'x', updatedAt: 9 }))") == '{"off":true,"updatedAt":9}')
+rec('v1.8.73 공지 합치기: 늦은 쪽', c42.eval(_C73 + ".mergeNotice({ id: 'a', text: 'A', updatedAt: 5 }, { id: 'b', text: 'B', updatedAt: 6 }).id") == 'b')
+rec('v1.8.73 공지 합치기: 늦게 내렸으면 내림', c42.eval(_C73 + ".mergeNotice({ id: 'a', text: 'A', updatedAt: 5 }, { off: true, updatedAt: 7 }).off") is True)
+rec('v1.8.73 공지 합치기: 같은 시각이면 내림 우선', c42.eval(_C73 + ".mergeNotice({ id: 'a', text: 'A', updatedAt: 7 }, { off: true, updatedAt: 7 }).off") is True)
+rec('v1.8.73 보드 합치기: 공지가 남는다', c42.eval(_C73 + ".mergeBoards({ notes: [] }, { notes: [], notice: { id: 'a', text: 'A', updatedAt: 5 } }).notice.id") == 'a')
+rec('v1.8.73 보드 정리: 공지가 없으면 키도 없음', c42.eval("'notice' in " + _C73 + ".normalizeBoard({ notes: [] })") is False)
+
+c42.eval("""(function(){ var me = CoupleBoardApp._debug.cfg().user; var other = me === '도리' ? '모고도리' : '도리';
+  CoupleBoardApp._debug.setBoard({ shopping: [], plans: [], anniversaries: [], notes: [
+    { id: 'o73', author: other, text: '상대 글 https://blog.example.com/post 봐', createdAt: 1000, updatedAt: 1000 },
+    { id: 'm73', author: me, text: '내 글', createdAt: 2000, updatedAt: 2000 },
+    { id: 'p73', author: me, text: '', photo: 'https://testproj68.supabase.co/storage/v1/object/public/board-photos/aaaaaaaaaaaaaaaa/p.webp', createdAt: 3000, updatedAt: 3000 } ] });
+  CoupleBoardApp._debug.setTab('notes'); })();""")
+c42.eval("CoupleBoardApp._debug.note.openPicker('o73');")
+rec('v1.8.73 상대 쪽지 메뉴: 복사·공지', c42.eval("CoupleBoardApp._debug.note.menu('o73').querySelectorAll('[data-act=\"copy\"]').length + CoupleBoardApp._debug.note.menu('o73').querySelectorAll('[data-act=\"notice\"]').length") == 2)
+c42.eval("CoupleBoardApp._debug.note.openPicker('p73');")
+rec('v1.8.73 사진만 있는 쪽지: 복사 없음', c42.eval("CoupleBoardApp._debug.note.menu('p73').querySelectorAll('[data-act=\"copy\"]').length") == 0)
+c42.eval("CoupleBoardApp._debug.note.closePicker();")
+rec('v1.8.73 공지 올리기', c42.eval("CoupleBoardApp._debug.chatExtras.noticeFromMenu('m73')") is True)
+rec('v1.8.73 공지: 보드에 그 쪽지 id·글', c42.eval("JSON.stringify([CoupleBoardApp._debug.chatExtras.notice().id, CoupleBoardApp._debug.chatExtras.notice().text])") == '["m73","내 글"]')
+rec('v1.8.73 공지: 채팅 위 띠가 보임', c42.eval("document.getElementById('noteNotice').hidden") is False
+    and c42.eval("document.getElementById('noteNoticeText').textContent") == '내 글')
+c42.eval("CoupleBoardApp._debug.note.openPicker('m73');")
+rec('v1.8.73 공지인 쪽지 메뉴: 공지 내리기', c42.eval("CoupleBoardApp._debug.note.menu('m73').querySelector('[data-act=\"notice\"]').textContent") == '공지 내리기')
+c42.eval("CoupleBoardApp._debug.note.closePicker();")
+rec('v1.8.73 공지 신호: 바뀐 구간에 notice', 'notice' in json.loads(c42.eval("JSON.stringify(CoupleBoardApp._debug.peerItems.sigs())")))
+rec('v1.8.73 공지 내리기', c42.eval("CoupleBoardApp._debug.chatExtras.clearNotice()") is True
+    and c42.eval("CoupleBoardApp._debug.chatExtras.notice()") is None
+    and c42.eval("document.getElementById('noteNotice').hidden") is True)
+rec('v1.8.73 사진만 있는 쪽지도 공지(사진 글)', c42.eval("CoupleBoardApp._debug.chatExtras.noticeFromMenu('p73')") is True
+    and '사진' in c42.eval("CoupleBoardApp._debug.chatExtras.notice().text"))
+c42.eval("CoupleBoardApp._debug.chatExtras.clearNotice();")
+rec('v1.8.73 링크 찾기: 문장부호·괄호는 빼고', json.loads(c42.eval("JSON.stringify(CoupleBoardApp._debug.chatExtras.links('여기(https://a.example.com/x?y=1). 그리고 https://b.example.com/p!'))")) == ['https://a.example.com/x?y=1', 'https://b.example.com/p'])
+rec('v1.8.73 링크 찾기: 괄호가 짝이면 남김', json.loads(c42.eval("JSON.stringify(CoupleBoardApp._debug.chatExtras.links('https://ko.wikipedia.org/wiki/A_(B)'))")) == ['https://ko.wikipedia.org/wiki/A_(B)'])
+rec('v1.8.73 링크 찾기: javascript:는 링크 아님', json.loads(c42.eval("JSON.stringify(CoupleBoardApp._debug.chatExtras.links('javascript:alert(1) ftp://x.com'))")) == [])
+rec('v1.8.73 말풍선 링크: 누르면 새 창', c42.eval("(function(){ var a = document.querySelector('.msg[data-note-id=\"o73\"] a.msg-link'); return !!a && a.getAttribute('href') === 'https://blog.example.com/post' && a.getAttribute('target') === '_blank' && a.getAttribute('rel') === 'noopener noreferrer'; })()") is True)
+rec('v1.8.73 말풍선 글: 링크 앞뒤 글도 그대로', c42.eval("document.querySelector('.msg[data-note-id=\"o73\"] .body').textContent") == '상대 글 https://blog.example.com/post 봐')
+rec('v1.8.73 새 메시지 띠: 처음엔 숨김', c42.eval("document.getElementById('noteNewBelow').hidden") is True)
 
 
 fails = [r for r in results if not r['ok']]
