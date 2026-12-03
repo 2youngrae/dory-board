@@ -3039,6 +3039,10 @@ rec('v1.8.76 오른쪽 탭으로 가면 data-enter=next', js(c76, "document.getE
 rec('v1.8.77 Anon Key 칸은 글자칸(점으로 가림)', js(c76, "document.getElementById('sbKey').getAttribute('type')") == 'text'
     and 'masked' in js(c76, "document.getElementById('sbKey').className"))
 
+# --- v1.8.78: 한 줄 글칸은 textarea(크롬 자동완성 띠 없음) ---
+for _id78 in ('shopName', 'shopMemo', 'planPlaceQuery', 'planTitle', 'planMemo', 'annTitle', 'noteSearchInput'):
+    rec('v1.8.78 ' + _id78 + ' 는 한 줄 textarea', js(c76, "(function(){ var e = document.getElementById('%s'); return String(e.tagName).toUpperCase() + '|' + e.className; })()" % _id78) == 'TEXTAREA|one-line')
+
 
 fails = [r for r in results if not r['ok']]
 native = json.loads(ctx.eval('JSON.stringify(globalThis.__NATIVE_CONFIRM__)'))

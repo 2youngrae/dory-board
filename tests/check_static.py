@@ -3193,6 +3193,12 @@ ok('주소 (선택)' not in html and '주소 (선택)' not in app, 'v1.8.77: 입
 import re as _re77
 ok(all('autocomplete=' in t for t in _re77.findall(r'<input\b[^>]*>', html) if 'type="file"' not in t), 'v1.8.77: 입력칸은 모두 autocomplete 지정')
 
+# v1.8.78: 한 줄 글칸 textarea
+ok(not [t for t in _re77.findall(r'<input type="(?:text|search)"[^>]*>', html) if 'id="sbKey"' not in t and 'id="sbRoom"' not in t], 'v1.8.78: 글자 입력칸은 모두 textarea(설정의 주소·키 칸 제외)')
+ok('function onOneLineKeydown(' in app and 'bindOneLineFields();' in app and "e.isComposing || e.keyCode === 229" in app, 'v1.8.78 app: Enter는 폼 보내기, 한글 조합 중은 건드리지 않음')
+ok("if (!o.type || o.type === 'text') {" in app, 'v1.8.78 app: 수정 시트 글칸도 textarea')
+ok('textarea.one-line' in css and 'white-space: pre;' in css, 'v1.8.78 css: 한 줄 모양')
+
 print()
 print(f'{len(fails)} failure(s)')
 sys.exit(1 if fails else 0)

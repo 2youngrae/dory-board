@@ -453,7 +453,8 @@ main {
 }
 .note-search[hidden] { display: none; }
 .note-search-icon { font-size: 13px; opacity: .7; flex: none; }
-.note-search input {
+.note-search input,
+.note-search textarea.one-line {
   flex: 1 1 auto;
   min-width: 0;
   border: 0;
@@ -462,7 +463,8 @@ main {
   padding: 4px 0;
   color: inherit;
 }
-.note-search input:focus { outline: none; }
+.note-search input:focus,
+.note-search textarea.one-line:focus { outline: none; }
 .note-search-count { font-size: 11.5px; color: var(--muted); font-weight: 700; flex: none; white-space: nowrap; }
 .note-search-close { width: 30px; height: 30px; font-size: 13px; flex: none; }
 
@@ -1912,7 +1914,8 @@ body.chat-typing main { padding-bottom: calc(var(--sab) + 8px); }
 .sheet .edit-field input::placeholder,
 .sheet .edit-field textarea::placeholder { color: color-mix(in srgb, var(--muted) 75%, transparent); }
 .sheet .row { display: flex; gap: 8px; }
-.sheet .row.place-search > input[type="text"] { flex: 1 1 auto; min-width: 0; width: auto; }
+.sheet .row.place-search > input[type="text"],
+.sheet .row.place-search > textarea.one-line { flex: 1 1 auto; min-width: 0; width: auto; }
 .sheet .row.place-search > .btn { flex: 0 0 auto; white-space: nowrap; }
 .edit-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
 .edit-actions .btn { flex: 1 1 0; min-width: 120px; }
@@ -1944,7 +1947,8 @@ body.chat-typing main { padding-bottom: calc(var(--sab) + 8px); }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
 
 /* ---------- 장소 검색(카카오맵) ---------- */
-.form .row.place-search > input[type="text"] { flex: 1 1 auto; min-width: 0; width: auto; }
+.form .row.place-search > input[type="text"],
+.form .row.place-search > textarea.one-line { flex: 1 1 auto; min-width: 0; width: auto; }
 .form .row.place-search > .btn { flex: 0 0 auto; white-space: nowrap; }
 .place-note { margin: 8px 2px 0; font-size: 12px; color: var(--muted); line-height: 1.5; }
 .place-results {
@@ -2435,4 +2439,24 @@ body.cam-open .chat-composer, body.cam-open #notePhotoPreview { visibility: hidd
 
 /* ---- 한글 제목은 단어 단위로 줄바꿈 ---- */
 .item .title, .ann .title, .plan-tile .title { word-break: keep-all; overflow-wrap: anywhere; }
+
+/* ---- v1.8.78: 한 줄 글칸(<textarea class="one-line">) ----
+   크롬(안드로이드)은 <input>에만 키보드 위 자동완성 띠를 붙인다. 한 줄 글칸을 textarea로 바꾸고
+   생김새는 예전 한 줄 입력칸과 똑같이 둔다(줄바꿈 없음 · 길면 옆으로 흘러감). */
+textarea.one-line,
+.form textarea.one-line,
+.sheet .edit-field textarea.one-line {
+  resize: none;
+  height: 44px;
+  min-height: 44px;
+  line-height: 22px;
+  padding-top: 10px;
+  padding-bottom: 10px;
+  overflow: hidden;
+  white-space: pre;
+  overflow-wrap: normal;
+  word-break: normal;
+  display: block;
+}
+.note-search textarea.one-line { height: 28px; min-height: 0; padding: 4px 0; line-height: 20px; }
 

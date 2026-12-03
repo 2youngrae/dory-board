@@ -15,7 +15,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="도리 보드">
-<link rel="stylesheet" href="styles.css?v=95">
+<link rel="stylesheet" href="styles.css?v=96">
 </head>
 <body>
 <!-- v1.8.76: 아이콘(Lucide, ISC 라이선스 — lucide.dev). 쓰는 것만 넣었다. <svg class="i"><use href="#i-이름"/></svg>로 쓴다. -->
@@ -100,7 +100,7 @@
 
       <form class="form slim" id="shopForm" autocomplete="off">
         <div class="row">
-          <input type="text" id="shopName" placeholder="할 일 (예: 분리수거, 택배 부치기)" maxlength="80" aria-label="할 일" required autocomplete="off">
+          <textarea id="shopName" class="one-line" rows="1" wrap="off" placeholder="할 일 (예: 분리수거, 택배 부치기)" maxlength="80" aria-label="할 일" required autocomplete="off" enterkeyhint="done"></textarea>
           <button class="btn primary add" type="submit">추가</button>
         </div>
         <button type="button" class="opt-toggle" id="shopOptToggle" aria-expanded="false" aria-controls="shopOptions">
@@ -115,7 +115,7 @@
             </div>
           </div>
           <div class="row">
-            <input type="text" id="shopMemo" placeholder="메모 (선택) 예: 오늘 밤까지" maxlength="120" aria-label="메모" autocomplete="off">
+            <textarea id="shopMemo" class="one-line" rows="1" wrap="off" placeholder="메모 (선택) 예: 오늘 밤까지" maxlength="120" aria-label="메모" autocomplete="off" enterkeyhint="done"></textarea>
           </div>
           <div class="row repeat-row">
             <span class="remind-label">🔁 반복 (선택)</span>
@@ -195,7 +195,7 @@
       <form class="form" id="planForm" autocomplete="off" hidden>
         <div class="place-first">
           <div class="row place-search">
-            <input type="text" id="planPlaceQuery" placeholder="장소 검색 (예: 성수 카페)" maxlength="60" aria-label="장소 검색어" autocomplete="off">
+            <textarea id="planPlaceQuery" class="one-line" rows="1" wrap="off" placeholder="장소 검색 (예: 성수 카페)" maxlength="60" aria-label="장소 검색어" autocomplete="off" enterkeyhint="search"></textarea>
             <button class="btn small" type="button" id="planPlaceSearch">장소 검색</button>
           </div>
           <p class="place-note" id="planPlaceNote" hidden></p>
@@ -205,13 +205,13 @@
           </div>
         </div>
         <div class="row">
-          <input type="text" id="planTitle" placeholder="제목 (예: 남산 산책, 가고 싶은 파스타집)" maxlength="80" aria-label="제목" required autocomplete="off">
+          <textarea id="planTitle" class="one-line" rows="1" wrap="off" placeholder="제목 (예: 남산 산책, 가고 싶은 파스타집)" maxlength="80" aria-label="제목" required autocomplete="off" enterkeyhint="done"></textarea>
         </div>
         <div class="row">
           <input type="date" id="planWhen" aria-label="날짜(선택)" autocomplete="off">
         </div>
         <div class="row">
-          <input type="text" id="planMemo" placeholder="메모 (선택)" maxlength="200" aria-label="메모" autocomplete="off">
+          <textarea id="planMemo" class="one-line" rows="1" wrap="off" placeholder="메모 (선택)" maxlength="200" aria-label="메모" autocomplete="off" enterkeyhint="done"></textarea>
         </div>
         <div class="row photo-row">
           <input type="file" id="planPhoto" class="photo-input" accept="image/*,.heic,.heif" hidden>
@@ -251,7 +251,7 @@
 
       <form class="form" id="annForm" autocomplete="off" hidden>
         <div class="row">
-          <input type="text" id="annTitle" placeholder="기념일 이름 (예: 결혼기념일, 생일)" maxlength="80" aria-label="기념일 이름" required autocomplete="off">
+          <textarea id="annTitle" class="one-line" rows="1" wrap="off" placeholder="기념일 이름 (예: 결혼기념일, 생일)" maxlength="80" aria-label="기념일 이름" required autocomplete="off" enterkeyhint="done"></textarea>
         </div>
         <div class="row">
           <div class="seg" role="group" aria-label="달력 기준">
@@ -294,7 +294,7 @@
       <!-- v1.8.24: 검색창 — 입력할 때마다 맞는 쪽지만 남기고 건수를 보여 준다 -->
       <div class="note-search" id="noteSearchBar" hidden>
         <span class="note-search-icon" aria-hidden="true"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-search"/></svg></span>
-        <input type="search" id="noteSearchInput" placeholder="채팅 검색" aria-label="채팅 검색어" autocomplete="off" enterkeyhint="search">
+        <textarea id="noteSearchInput" class="one-line" rows="1" wrap="off" placeholder="채팅 검색" aria-label="채팅 검색어" autocomplete="off" enterkeyhint="search"></textarea>
         <span class="note-search-count" id="noteSearchCount"></span>
         <button type="button" class="icon-btn note-search-close" id="noteSearchClose" aria-label="검색 닫기">✕</button>
       </div>
@@ -490,7 +490,7 @@
             <b>안드로이드(크롬)</b>: ⋮ → <b>앱 설치</b> · <b>홈 화면에 추가</b><br>
             <b>삼성 인터넷</b>: ≡ 메뉴 → <b>현재 페이지 추가</b> → <b>홈 화면</b>
           </p>
-          <p class="note-text">도리 보드 <span id="appVersionNote">v1.8.77</span> · 오프라인에서도 열립니다.</p>
+          <p class="note-text">도리 보드 <span id="appVersionNote">v1.8.78</span> · 오프라인에서도 열립니다.</p>
         </div>
       </div>
 
@@ -500,7 +500,7 @@
         <div class="card">
           <div class="version-line">
             <span class="version-who" id="myVersionLabel">내 버전 (모고도리):</span>
-            <span class="version-val" id="myVersionValue">v1.8.77</span>
+            <span class="version-val" id="myVersionValue">v1.8.78</span>
           </div>
           <div class="version-line">
             <span class="version-who" id="peerVersionLabel">상대 버전 (도리):</span>
@@ -601,7 +601,7 @@
   </div>
 </div>
 
-<script src="core.js?v=95"></script>
-<script src="app.js?v=95"></script>
+<script src="core.js?v=96"></script>
+<script src="app.js?v=96"></script>
 </body>
 </html>

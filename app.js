@@ -22,7 +22,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.8.77';
+  var APP_VERSION = 'v1.8.78';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -6240,6 +6240,22 @@
 
   function editInput(id, opts) {
     var o = opts || {};
+    /* v1.8.78: 한 줄 글칸은 <input> 대신 한 줄짜리 <textarea> — 크롬(안드로이드)이 <input>에만
+       키보드 위 자동완성 띠(열쇠·카드·위치)를 붙인다(채팅 입력칸은 textarea라 띠가 없었다). */
+    if (!o.type || o.type === 'text') {
+      var ta = h('textarea', {
+        className: 'one-line',
+        attrs: {
+          id: id, rows: '1', wrap: 'off',
+          placeholder: o.placeholder || '',
+          maxlength: o.maxlength || false,
+          'aria-label': o.aria || o.placeholder || '',
+          autocomplete: 'off', enterkeyhint: 'done'
+        }
+      });
+      ta.value = oneLineText(o.value || '');
+      return ta;
+    }
     return h('input', {
       attrs: {
         id: id,
@@ -6251,6 +6267,45 @@
         autocomplete: 'off'
       }
     });
+  }
+
+  /* ---- 한 줄 글칸 (v1.8.78) ----
+     <textarea class="one-line">: 줄바꿈 없이 한 줄로만 쓴다.
+     - Enter(한글 조합 중이 아닐 때): 폼 안이면 그 폼을 보낸다(예전 <input>의 Enter와 같게), 폼 밖이면 키보드를 내린다.
+       칸에 따로 Enter 처리(장소 검색 등)가 있으면 그쪽이 먼저(preventDefault) — 여기서는 건드리지 않는다.
+     - 붙여 넣은 글의 줄바꿈은 빈칸 하나로 바꾼다. */
+  function oneLineText(v) { return String(v || '').replace(/[\r\n]+/g, ' '); }
+  function isOneLine(el) {
+    return !!(el && el.tagName && String(el.tagName).toUpperCase() === 'TEXTAREA' && el.classList && el.classList.contains('one-line'));
+  }
+  function onOneLineKeydown(e) {
+    var el = e && e.target;
+    if (!isOneLine(el) || e.key !== 'Enter') return;
+    if (e.defaultPrevented) return;                    // 칸 자신의 Enter 처리(장소 검색 등)
+    if (e.isComposing || e.keyCode === 229) return;    // 한글 조합 중
+    if (e.preventDefault) e.preventDefault();          // 줄바꿈 대신
+    var form = el.form;
+    if (form) {
+      if (typeof form.requestSubmit === 'function') form.requestSubmit();
+      else if (form.dispatchEvent) form.dispatchEvent(new Event('submit', { cancelable: true }));
+    } else if (el.blur) {
+      el.blur();
+    }
+  }
+  function onOneLineInput(e) {
+    var el = e && e.target;
+    if (!isOneLine(el)) return;
+    var v = String(el.value || '');
+    if (!/[\r\n]/.test(v)) return;
+    var pos = typeof el.selectionStart === 'number' ? el.selectionStart : v.length;
+    var fixed = oneLineText(v);
+    el.value = fixed;
+    try { el.setSelectionRange(Math.min(pos, fixed.length), Math.min(pos, fixed.length)); } catch (err) { /* 무시 */ }
+  }
+  function bindOneLineFields() {
+    // 칸마다의 Enter 처리가 먼저 돌도록 문서에서 '거품 단계'로 받는다. 줄바꿈 지우기는 다른 input 처리보다 먼저(캡처).
+    document.addEventListener('keydown', onOneLineKeydown, false);
+    document.addEventListener('input', onOneLineInput, true);
   }
 
   /* 사진 한 장: 고르기 · 바꾸기 · 빼기 */
@@ -10834,6 +10889,7 @@
     outboxLoad(); // v1.8.24: 지난번에 못 보낸 쪽지가 있으면 이어서 보낸다
     renderAll();
     bind();
+    bindOneLineFields(); // v1.8.78: 한 줄 글칸(textarea)의 Enter·줄바꿈
     // v1.8.34: 앱을 켤 때 내 역할의 버전을 보드에 적는다(이미 같으면 아무 일도 없음).
     stampMyVersion();
     // v1.8.34: 시스템 테마를 쓰는 중에 기기 화면이 바뀌면 웹뷰 배경·theme-color도 따라간다.
