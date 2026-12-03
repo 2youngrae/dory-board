@@ -22,7 +22,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.8.67';
+  var APP_VERSION = 'v1.8.70';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -1326,6 +1326,7 @@
       var url = (res && res.ok && res.data && res.data.url) ? String(res.data.url) : '';
       if (C.isPhotoUrl(url)) {
         notePhotoUpload(true, 0);
+        rememberLocalView(url, src); // v1.8.68: 화면에는 폰에 있는 그림을 계속 쓴다(다시 받는 깜빡임 없음)
         if (!(res.data && res.data.thumb)) markThumbMissing(url); // 썸네일 없이 올라갔다 — 원본을 쓴다
         return { src: url, error: '' };
       }
@@ -1374,6 +1375,9 @@
 
   /* 썸네일을 그리는 <img> — 썸네일이 없으면(404) 원본으로 바꿔 그리고 기억해 둔다. */
   function thumbImg(fullSrc, attrs) {
+    // v1.8.68: 방금 이 폰에서 올린 사진이면 서버에서 받지 않고 폰에 있는 그림을 그대로 쓴다
+    var local = localViewOf(fullSrc);
+    if (local) { var la = attrs || {}; la.src = local; return h('img', { attrs: la }); }
     var shown = thumbUrlOf(fullSrc);
     var a = attrs || {};
     a.src = shown;
@@ -1712,9 +1716,36 @@
     setTimeout(function () { if (archiveCanAutoLoad()) loadOlderNotes(); }, 0);
   }
 
+  /* ---- 방금 올린 사진은 폰에 있는 그림으로 보여 주기 (v1.8.68) ----
+     할 일·데이트 사진 첨부와 항목 수정 창의 미리보기는 업로드가 끝나면 그림 주소를 https:로 바꿔,
+     같은 사진을 서버에서 다시 받는 동안 칸이 비었다(첨부 뒤 한 번 더 깜빡임). 업로드할 때
+     'https 주소 → 폰에 있는 data:' 짝을 기억해 두고 화면에 그릴 때는 그 그림을 쓴다(저장·전송은 https).
+     목록 카드도 항목을 추가한 직후 서버에서 다시 받지 않고 바로 보인다. 메모리를 아끼려고 최근 12장만. */
+  var LOCAL_VIEW_MAX = 12;
+  var localView = { map: {}, order: [] };
+
+  function rememberLocalView(remote, local) {
+    if (!remote || !local || remote === local || !C.isDataPhoto(local)) return false;
+    if (!localView.map[remote]) localView.order.push(remote);
+    localView.map[remote] = local;
+    while (localView.order.length > LOCAL_VIEW_MAX) delete localView.map[localView.order.shift()];
+    return true;
+  }
+
+  function localViewOf(url) {
+    return (url && localView.map[String(url)]) || '';
+  }
+
+  /* 화면에 그릴 주소: 방금 올린 사진이면 폰에 있는 그림, 아니면 그대로 */
+  function viewSrc(url) {
+    return localViewOf(url) || url;
+  }
+
   /* 고르거나 찍은 사진 → 보드에 넣을 값(주소가 되면 주소, 안 되면 data URL). */
   function remotePhoto(dataUrl) {
-    return uploadPhoto(dataUrl).then(function (r) { return r.src || ''; });
+    return uploadPhoto(dataUrl).then(function (r) {
+      return r.src || ''; // 짝 기억은 uploadPhoto가 한다(v1.8.68)
+    });
   }
 
   /* 사진 여러 장을 차례대로 주소로 바꾼다. 하나라도 다시 시도할 수 있는 실패면
@@ -1769,7 +1800,7 @@
     clear(box);
     if (!url) { box.hidden = true; return; }
     box.hidden = false;
-    box.appendChild(h('img', { attrs: { src: url, alt: '첨부한 사진 미리보기' } }));
+    box.appendChild(h('img', { attrs: { src: viewSrc(url), alt: '첨부한 사진 미리보기' } })); // v1.8.68: 업로드 뒤에도 깜빡이지 않게
     box.appendChild(h('button', {
       className: 'photo-remove',
       text: '×',
@@ -2457,7 +2488,7 @@
     if (!editPhotos.length) return;
     editPhotos.forEach(function (url, idx) {
       box.appendChild(h('div', { className: 'strip-item' }, [
-        h('img', { attrs: { src: url, alt: '사진 ' + (idx + 1) + ' 미리보기' } }),
+        h('img', { attrs: { src: viewSrc(url), alt: '사진 ' + (idx + 1) + ' 미리보기' } }), // v1.8.68
         h('button', {
           className: 'photo-remove',
           text: '×',
@@ -5146,18 +5177,19 @@
               on: { click: function () { setNoteReaction(it.id, e); } }
             });
           })),
-        h('div', { className: 'msg-actions' }, [
+        // v1.8.69: 수정·삭제는 내가 보낸 쪽지에만. 상대 쪽지는 반응 고르개만 뜬다.
+        isMyNote(it) ? h('div', { className: 'msg-actions' }, [
           h('button', {
-            className: 'msg-act act-edit', text: '✏️ 수정',
+            className: 'msg-act act-edit', text: '수정', // v1.8.70: 이모지 없이
             attrs: { type: 'button', 'data-act': 'edit', 'aria-label': '채팅 수정' },
             on: { click: function () { editNoteFromMenu(it.id); } }
           }),
           h('button', {
-            className: 'msg-act act-delete', text: '🗑️ 삭제',
+            className: 'msg-act act-delete', text: '삭제',
             attrs: { type: 'button', 'data-act': 'delete', 'aria-label': '채팅 삭제' },
             on: { click: function () { deleteNoteFromMenu(it.id); } }
           })
-        ])
+        ]) : null
       ]));
     }
     return wrap;
@@ -5188,6 +5220,11 @@
   }
 
   /* 통합 메뉴의 ✏️ 수정 — 메뉴를 닫고 그 쪽지의 하단 미니 수정창을 연다. */
+  /* v1.8.69: 내가 보낸 쪽지인지. 수정·삭제는 이 쪽지에만 허용한다. */
+  function isMyNote(it) {
+    return !!it && String(it.author || '') === String(cfg.user || '');
+  }
+
   function editNoteFromMenu(id) {
     if (ui.reactOpen) closeReactPicker();
     startNoteEdit(id);
@@ -5196,7 +5233,7 @@
 
   function startNoteEdit(id) {
     var it = findItem('notes', id);
-    if (!it) return false;
+    if (!isMyNote(it)) return false;
     if (ui.reactOpen) closeReactPicker();
     if (editState) closeEditSheet();   // 다른 항목의 수정 시트가 떠 있으면 닫는다
     if (ui.replyTo) cancelReply();     // 답장 중이었으면 인용 줄은 접고 수정에 집중한다
@@ -5257,6 +5294,7 @@
   /* 통합 메뉴의 🗑️ 삭제 — 메뉴를 닫고 확인창(커스텀 모달)을 띄운다. */
   function deleteNoteFromMenu(id) {
     if (ui.reactOpen) closeReactPicker();
+    if (!isMyNote(findItem('notes', id))) return false;
     deleteItem('notes', id, '채팅');
     return true;
   }
@@ -5855,7 +5893,7 @@
     var it = findItem(sec, editState.id);
     if (!it) return;
     var head = $id('h-edit');
-    if (head) head.textContent = '✏️ ' + editLabel(sec) + ' 수정';
+    if (head) head.textContent = editLabel(sec) + ' 수정'; // v1.8.70: 이모지 없이
 
     if (sec === 'shopping') {
       editState.owner = it.owner;
@@ -10078,6 +10116,11 @@
         supported: camSupported,
         state: function () { return { facing: cam.facing, streaming: !!cam.stream, busy: cam.busy }; }
       },
+      localView: { // v1.8.68: 방금 올린 사진의 폰 쪽 그림
+        of: localViewOf,
+        remember: rememberLocalView,
+        size: function () { return localView.order.length; }
+      },
       back: { // v1.8.67: 뒤로 가기로 창 닫기
         stack: function () { return backStack.map(function (x) { return x.name; }); },
         pop: onBackPop,
@@ -10340,6 +10383,8 @@
         /* v1.8.31: 채팅 미니 수정창·꾹 누르기 도구창 차단 점검용 */
         editOpen: noteEditOpen,
         editStart: startNoteEdit,
+        delMenu: deleteNoteFromMenu,
+        isMine: function (id) { return isMyNote(findItem('notes', id)); },
         editSave: saveNoteEdit,
         editCancel: closeNoteEdit,
         editId: function () { return noteEditState.id; },

@@ -5806,8 +5806,8 @@ function prepV1830Board() {
   app().setBoard({
     shopping: [], plans: [], anniversaries: [],
     notes: [
-      { id: 'w1', author: '도리', text: '같이 보자', createdAt: 1000, updatedAt: 1000 },
-      { id: 'w2', author: '모고도리', text: '내 메시지', createdAt: 2000, updatedAt: 2000 }
+      { id: 'w1', author: '모고도리', text: '같이 보자', createdAt: 1000, updatedAt: 1000 },
+      { id: 'w2', author: '도리', text: '남의 메시지', createdAt: 2000, updatedAt: 2000 }
     ]
   });
   app().setTab('notes');
@@ -5850,6 +5850,20 @@ function runPhaseV1830b() {
   eq('v1.8.30 메뉴: 통합 메뉴 있음', menu !== null, true);
   eq('v1.8.30 메뉴: 이모지 다섯', menu.querySelectorAll('.react-pick').length, 5);
   eq('v1.8.30 메뉴: 액션 두 개(수정·삭제)', menu.querySelectorAll('.msg-act').length, 2);
+  // v1.8.69: 상대(도리)가 보낸 쪽지는 반응 고르개만 — 수정·삭제 없음
+  eq('v1.8.69 남의 쪽지: 메뉴는 열림', app().note.openPicker('w2'), 'w2');
+  var theirMenu = app().note.menu('w2');
+  eq('v1.8.69 남의 쪽지: 이모지 다섯', theirMenu.querySelectorAll('.react-pick').length, 5);
+  eq('v1.8.69 남의 쪽지: 수정·삭제 없음', theirMenu.querySelectorAll('.msg-act').length, 0);
+  eq('v1.8.69 남의 쪽지: 액션 줄 없음', theirMenu.querySelector('.msg-actions'), null);
+  app().note.closePicker();
+  eq('v1.8.69 남의 쪽지: 수정창 안 열림', app().note.editStart('w2'), false);
+  eq('v1.8.69 남의 쪽지: 수정 바 없음', app().note.editBar(), false);
+  eq('v1.8.69 남의 쪽지: 삭제 함수도 거절', app().note.delMenu('w2'), false);
+  eq('v1.8.69 남의 쪽지: 삭제 확인창 없음', confirmShown(), false);
+  eq('v1.8.69 남의 쪽지: 그대로 남음', !!findByName('notes', 'id', 'w2'), true);
+  eq('v1.8.69 내 쪽지 메뉴 다시 열기', app().note.openPicker('w1'), 'w1');
+  menu = app().note.menu('w1');
   has('v1.8.30 메뉴: 수정 글자', menu.querySelector('[data-act="edit"]').textContent, '수정');
   has('v1.8.30 메뉴: 삭제 글자', menu.querySelector('[data-act="delete"]').textContent, '삭제');
   eq('v1.8.30 메뉴: 메뉴 안쪽은 바깥 아님', app().note.outside(menu.querySelector('[data-act="edit"]')), false);
@@ -5992,7 +6006,7 @@ function prepV1831Board() {
   app().setBoard({
     shopping: [], plans: [], anniversaries: [],
     notes: [
-      { id: 'e1', author: '도리', text: '주말에 뭐 해?', createdAt: 1000, updatedAt: 1000,
+      { id: 'e1', author: '모고도리', text: '주말에 뭐 해?', createdAt: 1000, updatedAt: 1000,
         reactions: { '모고도리': { e: '❤️', t: 1500 } } },
       { id: 'e2', author: '모고도리', text: '산책 갈까', createdAt: 2000, updatedAt: 2000 }
     ]
@@ -6071,7 +6085,7 @@ function checkPhaseV1831c() {
   eq('v1.8.31 수정: 저장하면 수정창 닫힘', app().note.editBar(), false);
   eq('v1.8.31 수정: 원래 입력줄 복귀', app().note.editing(), false);
   eq('v1.8.31 수정: 반응은 그대로', app().note.reactionOf('e1'), '❤️');
-  eq('v1.8.31 수정: 보낸 사람도 그대로', findByName('notes', 'id', 'e1').author, '도리');
+  eq('v1.8.31 수정: 보낸 사람도 그대로', findByName('notes', 'id', 'e1').author, '모고도리');
 
   // × 로 취소 — 고친 글은 버리고 원문 유지
   app().note.editStart('e1');
@@ -6150,7 +6164,7 @@ function checkPhaseV1831d() {
   // 훅: 글자 없는 사진 쪽지의 미리보기 문구
   app().setBoard({
     shopping: [], plans: [], anniversaries: [],
-    notes: [{ id: 'e4', author: '도리', text: '', photo: __PHOTO_DATA, createdAt: 1000, updatedAt: 1000 }]
+    notes: [{ id: 'e4', author: '모고도리', text: '', photo: __PHOTO_DATA, createdAt: 1000, updatedAt: 1000 }]
   });
   app().note.editStart('e4');
   eq('v1.8.31 정리: 사진만 있는 쪽지 미리보기', app().note.editOrigin(), '사진만 있는 채팅');
@@ -6337,11 +6351,17 @@ function checkPhaseV1833c3() {
       info: JSON.stringify(p).slice(0, 120)
     };
   });
-  t('v1.8.33 완료: 말풍선도 실제 주소로 갈아 끼움', function () {
+  /* v1.8.68: 방금 이 폰에서 올린 사진은 저장 값은 https이지만, 화면에는 폰에 있는 같은 그림(data:)을 그린다
+     (서버에서 다시 받는 깜빡임 없음). 그래서 그림 주소는 https이거나, 그 https의 폰 쪽 그림이면 된다. */
+  t('v1.8.33 완료: 말풍선도 실제 주소(또는 그 사진의 폰 쪽 그림)로 갈아 끼움', function () {
     var n = it ? noteEl(it.id) : null;
     var thumbs = n ? n.querySelectorAll('.msg-photos .thumb img') : [];
     if (thumbs.length !== 2) return { ok: false, info: 'thumbs ' + thumbs.length };
-    return { ok: thumbs.every(function (t2) { return /^https:\/\/testproj/.test(t2.getAttribute('src')); }), info: thumbs[0].getAttribute('src') };
+    var saved = it ? CoupleBoardCore.notePhotos(it) : [];
+    return { ok: thumbs.every(function (t2, k) {
+      var src = t2.getAttribute('src');
+      return /^https:\/\/testproj/.test(src) || (src && src === app().localView.of(saved[k]));
+    }), info: thumbs[0].getAttribute('src').slice(0, 40) };
   });
   eq('v1.8.33 완료: 폰 저장에도 실제 주소', (localStorage.getItem('couple-board:data:v1') || '').indexOf('blob:'), -1);
   t('v1.8.33 완료: DB로 올린 본문에 blob 없음', function () {

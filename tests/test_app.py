@@ -2837,6 +2837,44 @@ rec('v1.8.67 바깥 판정: ‹ › 버튼도 바깥이 아님',
 rec('v1.8.67 뒤로 가기 기록: 처음에는 비어 있다', c42.eval("CoupleBoardApp._debug.back.stack().length") == 0)
 rec('v1.8.67 뒤로 가기: 쌓인 창이 없으면 아무 일도 하지 않는다', c42.eval("CoupleBoardApp._debug.back.pop()") is False)
 
+# --- v1.8.68: 방금 올린 사진은 폰에 있는 그림으로 보여 준다(업로드 뒤 깜빡임 없음) ---
+_R68 = "https://testproj68.supabase.co/storage/v1/object/public/board-photos/aaaaaaaaaaaaaaaa/t68.webp"
+_L68 = "data:image/webp;base64,UklGRg=="
+c42.eval("CoupleBoardApp._debug.localView.remember('" + _R68 + "', '" + _L68 + "');")
+rec('v1.8.68 업로드한 사진: https 주소로 폰 쪽 그림을 찾는다', c42.eval("CoupleBoardApp._debug.localView.of('" + _R68 + "')") == _L68)
+rec('v1.8.68 모르는 주소는 그대로(빈 값)', c42.eval("CoupleBoardApp._debug.localView.of('https://x.supabase.co/a.webp')") == '')
+c42.eval("CoupleBoardApp._debug.setPendingPhoto('shopping', '" + _R68 + "');")
+rec('v1.8.68 할 일 사진 미리보기: 저장 값은 https, 그림은 폰 쪽 data:',
+    c42.eval("CoupleBoardApp._debug.pendingPhoto('shopping')") == _R68 and
+    c42.eval("document.querySelector('#shopPhotoPreview img').getAttribute('src')") == _L68)
+c42.eval("CoupleBoardApp._debug.setPendingPhoto('shopping', '');")
+for _i in range(14):
+    c42.eval("CoupleBoardApp._debug.localView.remember('https://x.supabase.co/storage/v1/object/public/board-photos/a/k%d.webp', 'data:image/webp;base64,AA%d=');" % (_i, _i))
+rec('v1.8.68 폰 쪽 그림은 최근 12장만 기억(메모리)', c42.eval("CoupleBoardApp._debug.localView.size()") == 12)
+
+# --- v1.8.69: 채팅 수정·삭제는 내가 보낸 쪽지에만 ---
+c42.eval("""(function () { var me = CoupleBoardApp._debug.cfg().user; var other = me === '도리' ? '모고도리' : '도리';
+  CoupleBoardApp._debug.setBoard({ shopping: [], plans: [], anniversaries: [], notes: [
+    { id: 'o69', author: other, text: '상대 글', createdAt: 1000, updatedAt: 1000 },
+    { id: 'm69', author: me, text: '내 글', createdAt: 2000, updatedAt: 2000 } ] });
+  CoupleBoardApp._debug.setTab('notes'); })();""")
+c42.eval("CoupleBoardApp._debug.note.openPicker('m69');")
+rec('v1.8.69 내 쪽지 메뉴: 수정·삭제 두 개', c42.eval("CoupleBoardApp._debug.note.menu('m69').querySelectorAll('.msg-act').length") == 2)
+c42.eval("CoupleBoardApp._debug.note.openPicker('o69');")
+rec('v1.8.69 상대 쪽지 메뉴: 이모지 고르개는 있다', c42.eval("CoupleBoardApp._debug.note.menu('o69').querySelectorAll('.react-pick').length") == 5)
+rec('v1.8.69 상대 쪽지 메뉴: 수정·삭제 없음', c42.eval("CoupleBoardApp._debug.note.menu('o69').querySelectorAll('.msg-act').length") == 0)
+c42.eval("CoupleBoardApp._debug.note.closePicker();")
+rec('v1.8.69 상대 쪽지: 수정창을 열 수 없다', c42.eval("CoupleBoardApp._debug.note.editStart('o69')") is False)
+rec('v1.8.69 상대 쪽지: 삭제도 거절', c42.eval("CoupleBoardApp._debug.note.delMenu('o69')") is False)
+rec('v1.8.69 내 쪽지 판별', c42.eval("CoupleBoardApp._debug.note.isMine('m69') && !CoupleBoardApp._debug.note.isMine('o69')") is True)
+
+# --- v1.8.70: 채팅 메뉴·수정 창 제목에서 이모지 빼기 ---
+c42.eval("CoupleBoardApp._debug.note.openPicker('m69');")
+rec('v1.8.70 채팅 메뉴: 수정 글자만', c42.eval("CoupleBoardApp._debug.note.menu('m69').querySelector('[data-act=\"edit\"]').textContent") == '수정')
+rec('v1.8.70 채팅 메뉴: 삭제 글자만', c42.eval("CoupleBoardApp._debug.note.menu('m69').querySelector('[data-act=\"delete\"]').textContent") == '삭제')
+c42.eval("CoupleBoardApp._debug.note.closePicker();")
+rec('v1.8.70 수정 창 제목: 이모지 없음', '✏' not in c42.eval("document.getElementById('h-edit').textContent"))
+
 
 fails = [r for r in results if not r['ok']]
 native = json.loads(ctx.eval('JSON.stringify(globalThis.__NATIVE_CONFIRM__)'))

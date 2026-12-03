@@ -193,7 +193,7 @@ print('v1.8.12 theme / chat unread ok')
 # ---- v1.8.20: ＋ 없이 꾹 눌러 반응 · ⋯ 메뉴 경로 · 쪽지 알림 주소 ----
 ctx.eval("""
 CoupleBoardApp._debug.setBoard({ shopping: [], plans: [], anniversaries: [],
-  notes: [{ id: 'z1', author: '도리', text: '꾹 눌러 봐', createdAt: Date.now() - 1000, updatedAt: Date.now() - 1000 }] });
+  notes: [{ id: 'z1', author: '모고도리', text: '꾹 눌러 봐', createdAt: Date.now() - 1000, updatedAt: Date.now() - 1000 }] });
 document.querySelector('[data-tab="notes"]').click();
 """)
 assert ctx.eval("document.querySelectorAll('#noteList .react-add').length === 0"), 'v1.8.20: ＋ 버튼이 남아 있음'
@@ -649,7 +649,7 @@ ctx.eval("""
 CoupleBoardApp._debug.note.cancelReply();
 CoupleBoardApp._debug.setBoard({ shopping: [], plans: [], anniversaries: [],
   notes: [
-    { id: 'sv1', author: '도리', text: '같이 보자', createdAt: 1000, updatedAt: 1000 },
+    { id: 'sv1', author: '모고도리', text: '같이 보자', createdAt: 1000, updatedAt: 1000 },
     { id: 'sv2', author: '모고도리', text: '내 메시지', createdAt: 2000, updatedAt: 2000 } ] });
 document.querySelector('[data-tab="notes"]').click();
 """)
@@ -699,7 +699,7 @@ ctx.eval("""
 CoupleBoardApp._debug.setBoard({
   shopping: [], plans: [], anniversaries: [],
   notes: [
-    { id: 'm1', author: '도리', text: '수정 전 글', createdAt: 1000, updatedAt: 1000 },
+    { id: 'm1', author: '모고도리', text: '수정 전 글', createdAt: 1000, updatedAt: 1000 },
     { id: 'm2', author: '모고도리', text: '내 글', createdAt: 2000, updatedAt: 2000 }
   ]
 });
