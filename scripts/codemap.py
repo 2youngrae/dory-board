@@ -30,6 +30,7 @@ QUICK = [
     ('보드 데이터 형식·병합 규칙', 'core.js', '(DOM 없음)', 'normalizeBoard, normItem, mergeBoards, archiveBefore, safePhoto'),
     ('서버 함수(사진 업로드·알림·예약 알림·정리)', 'supabase/functions/*/index.ts', '함수별 파일 하나', 'upload-photo, notify-room, send-due-reminders, cleanup-photos, push-photo'),
     ('DB 표·RPC 함수·예약', 'schema.sql', '번호 붙은 절', 'dory_upsert_board_if, dory_archive_notes, dory_due_reminders'),
+    ('테스트 실행', 'tests/', '(1) core 로직 / (2) 앱 동작 / (3) 정적 점검 / (4) 스모크', 'test_core.py, test_app.py, check_static.py, smoke.py'),
 ]
 
 SECTION_RE = re.compile(r'^  /\* ={5,}\s*(.*?)\s*={5,}')
@@ -130,6 +131,18 @@ def main():
         md.append('| `CLAUDE.md` | %d | AI 작업 규칙(Claude Code가 자동으로 읽음) |' % len(read('CLAUDE.md')))
     if os.path.exists(os.path.join(ROOT, 'CHANGELOG.md')):
         md.append('| `CHANGELOG.md` | %d | 버전별 변경 이력(필요할 때만 검색) |' % len(read('CHANGELOG.md')))
+    md.append('')
+    md.append('## 테스트 (tests/)')
+    md.append('')
+    md.append('준비: `pip install quickjs pillow` (quickjs는 JS를, pillow는 아이콘 검사에 씁니다). 저장소 루트에서 한 줄씩 실행하고, **넷 다 exit code가 0이면 통과**입니다.')
+    md.append('')
+    md.append('| 파일 | 무엇을 보나 |')
+    md.append('|---|---|')
+    md.append('| `tests/test_core.py` | core.js 순수 로직(D-Day·병합·사진 정책·반복·음력) |')
+    md.append('| `tests/test_app.py` | app.js 동작(DOM 스텁 위에서 기능별로 눌러 봄) |')
+    md.append('| `tests/check_static.py` | HTML·id·manifest·버전 표기·캐시·schema·서버 함수 일치 |')
+    md.append('| `tests/smoke.py` | 앱을 한 번 띄워 핵심 흐름이 살아 있는지 |')
+    md.append('| `tests/_common.py`·`dom_shim.js`·`app_tests.js`·`heic_tests.js` | 위 스크립트가 함께 쓰는 도우미(저장소 루트 기준 상대 경로) |')
     md.append('')
     md.append('## app.js 구역표')
     md.append('')

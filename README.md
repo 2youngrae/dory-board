@@ -200,6 +200,7 @@ git push -u origin main
 - **코드를 고친 뒤**: `python3 scripts/codemap.py`를 실행하면 `CODEMAP.md`의 줄 번호가 새로 맞춰집니다(표준 라이브러리만 사용).
 - **변경 이력**: 버전별로 무엇을 왜 바꿨는지는 `CHANGELOG.md`에 있습니다(약 1천 줄). 필요한 버전·기능만 검색해서 읽고, **새 이력은 README가 아니라 `CHANGELOG.md` 끝에** 덧붙여 주세요.
 - **버전 올리기**: `app.js`의 `APP_VERSION`, `sw.js`의 `VERSION`과 캐시 번호(`?v=`), `index.html`의 `?v=`·버전 표시를 함께 올립니다.
+- **테스트**: 저장소 루트에서 `python3 tests/test_core.py` · `python3 tests/test_app.py` · `python3 tests/check_static.py` · `python3 tests/smoke.py` (준비: `pip install quickjs pillow`) — 넷 다 실패 0건·exit code 0이면 통과입니다.
 - **서버 작업**: `schema.sql`은 번호 붙은 절 단위로 실행합니다. Edge Function은 `supabase/functions/<이름>/index.ts` 한 파일씩 배포합니다(`upload-photo`·`push-photo`는 `verify_jwt = false`, 나머지는 `true`).
 
 현재 앱 버전: **v1.8.61** · 자세한 변경 이력은 `CHANGELOG.md`
