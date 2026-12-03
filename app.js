@@ -22,7 +22,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.8.66';
+  var APP_VERSION = 'v1.8.67';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -2329,6 +2329,7 @@
     s.hidden = false;
     camLiftChat(true);
     camStart();
+    backOpen('camera', closeNoteCam); // v1.8.67: 뒤로 가기는 카메라 창만 닫는다
     return true;
   }
 
@@ -2348,7 +2349,8 @@
     scrollChatToEnd();
   }
 
-  function closeNoteCam() {
+  function closeNoteCam(fromBack) {
+    if (noteCamOpen() && fromBack !== true) backClosed('camera'); // v1.8.67
     cam.token++;
     cam.busy = false;
     camStopStream();
@@ -2531,6 +2533,43 @@
        openLightbox(url, alt)            → 한 장 (예전 호출 그대로)
        openLightbox([url, url, url], 1)  → 여러 장, 두 번째(0부터)부터
      배경(어두운 영역)을 누르면 닫히고, 사진·화살표·개수는 눌러도 닫히지 않는다. */
+  /* ---- 뒤로 가기로 창만 닫기 (v1.8.67) ----
+     홈 화면 앱(갤럭시 크롬 웹앱)에서 사진 크게 보기·사진 모아보기·카메라 창을 연 채 뒤로 가기를 누르면,
+     방문 기록에 쌓인 것이 없어 앱 자체가 뒤로(홈 화면으로) 나갔다. 창을 열 때 기록을 한 칸 쌓고(pushState),
+     뒤로 가기(popstate)가 오면 맨 위 창만 닫는다. ✕·바깥 탭으로 닫을 때는 쌓아 둔 칸을 history.back()으로
+     조용히 걷어 낸다(그때 오는 popstate는 건너뛴다). 주소(#tab=…)는 바꾸지 않는다. */
+  var backStack = [];   // [{ name, close }] — 아래에서 위로
+  var backSkip = 0;     // 우리가 부른 history.back()이 만들 popstate 수
+
+  function backOpen(name, close) {
+    for (var i = 0; i < backStack.length; i++) if (backStack[i].name === name) return false;
+    if (!(root.history && typeof root.history.pushState === 'function')) return false;
+    try { root.history.pushState({ doryBack: name }, ''); } catch (e) { return false; }
+    backStack.push({ name: name, close: close });
+    return true;
+  }
+
+  /* 창을 ✕·바깥 탭으로 닫았을 때: 그 창이 쌓아 둔 칸을 걷어 낸다. */
+  function backClosed(name) {
+    for (var i = backStack.length - 1; i >= 0; i--) {
+      if (backStack[i].name !== name) continue;
+      backStack.splice(i, 1);
+      backSkip++;
+      try { root.history.back(); } catch (e) { backSkip--; }
+      return true;
+    }
+    return false;
+  }
+
+  /* 뒤로 가기: 맨 위 창만 닫는다(그 창의 close는 fromBack=true로 불려 기록을 다시 걷지 않는다). */
+  function onBackPop() {
+    if (backSkip > 0) { backSkip--; return false; }
+    var top = backStack.pop();
+    if (!top) return false;
+    try { top.close(true); } catch (e) { /* 무시 */ }
+    return true;
+  }
+
   var lbPhotos = [];
   var lbIndex = 0;
   var lbAlt = '사진';
@@ -2579,9 +2618,11 @@
     lbAlt = label;
     lbSwipedAt = 0;
     showLightboxPhoto();
+    var wasOpen = box.classList.contains('open');
     box.classList.add('open');
     box.setAttribute('aria-hidden', 'false');
     document.body.style.overflow = 'hidden';
+    if (!wasOpen) backOpen('lightbox', closeLightbox); // v1.8.67: 뒤로 가기는 사진만 닫는다
   }
 
   function showLightboxPhoto() {
@@ -2728,14 +2769,27 @@
     return lbStep(dx < 0 ? 1 : -1);
   }
 
+  /* 탭한 곳이 사진 그림 바깥(배경·개수 글자)인지. 버튼(✕ ‹ ›) 위면 false(버튼이 처리). */
+  function lightboxTapOutside(target, x, y) {
+    var img = $id('lightboxImg');
+    var close = $id('lightboxClose'), prev = $id('lightboxPrev'), next = $id('lightboxNext');
+    if (nodeWithin(target, close) || nodeWithin(target, prev) || nodeWithin(target, next)) return false;
+    // 사진 위치를 잴 수 없으면(그림이 아직 없음 등) 닫지 않는다 — 사진 위 탭을 잘못 닫지 않게.
+    if (!img || typeof img.getBoundingClientRect !== 'function') return false;
+    var r = img.getBoundingClientRect();
+    if (!r || !(r.width > 0) || !(r.height > 0)) return false;
+    return x < r.left || x > r.right || y < r.top || y > r.bottom;
+  }
+
   function lightboxOpen() {
     var b = $id('lightbox');
     return !!(b && b.classList.contains('open'));
   }
 
-  function closeLightbox() {
+  function closeLightbox(fromBack) {
     var box = $id('lightbox');
     if (!box || !box.classList.contains('open')) return;
+    if (fromBack !== true) backClosed('lightbox'); // v1.8.67: ✕·바깥 탭으로 닫았으면 쌓아 둔 기록을 걷는다
     box.classList.remove('open');
     box.setAttribute('aria-hidden', 'true');
     var img = $id('lightboxImg');
@@ -5025,16 +5079,19 @@
   }
 
   function openGallery() {
+    var wasOpen = !!ui.galleryOpen;
     ui.galleryOpen = true;
     renderGallery();
     var sheet = $id('gallerySheet'), back = $id('galleryBackdrop');
     if (sheet) { sheet.classList.add('open'); sheet.setAttribute('aria-hidden', 'false'); }
     if (back) back.classList.add('open');
     document.body.style.overflow = 'hidden';
+    if (!wasOpen) backOpen('gallery', closeGallery); // v1.8.67
     return true;
   }
 
-  function closeGallery() {
+  function closeGallery(fromBack) {
+    if (ui.galleryOpen && fromBack !== true) backClosed('gallery'); // v1.8.67
     ui.galleryOpen = false;
     var sheet = $id('gallerySheet'), back = $id('galleryBackdrop');
     if (sheet) { sheet.classList.remove('open'); sheet.setAttribute('aria-hidden', 'true'); }
@@ -9306,6 +9363,9 @@
       closeNotePhotoMenu();
     });
 
+    // v1.8.67: 뒤로 가기 → 맨 위 창(사진 크게 보기·사진 모아보기·카메라)만 닫는다
+    if (root.addEventListener) root.addEventListener('popstate', onBackPop);
+
     // 사진 크게 보기: 배경 탭·✕·‹ ›·손가락 넘김(v1.8.14) · 핀치/더블 탭 확대·끌기(v1.8.15)
     var lightbox = $id('lightbox');
     if (lightbox) {
@@ -9318,6 +9378,13 @@
 
       lightbox.addEventListener('touchstart', function (e) {
         var touches = (e && e.touches) || [];
+        /* v1.8.67: ✕ ‹ › 버튼 위에서 시작한 터치는 사진 제스처로 다루지 않는다.
+           (확대 중에는 '옮기기'로 처리하며 클릭을 막아, 확대한 채로는 ✕가 눌리지 않았다) */
+        var tg = e && e.target;
+        if (nodeWithin(tg, $id('lightboxClose')) || nodeWithin(tg, $id('lightboxPrev')) || nodeWithin(tg, $id('lightboxNext'))) {
+          lbTouch = null;
+          return;
+        }
         if (touches.length >= 2) {
           // 두 손가락: 핀치 확대. 시작 거리·가운데 지점·배율·이동을 기억한다.
           var mid = lbTouchMid(touches[0], touches[1]);
@@ -9415,6 +9482,15 @@
 
         // 거의 움직이지 않은 한 손가락 탭: 300ms 안에 한 번 더 탭하면 확대/원래 크기
         lbSwipedAt = Date.now(); // 이 탭이 만든 클릭으로 닫히지 않게
+        /* v1.8.67: 사진 그림 바깥(어두운 배경)을 탭하면 닫는다. 예전에는 위 표시 때문에 따라오는
+           클릭이 늘 무시되어 손가락 탭으로는 닫히지 않았다(마우스에서만 닫혔다). 버튼(✕ ‹ ›)은 그대로. */
+        if (lightboxTapOutside(e && e.target, Number(t.clientX) || 0, Number(t.clientY) || 0)) {
+          if (e.preventDefault) e.preventDefault();
+          lbLastTap = null;
+          if (lightboxZoomed()) resetLightboxZoom(); // 확대 중이면 닫지 않고 원래 크기로
+          else closeLightbox();
+          return;
+        }
         if (lightboxTap(Number(t.clientX) || 0, Number(t.clientY) || 0)) {
           if (e.preventDefault) e.preventDefault();
         }
@@ -10001,6 +10077,11 @@
         isOpen: noteCamOpen,
         supported: camSupported,
         state: function () { return { facing: cam.facing, streaming: !!cam.stream, busy: cam.busy }; }
+      },
+      back: { // v1.8.67: 뒤로 가기로 창 닫기
+        stack: function () { return backStack.map(function (x) { return x.name; }); },
+        pop: onBackPop,
+        tapOutside: lightboxTapOutside
       },
       peerUpdate: { // v1.8.60
         state: function () { return { want: peerUpdate.want, tries: peerUpdate.tries, lastAt: peerUpdate.lastAt }; },

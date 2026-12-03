@@ -2820,6 +2820,23 @@ c42.eval("CoupleBoardApp._debug.setTab('plans');")
 rec('v1.8.66 다른 탭으로 가면 창이 닫힌다', c42.eval("document.getElementById('noteCamSheet').hidden") is True)
 rec('v1.8.66 닫히면 입력줄이 돌아온다', c42.eval("document.body.classList.contains('cam-open')") is False)
 
+# --- v1.8.67: 사진 크게 보기 — 바깥 탭·뒤로 가기 ---
+c42.eval("document.getElementById('lightboxImg').getBoundingClientRect = function () {"
+         " return { left: 50, right: 340, top: 200, bottom: 500, width: 290, height: 300 }; };")
+rec('v1.8.67 바깥 판정: 사진 그림 밖(어두운 배경)은 바깥',
+    c42.eval("CoupleBoardApp._debug.back.tapOutside(document.getElementById('lightbox'), 195, 700)") is True)
+rec('v1.8.67 바깥 판정: 사진 그림 안은 바깥이 아님',
+    c42.eval("CoupleBoardApp._debug.back.tapOutside(document.getElementById('lightbox'), 195, 320)") is False)
+c42.eval("delete document.getElementById('lightboxImg').getBoundingClientRect;")
+rec('v1.8.67 바깥 판정: 사진 위치를 잴 수 없으면 닫지 않는다',
+    c42.eval("CoupleBoardApp._debug.back.tapOutside(document.getElementById('lightbox'), 5, 5)") is False)
+rec('v1.8.67 바깥 판정: ✕ 버튼은 바깥이 아님(버튼이 처리)',
+    c42.eval("CoupleBoardApp._debug.back.tapOutside(document.getElementById('lightboxClose'), 5, 5)") is False)
+rec('v1.8.67 바깥 판정: ‹ › 버튼도 바깥이 아님',
+    c42.eval("CoupleBoardApp._debug.back.tapOutside(document.getElementById('lightboxNext'), 5, 5)") is False)
+rec('v1.8.67 뒤로 가기 기록: 처음에는 비어 있다', c42.eval("CoupleBoardApp._debug.back.stack().length") == 0)
+rec('v1.8.67 뒤로 가기: 쌓인 창이 없으면 아무 일도 하지 않는다', c42.eval("CoupleBoardApp._debug.back.pop()") is False)
+
 
 fails = [r for r in results if not r['ok']]
 native = json.loads(ctx.eval('JSON.stringify(globalThis.__NATIVE_CONFIRM__)'))
