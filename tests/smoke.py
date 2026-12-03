@@ -6,7 +6,7 @@
 무엇이든 하나라도 깨지면 AssertionError로 멈춥니다(exit code 1).
 """
 import json, pathlib, quickjs
-import _common
+import common
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -37,7 +37,7 @@ globalThis.clearInterval = function(){};
 globalThis.scrollTo = function(){};
 globalThis.addEventListener = function(){};
 globalThis.fetch = function(){ return Promise.reject(new Error('no network in test')); };
-""" % json.dumps(_common.dom_tree(), ensure_ascii=False))
+""" % json.dumps(common.dom_tree(), ensure_ascii=False))
 
 ctx.eval((ROOT/'tests/dom_shim.js').read_text())
 ctx.eval((ROOT/'core.js').read_text())

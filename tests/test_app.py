@@ -10,9 +10,9 @@ import json, pathlib, sys, quickjs
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 ctx = quickjs.Context()
 
-import _common
+import common
 import re
-doc = _common.dom_tree()
+doc = common.dom_tree()
 APP_VER = re.search(r"var APP_VERSION = '(v[0-9.]+)'", (ROOT / 'app.js').read_text()).group(1)
 setup = """
 globalThis.__DOC__ = %s;

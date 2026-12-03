@@ -1000,12 +1000,12 @@ v1.8.24 전에 붙인 사진과, 오프라인·업로드 실패로 올리지 못
 - `tests/test_app.py` — app.js 동작 2313개 점검(쪽지·사진·동기화·실시간·푸시·설정).
 - `tests/check_static.py` — 정적 점검 1973개(HTML 태그·id, app.js가 찾는 id/선택자, manifest·아이콘, 캐시 목록, 버전 표기, schema·서버 함수 핵심 문자열).
 - `tests/smoke.py` — 앱을 한 번 띄워 핵심 흐름 31단계 확인.
-- 함께 쓰는 도우미: `tests/_common.py`(저장소 루트 경로·index.html→DOM 트리), `tests/dom_shim.js`(quickjs용 DOM 스텁), `tests/app_tests.js`·`tests/heic_tests.js`(기능 점검 본문).
+- 함께 쓰는 도우미: `tests/common.py`(저장소 루트 경로·index.html→DOM 트리, 밑줄로 시작하면 GitHub Pages가 건너뛰어 이름을 바꿈), `tests/dom_shim.js`(quickjs용 DOM 스텁), `tests/app_tests.js`·`tests/heic_tests.js`(기능 점검 본문).
 
 ### 공개 저장소에 맞게 정리
 - 경로: `/workspace/...`·`scratch/...` 하드코딩을 없애고 `Path(__file__).resolve().parent.parent`(저장소 루트) 기준으로 바꿨습니다. 어느 위치에서 실행해도 `python3 tests/test_xxx.py`가 돕니다.
 - 방 코드: 점검용 설정에서 쓰던 실제 방 코드를 `test-room`으로 바꿨고, "설정: 기본 방 코드"는 코드에 값을 박지 않고 `index.html`의 안내 문구(placeholder)와 비교합니다. 토큰·비밀키는 넣지 않았습니다(점검용 값은 전부 가짜).
-- `doc.json`(index.html을 미리 트리로 바꿔 둔 40KB 파일)은 없애고, 실행할 때 `tests/_common.py`가 `index.html`에서 바로 만듭니다(HTML이 바뀌어도 점검이 따라갑니다).
+- `doc.json`(index.html을 미리 트리로 바꿔 둔 40KB 파일)은 없애고, 실행할 때 `tests/common.py`가 `index.html`에서 바로 만듭니다(HTML이 바뀌어도 점검이 따라갑니다).
 
 ### v1.8.61 기준으로 고친 기대값 (앱 동작은 그대로, 점검만 현재 기준)
 - **버전 문자열**: 곳곳에 박혀 있던 `v1.8.45`·`?v=67`·`?v=57`을 없애고 `app.js`의 `APP_VERSION`, `sw.js`의 `VERSION`, `index.html`의 캐시 번호를 읽어 서로 맞는지 봅니다. 다음 버전을 올려도 이 점검이 깨지지 않습니다.

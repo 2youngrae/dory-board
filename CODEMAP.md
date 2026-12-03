@@ -51,7 +51,7 @@
 | `tests/test_app.py` | app.js 동작(DOM 스텁 위에서 기능별로 눌러 봄) |
 | `tests/check_static.py` | HTML·id·manifest·버전 표기·캐시·schema·서버 함수 일치 |
 | `tests/smoke.py` | 앱을 한 번 띄워 핵심 흐름이 살아 있는지 |
-| `tests/_common.py`·`dom_shim.js`·`app_tests.js`·`heic_tests.js` | 위 스크립트가 함께 쓰는 도우미(저장소 루트 기준 상대 경로) |
+| `tests/common.py`·`dom_shim.js`·`app_tests.js`·`heic_tests.js` | 위 스크립트가 함께 쓰는 도우미(저장소 루트 기준 상대 경로) |
 
 ## app.js 구역표
 
