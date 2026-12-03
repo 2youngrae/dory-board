@@ -664,6 +664,19 @@ as $fn$
    limit greatest(1, least(coalesce(p_limit, 500), 2000));
 $fn$;
 
+--  12-b) 예약 알림을 '보낼 것이 있을 때만' 부르기 (v1.8.59)
+--  pg_cron 은 1분마다 돌지만, DB 안에서 먼저 dory_due_reminders 로 '지금 보낼 알림이 있나'를 보고
+--  있을 때만 send-due-reminders 를 부른다(없으면 함수 호출·전송량 0). 만료된 알림 사진(push_photos)은
+--  함수 대신 여기서 바로 지운다. 이미 걸어 둔 dory-todo-reminders 작업을 한 번만 바꾼다(두 번 실행해도 안전).
+--
+-- select cron.alter_job(
+--          job_id  := jobid,
+--          command := 'delete from public.push_photos where expires_at < now(); '
+--                     || regexp_replace(command, ';\s*$',
+--                          ' where exists (select 1 from public.dory_due_reminders(now(), 1));'))
+--   from cron.job
+--  where jobname = 'dory-todo-reminders' and position('dory_due_reminders' in command) = 0;
+
 revoke all on function public.dory_try_timestamptz(text) from public;
 revoke all on function public.dory_due_reminders(timestamptz, int) from public, anon, authenticated;
 grant execute on function public.dory_try_timestamptz(text) to service_role;
