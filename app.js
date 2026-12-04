@@ -22,7 +22,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.8.90';
+  var APP_VERSION = 'v1.8.91';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -7227,7 +7227,8 @@
   var GEO_TIMEOUT = 8000;
   var WEATHER_TIMEOUT = 8000;
   var WEATHER_API = 'https://api.open-meteo.com/v1/forecast';
-  var weather = { lat: null, lon: null, temp: null, code: null, at: 0, busy: false, ticked: false };
+  var weather = { lat: null, lon: null, temp: null, code: null, at: 0, busy: false, ticked: false,
+    v: 0, max: null, min: null, pop: null, hours: [], open: false }; // v1.8.91: 최고·최저·비 확률·시간별(v=2)
 
   function loadWeather() {
     var raw = readLS(LS_WEATHER);
@@ -7244,17 +7245,27 @@
       }
       if (isFinite(t) && t > -90 && t < 60 && isFinite(c)) { weather.temp = t; weather.code = c; }
       weather.at = isFinite(at) && at > 0 ? at : 0;
+      // v1.8.91: 자세한 날씨(저장본이 예전 모양이면 v=0 → 곧 새로 받는다)
+      if (w.v === 2) {
+        var det = C.weatherDetail({ daily: { temperature_2m_max: [w.max], temperature_2m_min: [w.min], precipitation_probability_max: [w.pop] } });
+        weather.max = det.max; weather.min = det.min; weather.pop = det.pop;
+        weather.hours = Array.isArray(w.hours) ? w.hours.filter(function (x) {
+          return x && isFinite(Number(x.h)) && isFinite(Number(x.temp)) && isFinite(Number(x.code));
+        }).slice(0, 12) : [];
+        weather.v = 2;
+      }
     } catch (e) { /* 깨진 값은 버린다 */ }
   }
 
   function saveWeather() {
     writeLS(LS_WEATHER, JSON.stringify({
-      lat: weather.lat, lon: weather.lon, temp: weather.temp, code: weather.code, at: weather.at
+      lat: weather.lat, lon: weather.lon, temp: weather.temp, code: weather.code, at: weather.at,
+      v: weather.v, max: weather.max, min: weather.min, pop: weather.pop, hours: weather.hours
     }));
   }
 
   function weatherFresh() {
-    return weather.temp !== null && weather.code !== null
+    return weather.temp !== null && weather.code !== null && weather.v === 2
       && weather.at > 0 && (Date.now() - weather.at) < WEATHER_TTL;
   }
 
@@ -7269,6 +7280,8 @@
       var temp = C.fmtTemp(weather.temp);
       if (emoji) parts.push(emoji);
       if (temp) parts.push(temp);
+      var more = C.weatherHeadline(weather); // v1.8.91: ↑최고 ↓최저 (· ☔ 비 확률)
+      if (more) parts.push(more);
     }
     var box = $id('headerWeather');
     if (box) { box.textContent = parts.join(' '); box.hidden = !parts.length; }
@@ -7278,9 +7291,54 @@
     var btn = $id('headerDateWeather');
     if (btn) {
       var label = dateText;
-      if (parts.length) label += ' · ' + C.weatherText(weather.code) + ' ' + C.fmtTemp(weather.temp);
-      btn.setAttribute('aria-label', label + ' · 날씨 새로고침');
+      if (parts.length) {
+        label += ' · ' + C.weatherText(weather.code) + ' ' + C.fmtTemp(weather.temp);
+        if (weather.max !== null && weather.min !== null) label += ' · 최고 ' + Math.round(weather.max) + '도 최저 ' + Math.round(weather.min) + '도';
+        if (weather.pop !== null && weather.pop >= 30) label += ' · 비 올 확률 ' + Math.round(weather.pop) + '%';
+      }
+      btn.setAttribute('aria-label', label + (parts.length ? ' · 눌러서 시간별 날씨' : ' · 날씨 새로고침'));
+      btn.setAttribute('aria-expanded', weather.open ? 'true' : 'false');
     }
+    renderWeatherPanel();
+  }
+
+  /* v1.8.91: 날씨를 누르면 펼치는 시간별 예보(앞으로 12시간) — 같은 호출로 받은 값이라 추가 호출 없음 */
+  function renderWeatherPanel() {
+    var panel = $id('weatherPanel');
+    if (!panel) return;
+    var hours = weather.hours || [];
+    panel.hidden = !(weather.open && hours.length);
+    if (panel.hidden) return;
+    clear(panel);
+    var strip = h('div', { className: 'wx-strip', attrs: { role: 'list', 'aria-label': '시간별 날씨' } }, hours.map(function (x, i) {
+      /* 첫 칸(지금)은 위 한 줄과 같은 '현재' 값을 써서 숫자가 어긋나지 않게 */
+      if (i === 0 && weather.temp !== null && weather.code !== null) x = { h: x.h, temp: weather.temp, code: weather.code, pop: x.pop };
+      var pop = x.pop === null || x.pop === undefined ? null : Math.round(x.pop);
+      return h('div', { className: 'wx-hour' + (pop !== null && pop >= 30 ? ' wet' : ''), attrs: { role: 'listitem', 'aria-label': (i === 0 ? '지금' : x.h + '시') + ' ' + C.weatherText(x.code) + ' ' + Math.round(x.temp) + '도' + (pop !== null ? ' 비 ' + pop + '%' : '') } }, [
+        h('span', { className: 'wx-h', text: i === 0 ? '지금' : x.h + '시' }),
+        h('span', { className: 'wx-e', text: C.weatherEmoji(x.code) }),
+        h('span', { className: 'wx-t', text: Math.round(x.temp) + '°' }),
+        h('span', { className: 'wx-p', text: pop !== null && pop > 0 ? pop + '%' : '' })
+      ]);
+    }));
+    var at = weather.at ? new Date(weather.at) : null;
+    var foot = h('div', { className: 'wx-foot' }, [
+      h('span', { text: at ? pad(at.getHours()) + ':' + pad(at.getMinutes()) + ' 기준 · Open-Meteo' : '' }),
+      h('button', { className: 'wx-refresh', text: '↻ 새로고침', attrs: { type: 'button', id: 'weatherRefresh' },
+        on: { click: function (e) { if (e && e.stopPropagation) e.stopPropagation(); refreshWeather(true); } } })
+    ]);
+    panel.appendChild(strip);
+    panel.appendChild(foot);
+  }
+
+  /* 날씨를 누르면: 날씨가 있으면 시간별 예보를 펼치고/접고(오래됐으면 뒤에서 새로 받음),
+     아직 날씨가 없으면 예전처럼 바로 다시 받는다(위치 안내 포함). */
+  function toggleWeatherPanel() {
+    if (weather.temp === null || weather.code === null) { refreshWeather(true); return; }
+    weather.open = !weather.open;
+    var noHours = !(weather.hours || []).length;
+    if (weather.open && (noHours || !weatherFresh())) refreshWeather(noHours);
+    renderDateWeather();
   }
 
   function geoAvailable() {
@@ -7342,7 +7400,11 @@
 
   function forecastUrl(lat, lon) {
     return WEATHER_API + '?latitude=' + lat.toFixed(3) + '&longitude=' + lon.toFixed(3)
-      + '&current=temperature_2m,weather_code&timezone=auto';
+      + '&current=temperature_2m,weather_code'
+      // v1.8.91: 같은 한 번의 호출에 오늘 최고·최저·비 확률과 시간별(이틀치, 앞 12시간만 씀)을 함께 받는다
+      + '&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max'
+      + '&hourly=temperature_2m,weather_code,precipitation_probability&forecast_days=2'
+      + '&timezone=auto';
   }
 
   function fetchWeather(lat, lon) {
@@ -7379,6 +7441,9 @@
     if (!isFinite(t) || t < -90 || t > 60 || !isFinite(code)) return false;
     weather.temp = t;
     weather.code = code;
+    var det = C.weatherDetail(obj); // v1.8.91
+    weather.max = det.max; weather.min = det.min; weather.pop = det.pop; weather.hours = det.hours;
+    weather.v = 2;
     weather.lat = lat;
     weather.lon = lon;
     weather.at = Date.now();
@@ -10874,7 +10939,7 @@
 
     // 상단 날짜·날씨를 누르면 날씨를 바로 새로 받는다(위치 재시도 포함).
     var dwBtn = $id('headerDateWeather');
-    if (dwBtn) dwBtn.addEventListener('click', function () { refreshWeather(true); });
+    if (dwBtn) dwBtn.addEventListener('click', toggleWeatherPanel); // v1.8.91: 누르면 시간별 날씨
 
     // 탭
     Array.prototype.forEach.call(document.querySelectorAll('[data-tab]'), function (btn) {

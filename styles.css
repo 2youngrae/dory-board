@@ -350,6 +350,31 @@ a { color: var(--accent); }
 .date-weather #headerWeather { overflow: hidden; text-overflow: ellipsis; }
 .date-weather .dw-sep { opacity: .55; }
 .date-weather:active { background: var(--surface-2); }
+/* v1.8.91: 시간별 날씨(날씨를 누르면 헤더 아래로 펼침) */
+.weather-panel {
+  margin: 8px 0 2px;
+  padding: 8px 8px 6px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--surface);
+  animation: wx-open .22s var(--spring, ease);
+}
+.weather-panel[hidden] { display: none; }
+@keyframes wx-open { from { opacity: 0; transform: translateY(-4px); } to { opacity: 1; transform: none; } }
+.wx-strip { display: flex; gap: 2px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.wx-strip::-webkit-scrollbar { display: none; }
+.wx-hour {
+  flex: 0 0 46px; display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 4px 0; border-radius: 10px; font-size: 11.5px;
+}
+.wx-hour:first-child { background: var(--surface-2); font-weight: 700; }
+.wx-h { color: var(--muted); font-size: 10.5px; }
+.wx-e { font-size: 17px; line-height: 1.2; }
+.wx-t { font-weight: 700; }
+.wx-p { min-height: 13px; font-size: 10px; color: var(--muted); }
+.wx-hour.wet .wx-p { color: #3b82f6; font-weight: 700; }
+.wx-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 4px; padding: 0 4px; font-size: 10.5px; color: var(--muted); }
+.wx-refresh { border: 0; background: none; color: var(--accent); font: inherit; font-weight: 700; padding: 4px 2px; }
 #userSwitch { margin-bottom: 6px; }
 
 .sync-badge {

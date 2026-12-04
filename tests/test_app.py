@@ -262,6 +262,8 @@ collect('JSON.stringify(runPhase18e())')
 collect('JSON.stringify(checkPhase18e())')
 collect('JSON.stringify(runPhase18f())')
 collect('JSON.stringify(checkPhase18f())')
+collect('JSON.stringify(runPhase18w())')
+collect('JSON.stringify(checkPhase18w())')
 
 # phase19: v1.8.11 쪽지 = 카톡 대화창
 collect('JSON.stringify(runPhase19())')
@@ -3112,6 +3114,9 @@ rec("v1.8.89 '내 담당' 필터에 '둘 다' 포함", js(c76, "CoupleBoardCore.
 
 # --- v1.8.90: 데이트 지도는 전체 화면 시트(점검은 app_tests.js phase7e~7h) ---
 rec('v1.8.90 지도 시트는 처음에 닫혀 있음', js(c76, "document.getElementById('planMapWrap').hidden") is True)
+
+# --- v1.8.91: 날씨 자세히(시간별 펼침) ---
+rec('v1.8.91 시간별 날씨 칸은 처음에 닫혀 있음', js(c76, "document.getElementById('weatherPanel').hidden") is True)
 
 fails = [r for r in results if not r['ok']]
 native = json.loads(ctx.eval('JSON.stringify(globalThis.__NATIVE_CONFIRM__)'))

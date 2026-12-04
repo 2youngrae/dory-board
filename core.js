@@ -1764,6 +1764,53 @@
     return Math.round(n) + '°C';
   }
 
+  /* ---------- 날씨 자세히 (v1.8.91) ----------
+     Open-Meteo 응답(current·daily·hourly 한 번 호출)에서 오늘 최고·최저·비 올 확률과
+     지금 시각부터 12시간의 시간별 예보를 뽑는다. 값이 없거나 이상하면 그 칸만 비운다.
+     → { max, min, pop, hours: [{ h: 0~23, temp, code, pop }] } */
+  function wxNum(v, lo, hi) {
+    if (v === null || v === undefined || v === '') return null;
+    var n = Number(v);
+    return (isFinite(n) && n >= lo && n <= hi) ? n : null;
+  }
+  function weatherDetail(obj) {
+    var out = { max: null, min: null, pop: null, hours: [] };
+    if (!obj || typeof obj !== 'object') return out;
+    var d = obj.daily;
+    if (d && typeof d === 'object') {
+      out.max = wxNum(d.temperature_2m_max && d.temperature_2m_max[0], -90, 60);
+      out.min = wxNum(d.temperature_2m_min && d.temperature_2m_min[0], -90, 60);
+      out.pop = wxNum(d.precipitation_probability_max && d.precipitation_probability_max[0], 0, 100);
+    }
+    var hr = obj.hourly;
+    if (hr && typeof hr === 'object' && Array.isArray(hr.time)) {
+      var cur = String((obj.current && obj.current.time) || '').slice(0, 13); // 'YYYY-MM-DDTHH'
+      var start = 0;
+      if (cur.length === 13) {
+        for (var i = 0; i < hr.time.length; i++) { if (String(hr.time[i]).slice(0, 13) >= cur) { start = i; break; } }
+      }
+      for (var j = start; j < hr.time.length && out.hours.length < 12; j++) {
+        var hh = Number(String(hr.time[j]).slice(11, 13));
+        var t = wxNum(hr.temperature_2m && hr.temperature_2m[j], -90, 60);
+        var c = wxNum(hr.weather_code && hr.weather_code[j], 0, 99);
+        if (!isFinite(hh) || t === null || c === null) continue;
+        out.hours.push({ h: hh, temp: t, code: c, pop: wxNum(hr.precipitation_probability && hr.precipitation_probability[j], 0, 100) });
+      }
+    }
+    return out;
+  }
+  /* 상단 한 줄 뒤에 붙는 글자: '↑7° ↓-2°' (+ 비 올 확률 30% 이상이면 ' · ☔ 70%') */
+  function weatherHeadline(w) {
+    if (!w) return '';
+    var parts = [];
+    if (w.max !== null && w.max !== undefined && w.min !== null && w.min !== undefined) {
+      parts.push('↑' + Math.round(w.max) + '° ↓' + Math.round(w.min) + '°');
+    }
+    var out = parts.join('');
+    if (w.pop !== null && w.pop !== undefined && w.pop >= 30) out += (out ? ' · ' : '') + '☔ ' + Math.round(w.pop) + '%';
+    return out;
+  }
+
   /* v1.8.11: 기기 OS로 현재 사용자를 고른다.
      아이폰·아이패드(iPadOS 13+는 Macintosh + 터치) = '도리', 안드로이드·그 밖 = '모고도리' */
   function detectDeviceUser(ua, maxTouchPoints) {
@@ -1845,6 +1892,8 @@
     weatherEmoji: weatherEmoji,
     weatherText: weatherText,
     fmtTemp: fmtTemp,
+    weatherDetail: weatherDetail,
+    weatherHeadline: weatherHeadline,
     detectDeviceUser: detectDeviceUser,
     REMIND_TO: REMIND_TO,
     REPEAT_FREQS: REPEAT_FREQS,

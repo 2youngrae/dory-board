@@ -2715,7 +2715,18 @@ function setupWeatherStubs(opts) {
     return Promise.resolve({
       ok: true,
       json: function () {
-        return Promise.resolve({ current: { temperature_2m: opts.temp === undefined ? 8.6 : opts.temp, weather_code: opts.code === undefined ? 0 : opts.code } });
+        var body = { current: { temperature_2m: opts.temp === undefined ? 8.6 : opts.temp, weather_code: opts.code === undefined ? 0 : opts.code } };
+        if (opts.detail) {
+          body.current.time = '2026-12-04T15:15';
+          body.daily = { temperature_2m_max: [7.4], temperature_2m_min: [-2.2], precipitation_probability_max: [70] };
+          var ht = [], tt = [], cc = [], pp = [];
+          for (var i = 0; i < 48; i++) {
+            ht.push('2026-12-0' + (4 + Math.floor(i / 24)) + 'T' + ('0' + (i % 24)).slice(-2) + ':00');
+            tt.push(i / 4); cc.push(i === 17 ? 61 : 0); pp.push(i === 17 ? 60 : 0);
+          }
+          body.hourly = { time: ht, temperature_2m: tt, weather_code: cc, precipitation_probability: pp };
+        }
+        return Promise.resolve(body);
       }
     });
   };
@@ -2822,6 +2833,40 @@ function checkPhase18e() {
   __T = [];
   eq('v1.8.11: 날씨 실패해도 날짜만', byId('headerWeather').hidden, true);
   eq('v1.8.11: 실패는 조용히', byId('toast').textContent.indexOf('날씨를 새로 고치지 못했어요'), -1);
+  return __T;
+}
+
+/* v1.8.91: 최고·최저·비 확률 한 줄 + 눌러서 시간별 12시간 */
+function runPhase18w() {
+  __T = [];
+  app().dateWeather.reset();
+  setupWeatherStubs({ temp: 8.6, code: 0, detail: true });
+  app().dateWeather.refresh(true);
+  return __T;
+}
+
+function checkPhase18w() {
+  __T = [];
+  eq('v1.8.91: 헤더에 최고·최저·비 확률', byId('headerWeather').textContent, '☀️ 9°C ↑7° ↓-2° · ☔ 70%');
+  has('v1.8.91: 한 번에 일별 값도 받음', globalThis.__WEATHER_CALLS[0], 'daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max');
+  has('v1.8.91: 한 번에 시간별 값도 받음', globalThis.__WEATHER_CALLS[0], 'hourly=temperature_2m,weather_code,precipitation_probability');
+  eq('v1.8.91: 요청은 한 번뿐', globalThis.__WEATHER_CALLS.length, 1);
+  eq('v1.8.91: 처음엔 접힘', byId('weatherPanel').hidden, true);
+  eq('v1.8.91: 접힘 표시', byId('headerDateWeather').getAttribute('aria-expanded'), 'false');
+  t('v1.8.91: 캐시에 자세한 값도 저장', function () {
+    var raw = localStorage.getItem('couple-board:weather:v1') || '';
+    return { ok: raw.indexOf('"max":7.4') >= 0 && raw.indexOf('"hours"') >= 0, info: raw.slice(0, 160) };
+  });
+  byId('headerDateWeather').click();
+  eq('v1.8.91: 누르면 펼침', byId('weatherPanel').hidden, false);
+  eq('v1.8.91: 펼침 표시', byId('headerDateWeather').getAttribute('aria-expanded'), 'true');
+  eq('v1.8.91: 12시간 칸', document.querySelectorAll('#weatherPanel .wx-hour').length, 12);
+  eq('v1.8.91: 첫 칸은 지금', document.querySelector('#weatherPanel .wx-h').textContent, '지금');
+  has('v1.8.91: 지금 칸은 현재 기온과 같음', document.querySelector('#weatherPanel .wx-hour').getAttribute('aria-label'), '맑음 9도');
+  eq('v1.8.91: 비 오는 시간 강조', document.querySelectorAll('#weatherPanel .wx-hour.wet').length, 1);
+  eq('v1.8.91: 신선하면 다시 받지 않음', globalThis.__WEATHER_CALLS.length, 1);
+  byId('headerDateWeather').click();
+  eq('v1.8.91: 다시 누르면 접힘', byId('weatherPanel').hidden, true);
   return __T;
 }
 
@@ -4768,10 +4813,11 @@ function runPhase33() {
      document.querySelector('#shopRepeatDays [data-day="' + todayDow + '"]').getAttribute('aria-pressed'), 'true');
 
   /* 요일 다중 선택 */
-  document.querySelector('#shopRepeatDays [data-day="3"]').click();
-  document.querySelector('#shopRepeatDays [data-day="6"]').click();
-  var wantDays = [todayDow, 3, 6].filter(function (v, i, a) { return a.indexOf(v) === i; })
-    .sort(function (a, b) { return a - b; });
+  /* 오늘 요일을 다시 누르면 꺼지므로, 오늘과 겹치지 않는 두 요일을 고른다(토요일에 깨지던 점검) */
+  var pickDays = [3, 6, 1, 4].filter(function (d) { return d !== todayDow; }).slice(0, 2);
+  document.querySelector('#shopRepeatDays [data-day="' + pickDays[0] + '"]').click();
+  document.querySelector('#shopRepeatDays [data-day="' + pickDays[1] + '"]').click();
+  var wantDays = [todayDow].concat(pickDays).sort(function (a, b) { return a - b; });
   eq('v1.8.22 반복: 요일 여러 개', app().repeat.draft().days.join(','), wantDays.join(','));
   eq('v1.8.22 반복: 요일 칩 눌림(수)',
      document.querySelector('#shopRepeatDays [data-day="3"]').getAttribute('aria-pressed'), 'true');

@@ -1170,6 +1170,18 @@ check("둘 다: 반복 다음 회차에는 사람별 기록을 넘기지 않음"
           " doneBy: { '모고도리': { d: true, t: 5 }, '도리': { d: true, t: 6 } }, createdAt: 1, updatedAt: 6 }, Date.now());"
           " return c.owner + '|' + ('doneBy' in c) + '|' + c.done; })()"), '둘 다|false|false')
 
+# ---- v1.8.91: 날씨 자세히 ----
+_WX = """{ current: { time: '2026-12-04T15:15', temperature_2m: 3.2, weather_code: 0 },
+  daily: { temperature_2m_max: [7.4], temperature_2m_min: [-2.2], precipitation_probability_max: [70] },
+  hourly: { time: Array.from({ length: 48 }, function (_, i) { return '2026-12-0' + (4 + Math.floor(i / 24)) + 'T' + ('0' + (i % 24)).slice(-2) + ':00'; }),
+    temperature_2m: Array.from({ length: 48 }, function (_, i) { return i / 4; }), weather_code: Array(48).fill(61), precipitation_probability: Array(48).fill(40) } }"""
+check('날씨 자세히: 최고·최저·비 확률', run("(function(){ var w = CoupleBoardCore.weatherDetail(" + _WX + "); return [w.max, w.min, w.pop].join(','); })()"), '7.4,-2.2,70')
+check('날씨 자세히: 지금 시각부터 12시간', run("(function(){ var w = CoupleBoardCore.weatherDetail(" + _WX + "); return w.hours.length + '|' + w.hours[0].h + '|' + w.hours[11].h; })()"), '12|15|2')
+check('날씨 자세히: 한 줄 글자', run("CoupleBoardCore.weatherHeadline(CoupleBoardCore.weatherDetail(" + _WX + "))"), '↑7° ↓-2° · ☔ 70%')
+check('날씨 자세히: 비 확률 30% 미만이면 ☔ 없음', run("CoupleBoardCore.weatherHeadline({ max: 5.6, min: 0.4, pop: 20 })"), '↑6° ↓0°')
+check('날씨 자세히: 값이 없으면 빈 글자', run("CoupleBoardCore.weatherHeadline(CoupleBoardCore.weatherDetail({ current: { temperature_2m: 3 } }))"), '')
+check('날씨 자세히: 이상한 값은 버림', run("(function(){ var w = CoupleBoardCore.weatherDetail({ daily: { temperature_2m_max: ['x'], temperature_2m_min: [999], precipitation_probability_max: [150] } }); return [w.max, w.min, w.pop].join(','); })()"), ',,')
+
 print()
 print(f"{len(fails)} failure(s)")
 sys.exit(1 if fails else 0)

@@ -26,10 +26,10 @@
 
 | 파일 | 줄 수 | 하는 일 |
 |---|---|---|
-| `index.html` | 659 | 화면 뼈대(탭·설정·시트) |
-| `styles.css` | 2631 | 디자인(모바일 우선·다크 모드) |
-| `core.js` | 1901 | DOM 없는 순수 로직: 데이터 정규화·병합·D-DAY·공유 링크 |
-| `app.js` | 12973 | 화면·이벤트·저장·동기화·실시간·푸시·사진 (아래 구역표) |
+| `index.html` | 661 | 화면 뼈대(탭·설정·시트) |
+| `styles.css` | 2656 | 디자인(모바일 우선·다크 모드) |
+| `core.js` | 1950 | DOM 없는 순수 로직: 데이터 정규화·병합·D-DAY·공유 링크 |
+| `app.js` | 13038 | 화면·이벤트·저장·동기화·실시간·푸시·사진 (아래 구역표) |
 | `sw.js` | 306 | 서비스 워커: 오프라인 캐시·푸시 표시·알림 클릭 |
 | `schema.sql` | 1474 | Supabase 표·RPC 함수·예약 예시 (아래 절 목록) |
 | `supabase/functions/cleanup-photos/index.ts` | 263 | Edge Function · v1.8.79 |
@@ -40,7 +40,7 @@
 | `supabase/functions/upload-photo/index.ts` | 285 | Edge Function · v1.8.82 |
 | `README.md` | 207 | 설치·설정 안내 |
 | `CLAUDE.md` | 25 | AI 작업 규칙(Claude Code가 자동으로 읽음) |
-| `CHANGELOG.md` | 1502 | 버전별 변경 이력(필요할 때만 검색) |
+| `CHANGELOG.md` | 1521 | 버전별 변경 이력(필요할 때만 검색) |
 
 ## 테스트 (tests/)
 
@@ -101,27 +101,27 @@
 | 6593–6631 | 쪽지 답장(인용) (v1.8.19) | `startReply`, `cancelReply`, `renderReplyBar` |
 | 6632–6717 | 데이터 조작 | `findItem`, `commit`, `addNoteOptimistic`, `addItem`, `deleteItem` |
 | 6718–7218 | 항목 수정 시트 (v1.7) | `val`, `editLabel`, `editField`, `editInput`, `oneLineText`, `isOneLine`, `onOneLineKeydown`, `onOneLineInput`, `bindOneLineFields`, `editPhotoField`, `bothAllowed`, `renderEditSeg`, `renderEditRemind`, `renderEditRepeat` 외 8개 |
-| 7219–7426 | 상단 날짜·날씨 (v1.8.11) | `loadWeather`, `saveWeather`, `weatherFresh`, `renderDateWeather`, `geoAvailable`, `queryValue`, `previewCoords`, `currentCoords`, `forecastUrl`, `fetchWeather`, `applyWeather`, `refreshWeather`, `startDateWeather` |
-| 7427–7460 | 상태 배지 | `setSyncState`, `renderSyncStatus` |
-| 7461–7570 | 설정 화면 | `syncSettingsInputs`, `showSettings`, `closeSettings`, `adoptPeerVersions`, `peerVersionNow`, `renderSettingsVersions`, `stampMyVersion`, `setAccordion` |
-| 7571–7908 | 관리자: 방 목록·보기·삭제 (v1.8.81) | `adminLoad`, `adminSave`, `adminMsg`, `renderAdmin`, `adminTap`, `adminFail`, `adminLogin`, `adminLock`, `adminLoadRooms`, `adminTakeAllowed`, `adminLoadAllowed`, `adminGuardOn`, `adminIsAllowed`, `renderAdminGuard` 외 8개 |
-| 7909–8511 | Supabase 동기화 | `syncConfigured`, `sbBase`, `sbEndpoint`, `rpcURL`, `rpcCall`, `sbHeaders`, `roomCode`, `friendlyError`, `fetchJSON`, `pullRemote`, `pullRemoteStamp`, `stampKey`, `pushedStamp`, `rememberSynced` 외 30개 |
-| 8512–8862 | 채팅 따로 주고받기 (v1.8.79) | `chatLoad`, `chatSave`, `chatReset`, `chatRoomCheck`, `chatWanted`, `chatOn`, `chatSplitActive`, `stripChat`, `boardForServer`, `localBoardChanged`, `chatStamps`, `runSyncChat`, `chatPullIfNeeded`, `chatPull` 외 7개 |
-| 8863–8943 | 성능 측정 (v1.8.32) | `perfNow`, `perfLog`, `perfSendStart`, `perfFind`, `perfMark`, `perfRecvStart`, `perfRecvShown` |
-| 8944–9296 | Supabase Realtime (브로드캐스트) — v1.8.23 | `rtQueuePush`, `rtFlushQueue`, `rtRestart`, `rtOnVisible`, `rotr32`, `sha256Hex`, `rtChannelName`, `rtTopic`, `rtUrl`, `rtAvailable`, `rtConnected`, `currentPollMs`, `rtSetState`, `rtSendMsg` 외 12개 |
-| 9297–9869 | 상대방 접속 중 표시 — Phoenix Presence (v1.8.24) | `rtPresenceMetas`, `rtOnPresenceState`, `presenceRefOf`, `rtOnPresenceDiff`, `rtPeerOnline`, `rtPresenceVersion`, `rtPresenceChanged`, `renderPresence`, `rtPresenceClear`, `rtTrackPresence`, `rtUntrackPresence`, `rtBroadcast`, `rtSendSync`, `rtSendRead` 외 21개 |
-| 9870–10252 | 푸시 알림(Web Push) | `urlBase64ToUint8Array`, `withTimeout`, `pushSupported`, `isIos`, `isSamsung`, `readPermission`, `askPermission`, `markPushBlocked`, `isStandalone`, `setPushUI`, `permissionWarn`, `ensureSW`, `loadPushState`, `pushError` 외 5개 |
-| 10253–10451 | 탭별 알림 분기·알림 정리 (v1.8.20) | `documentIsVisible`, `replyActiveTab`, `onPushReceived`, `clearBoardNotifications`, `pushBrief`, `pushJoin`, `pushDateKey`, `pushMessageFor`, `pushMessageForReaction`, `postNotifyRoom`, `notifyOthers`, `notifyReaction` |
-| 10452–10617 | 오프라인 전송 대기열 (v1.8.24) | `outboxSave`, `outboxLoad`, `outboxHas`, `outboxCount`, `outboxAdd`, `outboxEntry`, `outboxMarkNotified`, `outboxDrop`, `outboxSchedule`, `outboxQueue`, `pushNoteNow`, `flushOutbox` |
-| 10618–10705 | 가져오기 / 내보내기 | `download`, `exportJSON`, `importFromText`, `shareLink`, `copyText`, `handleShareLink` |
-| 10706–10823 | 탭 전환 | `cleanSearch`, `setUrlTab`, `rememberTab`, `switchTab`, `bindAccordion`, `bindOptionToggle` |
-| 10824–11782 | 이벤트 연결 | `bind` |
-| 11783–12118 | 새 버전 감지 · 안전한 새로 고침 (v1.8.17 → v1.8.38) | `isPanelOpen`, `settingsFormDirty`, `isBusyForReload`, `reloadPage`, `hasPendingSwUpdate`, `clearUpdateTimer`, `clearUpdateTick`, `onUpdateModalTimer`, `scheduleUpdateModal`, `scheduleUpdateTick`, `applyPendingUpdate`, `maybeApplyPendingUpdate`, `showUpdateBanner`, `hideUpdateBanner` 외 11개 |
-| 12119–12973 | 시작 | `init` |
+| 7219–7491 | 상단 날짜·날씨 (v1.8.11) | `loadWeather`, `saveWeather`, `weatherFresh`, `renderDateWeather`, `renderWeatherPanel`, `toggleWeatherPanel`, `geoAvailable`, `queryValue`, `previewCoords`, `currentCoords`, `forecastUrl`, `fetchWeather`, `applyWeather`, `refreshWeather` 외 1개 |
+| 7492–7525 | 상태 배지 | `setSyncState`, `renderSyncStatus` |
+| 7526–7635 | 설정 화면 | `syncSettingsInputs`, `showSettings`, `closeSettings`, `adoptPeerVersions`, `peerVersionNow`, `renderSettingsVersions`, `stampMyVersion`, `setAccordion` |
+| 7636–7973 | 관리자: 방 목록·보기·삭제 (v1.8.81) | `adminLoad`, `adminSave`, `adminMsg`, `renderAdmin`, `adminTap`, `adminFail`, `adminLogin`, `adminLock`, `adminLoadRooms`, `adminTakeAllowed`, `adminLoadAllowed`, `adminGuardOn`, `adminIsAllowed`, `renderAdminGuard` 외 8개 |
+| 7974–8576 | Supabase 동기화 | `syncConfigured`, `sbBase`, `sbEndpoint`, `rpcURL`, `rpcCall`, `sbHeaders`, `roomCode`, `friendlyError`, `fetchJSON`, `pullRemote`, `pullRemoteStamp`, `stampKey`, `pushedStamp`, `rememberSynced` 외 30개 |
+| 8577–8927 | 채팅 따로 주고받기 (v1.8.79) | `chatLoad`, `chatSave`, `chatReset`, `chatRoomCheck`, `chatWanted`, `chatOn`, `chatSplitActive`, `stripChat`, `boardForServer`, `localBoardChanged`, `chatStamps`, `runSyncChat`, `chatPullIfNeeded`, `chatPull` 외 7개 |
+| 8928–9008 | 성능 측정 (v1.8.32) | `perfNow`, `perfLog`, `perfSendStart`, `perfFind`, `perfMark`, `perfRecvStart`, `perfRecvShown` |
+| 9009–9361 | Supabase Realtime (브로드캐스트) — v1.8.23 | `rtQueuePush`, `rtFlushQueue`, `rtRestart`, `rtOnVisible`, `rotr32`, `sha256Hex`, `rtChannelName`, `rtTopic`, `rtUrl`, `rtAvailable`, `rtConnected`, `currentPollMs`, `rtSetState`, `rtSendMsg` 외 12개 |
+| 9362–9934 | 상대방 접속 중 표시 — Phoenix Presence (v1.8.24) | `rtPresenceMetas`, `rtOnPresenceState`, `presenceRefOf`, `rtOnPresenceDiff`, `rtPeerOnline`, `rtPresenceVersion`, `rtPresenceChanged`, `renderPresence`, `rtPresenceClear`, `rtTrackPresence`, `rtUntrackPresence`, `rtBroadcast`, `rtSendSync`, `rtSendRead` 외 21개 |
+| 9935–10317 | 푸시 알림(Web Push) | `urlBase64ToUint8Array`, `withTimeout`, `pushSupported`, `isIos`, `isSamsung`, `readPermission`, `askPermission`, `markPushBlocked`, `isStandalone`, `setPushUI`, `permissionWarn`, `ensureSW`, `loadPushState`, `pushError` 외 5개 |
+| 10318–10516 | 탭별 알림 분기·알림 정리 (v1.8.20) | `documentIsVisible`, `replyActiveTab`, `onPushReceived`, `clearBoardNotifications`, `pushBrief`, `pushJoin`, `pushDateKey`, `pushMessageFor`, `pushMessageForReaction`, `postNotifyRoom`, `notifyOthers`, `notifyReaction` |
+| 10517–10682 | 오프라인 전송 대기열 (v1.8.24) | `outboxSave`, `outboxLoad`, `outboxHas`, `outboxCount`, `outboxAdd`, `outboxEntry`, `outboxMarkNotified`, `outboxDrop`, `outboxSchedule`, `outboxQueue`, `pushNoteNow`, `flushOutbox` |
+| 10683–10770 | 가져오기 / 내보내기 | `download`, `exportJSON`, `importFromText`, `shareLink`, `copyText`, `handleShareLink` |
+| 10771–10888 | 탭 전환 | `cleanSearch`, `setUrlTab`, `rememberTab`, `switchTab`, `bindAccordion`, `bindOptionToggle` |
+| 10889–11847 | 이벤트 연결 | `bind` |
+| 11848–12183 | 새 버전 감지 · 안전한 새로 고침 (v1.8.17 → v1.8.38) | `isPanelOpen`, `settingsFormDirty`, `isBusyForReload`, `reloadPage`, `hasPendingSwUpdate`, `clearUpdateTimer`, `clearUpdateTick`, `onUpdateModalTimer`, `scheduleUpdateModal`, `scheduleUpdateTick`, `applyPendingUpdate`, `maybeApplyPendingUpdate`, `showUpdateBanner`, `hideUpdateBanner` 외 11개 |
+| 12184–13038 | 시작 | `init` |
 
 ## core.js 함수 (줄)
 
-`pad2` 18, `num` 19, `str` 20, `clone` 27, `isLeap` 28, `newId` 30, `todayKey` 34, `parseDateKey` 39, `keyOf` 50, `addDaysKey` 52, `occurrenceKey` 60, `lunarInfoOf` 101, `lunarLeapMonth` 108, `lunarMonthDays` 113, `lunarYearDays` 122, `lunarToSolar` 136, `anniversaryOccurrence` 161, `nextAnniversaryOccurrence` 176, `lunarLabel` 196, `lunarPreview` 205, `computeDday` 229, `ddaySortKey` 259, `sortAnniversaries` 266, `emptyBoard` 275, `normVersion` 286, `normVersions` 291, `versionScore` 301, `mergeVersions` 310, `normOwner` 321, `normRemindTo` 325, `parseLocalDateTime` 334, `normRemindAt` 348, `normUser` 364, `safeLink` 365, `isDataPhoto` 386, `isPhotoUrl` 391, `safePhoto` 397, `normPhoto` 407, `safePhotos` 418, `notePhotos` 429, `safeNote` 443, `normReactions` 468, `hasReactions` 488, `mergeReactions` 496, `normDoneBy` 513, `hasDoneBy` 525, `mergeDoneBy` 530, `bothDone` 543, `doneFor` 549, `bothProgress` 557, `toggleDoneBy` 568, `searchNotes` 584, `photoEntries` 603, `reactionOf` 629, `reactionSummary` 637, `nextReactions` 655, `normReplyTo` 671, `replySnapshot` 684, `coord` 699, `normPlace` 705, `placeLink` 724, `normItem` 731, `normRepeatDays` 828, `weekdayOfKey` 843, `normRepeat` 852, `formatRepeatLabel` 871, `daysInMonth` 881, `monthlyKey` 884, `nextRepeatDate` 891, `nextRepeatRemindAt` 912, `repeatRemindDefault` 934, `hash36` 952, `repeatChildId` 959, `sameRepeatSeries` 966, `spawnNextRepeatTodo` 977, `normChatRead` 1012, `mergeChatRead` 1022, `normNotice` 1037, `mergeNotice` 1053, `activeNotice` 1064, `chatReadAt` 1070, `nextChatRead` 1076, `latestNoteTs` 1085, `unreadBy` 1096, `normalizeBoard` 1102, `archiveBefore` 1147, `dropArchivedNotes` 1156, `canonical` 1162, `mergeBoards` 1167, `boardFingerprint` 1237, `utf8Encode` 1253, `utf8Decode` 1272, `b64UrlEncode` 1289, `b64UrlDecode` 1303, `encodeShare` 1319, `decodeShare` 1324, `exportObject` 1333, `importObject` 1342, `sampleBoard` 1350, `normTab` 1394, `parseTabHash` 1400, `parseTabQuery` 1410, `tabHash` 1417, `resolveInitialTab` 1423, `remainingCount` 1430, `doneCount` 1433, `updateItem` 1444, `itemName` 1470, `filterShopping` 1475, `filterPlans` 1487, `upcomingPlans` 1498, `nearestPlan` 1518, `nearestAnniversary` 1528, `anniversariesWithin` 1542, `unreadNotes` 1553, `tabCounts` 1564, `summary` 1577, `summaryLists` 1597, `sumMarqueePlan` 1648, `formatDateKo` 1674, `headerDateKo` 1688, `weatherCodeValue` 1726, `weatherEmoji` 1733, `weatherText` 1749, `fmtTemp` 1760, `detectDeviceUser` 1769
+`pad2` 18, `num` 19, `str` 20, `clone` 27, `isLeap` 28, `newId` 30, `todayKey` 34, `parseDateKey` 39, `keyOf` 50, `addDaysKey` 52, `occurrenceKey` 60, `lunarInfoOf` 101, `lunarLeapMonth` 108, `lunarMonthDays` 113, `lunarYearDays` 122, `lunarToSolar` 136, `anniversaryOccurrence` 161, `nextAnniversaryOccurrence` 176, `lunarLabel` 196, `lunarPreview` 205, `computeDday` 229, `ddaySortKey` 259, `sortAnniversaries` 266, `emptyBoard` 275, `normVersion` 286, `normVersions` 291, `versionScore` 301, `mergeVersions` 310, `normOwner` 321, `normRemindTo` 325, `parseLocalDateTime` 334, `normRemindAt` 348, `normUser` 364, `safeLink` 365, `isDataPhoto` 386, `isPhotoUrl` 391, `safePhoto` 397, `normPhoto` 407, `safePhotos` 418, `notePhotos` 429, `safeNote` 443, `normReactions` 468, `hasReactions` 488, `mergeReactions` 496, `normDoneBy` 513, `hasDoneBy` 525, `mergeDoneBy` 530, `bothDone` 543, `doneFor` 549, `bothProgress` 557, `toggleDoneBy` 568, `searchNotes` 584, `photoEntries` 603, `reactionOf` 629, `reactionSummary` 637, `nextReactions` 655, `normReplyTo` 671, `replySnapshot` 684, `coord` 699, `normPlace` 705, `placeLink` 724, `normItem` 731, `normRepeatDays` 828, `weekdayOfKey` 843, `normRepeat` 852, `formatRepeatLabel` 871, `daysInMonth` 881, `monthlyKey` 884, `nextRepeatDate` 891, `nextRepeatRemindAt` 912, `repeatRemindDefault` 934, `hash36` 952, `repeatChildId` 959, `sameRepeatSeries` 966, `spawnNextRepeatTodo` 977, `normChatRead` 1012, `mergeChatRead` 1022, `normNotice` 1037, `mergeNotice` 1053, `activeNotice` 1064, `chatReadAt` 1070, `nextChatRead` 1076, `latestNoteTs` 1085, `unreadBy` 1096, `normalizeBoard` 1102, `archiveBefore` 1147, `dropArchivedNotes` 1156, `canonical` 1162, `mergeBoards` 1167, `boardFingerprint` 1237, `utf8Encode` 1253, `utf8Decode` 1272, `b64UrlEncode` 1289, `b64UrlDecode` 1303, `encodeShare` 1319, `decodeShare` 1324, `exportObject` 1333, `importObject` 1342, `sampleBoard` 1350, `normTab` 1394, `parseTabHash` 1400, `parseTabQuery` 1410, `tabHash` 1417, `resolveInitialTab` 1423, `remainingCount` 1430, `doneCount` 1433, `updateItem` 1444, `itemName` 1470, `filterShopping` 1475, `filterPlans` 1487, `upcomingPlans` 1498, `nearestPlan` 1518, `nearestAnniversary` 1528, `anniversariesWithin` 1542, `unreadNotes` 1553, `tabCounts` 1564, `summary` 1577, `summaryLists` 1597, `sumMarqueePlan` 1648, `formatDateKo` 1674, `headerDateKo` 1688, `weatherCodeValue` 1726, `weatherEmoji` 1733, `weatherText` 1749, `fmtTemp` 1760, `wxNum` 1771, `weatherDetail` 1776, `weatherHeadline` 1803, `detectDeviceUser` 1816
 
 ## schema.sql 절
 
