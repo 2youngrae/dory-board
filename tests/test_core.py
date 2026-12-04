@@ -1094,8 +1094,8 @@ check('음력: 정렬은 양력으로 바꿔 비교',
 run("var SL43 = CoupleBoardCore.summaryLists({anniversaries:["
     "{id:'a',title:'결혼기념일',date:'2024-05-20',yearly:true},"
     "{id:'b',title:'할머니 생신',date:'1945-08-15',yearly:true,lunar:true}]},{today:'2026-12-02'});")
-check('음력: 배지 순서(가까운 순)', run("JSON.stringify(SL43.anns.map(function(x){return x.title;}))"), '["결혼기념일","🌙 할머니 생신"]')
-check('음력: 배지에 달 표시', run("SL43.anns[1].title"), '🌙 할머니 생신')
+check('음력: 배지 순서(가까운 순)', run("JSON.stringify(SL43.anns.map(function(x){return x.title;}))"), '["결혼기념일","할머니 생신"]')
+check('v1.8.84 음력: 배지에는 달 표시 없이 제목만', run("SL43.anns[1].title + '|' + SL43.anns[1].lunar"), '할머니 생신|true')
 check('음력: 배지에 그해 양력 날짜', run("SL43.anns[1].solar"), '2027-09-15')
 check('음력: 배지 D-day도 양력 기준', run("SL43.anns[1].label"), 'D-287')
 check('음력: 배지에 lunar 표시', run("SL43.anns[1].lunar"), True)

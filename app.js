@@ -22,7 +22,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.8.82';
+  var APP_VERSION = 'v1.8.84';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -3770,8 +3770,12 @@
       sumClearTimer(sec);
       return false;
     }
-    return paintSummaryChip(el, sec === 'ann' ? 'ann' : 'plans',
-      sec === 'ann' ? '🎉' : '🗓️', items[sumRot.idx[sec] % len]);
+    // v1.8.83: 아이콘 이름(예전엔 이모지를 넘겨 순환 뒤 아이콘 자리가 빈칸이 됐다)
+    return paintSummaryChip(el, sec === 'ann' ? 'ann' : 'plans', sumIconName(sec), items[sumRot.idx[sec] % len]);
+  }
+  /* 데이트·기념일 배지 아이콘 이름 — 처음 그릴 때(renderSummary)와 순환할 때(sumPaintChip)가 같은 값을 쓴다. */
+  function sumIconName(sec) {
+    return sec === 'ann' ? 'party-popper' : 'calendar-heart';
   }
 
   function paintRotatingChips() {
@@ -3848,13 +3852,13 @@
     var plan = $id('sumPlans');
     if (plan) {
       if (planList.length) {
-        planDrawn = paintSummaryChip(plan, 'plans', 'calendar-heart', planList[sumRot.idx.plans]);
+        planDrawn = paintSummaryChip(plan, 'plans', sumIconName('plans'), planList[sumRot.idx.plans]);
         parts++;
       } else if (counts.plans > 0) {
         // 이미 지난 계획만 있으면 개수로만 알린다(날짜 미정 데이트는 위에서 순환에 들어간다).
         plan.removeAttribute('data-sum-key');
         plan.textContent = '';
-        plan.appendChild(iconSvg('calendar-heart', 'sum-icon'));
+        plan.appendChild(iconSvg(sumIconName('plans'), 'sum-icon'));
         plan.appendChild(document.createTextNode('계획 ' + counts.plans + '개'));
         plan.hidden = false;
         parts++;
@@ -3869,7 +3873,7 @@
     var ann = $id('sumAnn');
     if (ann) {
       if (annList.length) {
-        annDrawn = paintSummaryChip(ann, 'ann', 'party-popper', annList[sumRot.idx.ann]);
+        annDrawn = paintSummaryChip(ann, 'ann', sumIconName('ann'), annList[sumRot.idx.ann]);
         parts++;
       } else {
         ann.hidden = true;

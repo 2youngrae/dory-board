@@ -1509,8 +1509,8 @@
       if (!d) return;
       anns.push({
         id: x.id,
-        // 음력 기념일은 배지에서도 달 표시로 알아보게 한다.
-        title: (x.lunar ? '🌙 ' : '') + itemName(x),
+        // v1.8.84: 상단 배지에서는 음력 달 표시(🌙)를 빼고 제목만(음력 여부는 lunar로 남김).
+        title: itemName(x),
         days: d.days, label: d.label, date: x.date, yearly: !!x.yearly,
         lunar: !!x.lunar, leap: !!x.leap, solar: d.targetKey
       });

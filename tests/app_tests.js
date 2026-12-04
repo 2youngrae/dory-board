@@ -6716,10 +6716,10 @@ function checkPhaseV1843b() {
     var ok = want === 'first' ? (li >= 0 && li < si) : (si >= 0 && si < li);
     return { ok: ok, info: 'lunar=' + ld + ' solar=' + sd + ' li=' + li + ' si=' + si };
   });
-  // 상단 배지 목록에도 음력 기념일이 달 표시와 함께 들어간다
-  t('v1.8.43 상단 배지: 음력 기념일 표시', function () {
+  // 상단 배지 목록에도 음력 기념일이 들어간다(v1.8.84: 달 표시 없이 제목만)
+  t('v1.8.84 상단 배지: 음력 기념일은 달 표시 없이', function () {
     var anns = app().summaryRot.lists().anns || [];
-    var hit = anns.filter(function (x) { return x.title === '🌙 음력설'; })[0];
+    var hit = anns.filter(function (x) { return x.title === '음력설'; })[0];
     return { ok: !!hit && hit.lunar === true, info: JSON.stringify(anns) };
   });
   return __T;

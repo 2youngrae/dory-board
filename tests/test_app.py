@@ -1916,6 +1916,10 @@ rec('v1.8.36: 한 바퀴 뒤 다음 데이트로',
 rec('v1.8.36: 기념일도 함께 다음으로',
     js(c, "CoupleBoardApp._debug.summaryRot.chipText('sumAnn')") == '첫 만남 D-20',
     js(c, "CoupleBoardApp._debug.summaryRot.chipText('sumAnn')"))
+rec('v1.8.84: 상단 기념일 배지 글자에 달 표시 없음', '🌙' not in (js(c, "CoupleBoardApp._debug.summaryRot.chipText('sumAnn')") or ''))
+rec('v1.8.83: 순환한 뒤에도 배지 아이콘이 그대로(이모지 이름으로 빈칸 되던 문제)',
+    js(c, "document.querySelector('#sumPlans .sum-icon use').getAttribute('href') + ' ' + document.querySelector('#sumAnn .sum-icon use').getAttribute('href')") == '#i-calendar-heart #i-party-popper',
+    js(c, "document.querySelector('#sumPlans .sum-icon').innerHTML"))
 rec('v1.8.36: 순환은 renderAll을 부르지 않음(계획 목록 그대로)',
     js(c, "!!document.querySelector('#planList [data-probe]')") is True)
 rec('v1.8.36: 배지에 지금 항목 표시(data-sum-key)',

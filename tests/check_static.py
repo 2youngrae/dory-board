@@ -2611,9 +2611,9 @@ ok('phase: function (sec)' in app and 'plan: sumPlanOf' in app and 'restart: fun
 
 _i36 = css.index('.sum-chip[data-sum="plans"],\n.sum-chip[data-sum="ann"] {')
 _chip36 = css[_i36:css.index('}', css.index('{', _i36)) + 1]
-ok('flex: 0 0 auto' in _chip36 and 'width: 116px' in _chip36 and 'overflow: hidden' in _chip36,
-   'v1.8.38 CSS: 데이트·기념일 배지 116px 고정', _chip36)
-ok('max-width: 116px' in _chip36, 'v1.8.38 CSS: 내용이 길어도 폭이 늘지 않음')
+ok('flex: 1 1 0' in _chip36 and 'min-width: 116px' in _chip36 and 'overflow: hidden' in _chip36,
+   'v1.8.83 CSS: 데이트·기념일 배지는 남은 줄을 나눠 채움(최소 116px)', _chip36)
+ok('max-width: 220px' in _chip36, 'v1.8.83 CSS: 폭은 내용 길이가 아니라 줄 폭으로 정해짐(최대 220px)')
 _view36 = _rule('.sum-chip .sum-view')
 ok('overflow: hidden' in _view36 and 'flex: 1 1 auto' in _view36 and 'min-width: 0' in _view36,
    'v1.8.38 CSS: .sum-view가 넘치는 글자를 자름', _view36)
@@ -3075,8 +3075,8 @@ ok('function anniversaryOccurrence(' in _core43 and 'function nextAnniversaryOcc
 ok('function lunarPreview(' in _core43 and 'function lunarLabel(' in _core43, 'v1.8.43 core: 미리보기·음력 글자')
 ok("if (raw.lunar === true) {" in _core43 and "if (raw.leap === true) it.leap = true;" in _core43,
    'v1.8.43 core: lunar·leap는 참일 때만 저장(양력 100% 호환)')
-ok("anns.push({" in _core43 and "title: (x.lunar ? '🌙 ' : '') + itemName(x)" in _core43,
-   'v1.8.43 core: 상단 배지에 달 표시')
+ok("anns.push({" in _core43 and "title: itemName(x)," in _core43 and "lunar: !!x.lunar" in _core43,
+   'v1.8.84 core: 상단 배지는 달 표시 없이 제목만(음력 여부는 lunar)')
 ok('🌙 음력 ' in _app43 and "' → 양력 '" in _app43, 'v1.8.43 app: 기념일 카드 음력·양력 표시')
 ok('function paintAnnCalendar(' in _app43 and 'function setEditCalendar(' in _app43, 'v1.8.43 app: 폼·시트 달력 전환')
 ok('leapBtn.hidden = !lunar;' in _app43 and 'leapBtn.hidden = !editState.lunar;' in _app43,
