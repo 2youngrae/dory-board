@@ -3051,6 +3051,9 @@ rec('v1.8.79 채팅 분리: 상대 신호는 채팅 표가 꺼져 있으면 무�
 # --- v1.8.80: 사진 저장 공간·보드 크기 표시 ---
 rec('v1.8.80 바이트 표시', js(c76, "[CoupleBoardApp._debug.usage.fmt(125829120), CoupleBoardApp._debug.usage.fmt(1536*1024), CoupleBoardApp._debug.usage.fmt(5000), CoupleBoardApp._debug.usage.fmt(1073741824)].join(',')") == '120MB,1.5MB,5KB,1GB')
 rec('v1.8.80 UTF-8 바이트(한글 3바이트)', js(c76, "CoupleBoardApp._debug.usage.utf8('가a')") == 4)
+# --- v1.8.81: 관리자 칸은 기본으로 숨김 ---
+rec('v1.8.82 허용 목록은 관리자 문구 전에는 모름', js(c76, "JSON.stringify(CoupleBoardApp._debug.admin.state().allowed)") == 'null')
+rec('v1.8.81 관리자 칸 기본 숨김·문구 없음', js(c76, "JSON.stringify([CoupleBoardApp._debug.admin.state().shown, CoupleBoardApp._debug.admin.state().hasKey])") == '[false,false]')
 
 
 fails = [r for r in results if not r['ok']]

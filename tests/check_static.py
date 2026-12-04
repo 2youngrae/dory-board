@@ -2721,7 +2721,7 @@ ok(_pair39.count('aria-pressed=') == 5, 'v1.8.39 index: aria-pressed 5개 유지
 ok('id="userHint"' in _pair39[_pair39.index('id="userSwitch"'):_pair39.index('id="themeSwitch"')] and
    _pair39.index('id="themeHint"') > _pair39.index('id="themeSwitch"'),
    'v1.8.39 index: 안내 문구는 각 카드 안')
-ok(_settings39.count('class="section') == 7, 'v1.8.39 index: 설정 섹션 7개(2열 묶음 2 + 푸시·동기화·데이터·설치·버전)',
+ok(_settings39.count('class="section') - _settings39.count('id="adminSection"') == 7, 'v1.8.39 index: 설정 섹션 7개(2열 묶음 2 + 푸시·동기화·데이터·설치·버전, 숨은 관리자 칸 제외)',
    _settings39.count('class="section'))
 
 # CSS: 2열 그리드 · 컴팩트 여백
@@ -3194,7 +3194,7 @@ import re as _re77
 ok(all('autocomplete=' in t for t in _re77.findall(r'<input\b[^>]*>', html) if 'type="file"' not in t), 'v1.8.77: 입력칸은 모두 autocomplete 지정')
 
 # v1.8.78: 한 줄 글칸 textarea
-ok(not [t for t in _re77.findall(r'<input type="(?:text|search)"[^>]*>', html) if 'id="sbKey"' not in t and 'id="sbRoom"' not in t], 'v1.8.78: 글자 입력칸은 모두 textarea(설정의 주소·키 칸 제외)')
+ok(not [t for t in _re77.findall(r'<input type="(?:text|search)"[^>]*>', html) if 'id="sbKey"' not in t and 'id="sbRoom"' not in t and 'id="adminKey"' not in t], 'v1.8.78: 글자 입력칸은 모두 textarea(설정의 주소·키 칸 제외)')
 ok('function onOneLineKeydown(' in app and 'bindOneLineFields();' in app and "e.isComposing || e.keyCode === 229" in app, 'v1.8.78 app: Enter는 폼 보내기, 한글 조합 중은 건드리지 않음')
 ok("if (!o.type || o.type === 'text') {" in app, 'v1.8.78 app: 수정 시트 글칸도 textarea')
 ok('textarea.one-line' in css and 'white-space: pre;' in css, 'v1.8.78 css: 한 줄 모양')
@@ -3213,6 +3213,18 @@ ok("collectTable(ctx, refs, 'couple_notes'" in open(ROOT / 'supabase/functions/c
 ok("rpcCall('dory_photo_usage', {})" in app and 'loadPhotoUsage(); // v1.8.80' in app, 'v1.8.80 app: 설정을 열면 사진 저장 공간을 받아 옴(6시간 보관)')
 ok('function public.dory_photo_usage()' in sql and "o.bucket_id = 'board-photos'" in sql, 'v1.8.80 sql: board-photos 합계만 돌려줌')
 ok("JSON.stringify(boardForServer())" in app, 'v1.8.80 app: 보드 크기는 서버에 올리는 보드 기준')
+# v1.8.81: 관리자(방 목록·보기·지우기)
+ok('id="adminSection" hidden' in html and 'id="adminView"' in html, 'v1.8.81 html: 관리자 칸은 숨겨진 채로 시작')
+ok('var ADMIN_TAPS = 7;' in app and "p_confirm: room" in app, 'v1.8.81 app: 내 버전 7번 누르기·지울 때 방 이름 확인')
+ok('create table if not exists public.dory_admin' in sql and 'grant execute on function public.dory_admin_auth' not in sql, 'v1.8.81 sql: 관리자 문구는 해시로만, 인증 함수는 직접 못 부름')
+# v1.8.82: 허용한 방만 쓰기
+_up82 = (ROOT / 'supabase/functions/upload-photo/index.ts').read_text()
+ok(all(f'create trigger trg_dory_room_guard before insert or update on public.{t}' in sql for t in
+       ['couple_board', 'couple_chat', 'couple_notes', 'couple_board_notes_archive', 'push_subscriptions', 'push_photos']),
+   'v1.8.82 sql: 방 확인 트리거가 쓰기 표 6곳 모두에')
+ok("grant execute on function public.dory_room_allowed(text) to service_role;" in sql and 'dory_room_allowed(text) to anon' not in sql, 'v1.8.82 sql: 허용 확인 함수는 서버 함수만')
+ok("const FN_VERSION = 'v1.8.82';" in _up82 and "json({ error: 'room_blocked' }, 403)" in _up82, 'v1.8.82 upload-photo: 허용 안 된 방 사진 거절')
+ok("if (first && room !== mine)" in app and "lower.indexOf('dory: blocked room')" in app and 'id="adminGuard"' in html, 'v1.8.82 app: 처음 허용은 이 폰의 방만, 막힌 방 오류 문구')
 
 print()
 print(f'{len(fails)} failure(s)')

@@ -1164,3 +1164,300 @@ revoke all on function public.dory_photo_usage() from public;
 grant execute on function public.dory_photo_usage() to anon, authenticated;
 
 --  확인: select * from public.dory_photo_usage();
+
+-- ============================================================
+-- 15) 관리자: 방 목록·보기·삭제 (v1.8.81) ------------------------
+--  설정 화면의 '관리자' 칸이 부르는 함수들입니다. anon 키만으로는 아무것도 할 수 없고,
+--  관리자 비밀 문구가 맞을 때만 동작합니다(서버에는 문구의 SHA-256만 저장).
+--  · 비밀 문구 정하기(한 번, SQL Editor에서 직접 — 문구는 채팅·파일에 남기지 마세요):
+--      insert into public.dory_admin (id, key_hash)
+--      values (1, encode(sha256(convert_to('여기에-긴-비밀-문구', 'UTF8')), 'hex'))
+--      on conflict (id) do update set key_hash = excluded.key_hash, fails = 0, locked_until = null;
+--  · 10번 틀리면 15분 동안 잠깁니다(맞는 문구도 거절).
+--  · 방을 지우면 그 방의 보드·채팅·보관함·푸시 구독·알림 기록이 지워집니다.
+--    사진 파일은 cleanup-photos가 7일 뒤 '안 쓰는 사진'으로 정리합니다.
+--    그 방을 쓰던 폰이 다시 열리면 그 폰에 남은 내용으로 방이 다시 생길 수 있습니다.
+
+create table if not exists public.dory_admin (
+  id           int         primary key check (id = 1),
+  key_hash     text        not null,
+  fails        int         not null default 0,
+  locked_until timestamptz
+);
+alter table public.dory_admin enable row level security;
+revoke all on public.dory_admin from anon, authenticated;
+
+-- 비밀 문구 확인(내부용). 틀린 횟수를 남겨야 하므로 예외를 던지지 않고 true/false로 돌려준다.
+create or replace function public.dory_admin_auth(p_key text)
+returns boolean
+language plpgsql
+security definer
+set search_path = public
+as $fn$
+declare
+  v_row public.dory_admin%rowtype;
+begin
+  select * into v_row from public.dory_admin where id = 1 for update;
+  if not found or p_key is null or length(p_key) < 8 or length(p_key) > 200 then
+    return false;
+  end if;
+  if v_row.locked_until is not null and v_row.locked_until > now() then
+    return false;
+  end if;
+  if encode(sha256(convert_to(p_key, 'UTF8')), 'hex') = v_row.key_hash then
+    if v_row.fails <> 0 or v_row.locked_until is not null then
+      update public.dory_admin set fails = 0, locked_until = null where id = 1;
+    end if;
+    return true;
+  end if;
+  update public.dory_admin
+     set fails = case when v_row.fails + 1 >= 10 then 0 else v_row.fails + 1 end,
+         locked_until = case when v_row.fails + 1 >= 10 then now() + interval '15 minutes' else null end
+   where id = 1;
+  return false;
+end;
+$fn$;
+
+-- 앱: 비밀 문구 확인(설정의 관리자 칸 열기)
+create or replace function public.dory_admin_login(p_key text)
+returns table (ok boolean, locked boolean)
+language plpgsql
+security definer
+set search_path = public
+as $fn$
+declare
+  v_ok boolean;
+begin
+  v_ok := public.dory_admin_auth(p_key);
+  return query select v_ok,
+    coalesce((select a.locked_until > now() from public.dory_admin a where a.id = 1), false);
+end;
+$fn$;
+
+-- 앱: 방 목록(보드가 있는 방 + 채팅만 있는 방). 문구가 틀리면 행이 없다.
+create or replace function public.dory_admin_rooms(p_key text)
+returns table (room text, updated_at timestamptz, updated_by text, versions jsonb, board_bytes int,
+               todos int, plans int, anniversaries int, chats bigint, last_chat_at bigint, devices bigint)
+language plpgsql
+security definer
+set search_path = public
+as $fn$
+#variable_conflict use_column
+begin
+  if not public.dory_admin_auth(p_key) then
+    return;
+  end if;
+  return query
+    with r as (
+      select cb.room from public.couple_board cb
+      union select ch.room from public.couple_chat ch
+    )
+    select r.room, cb.updated_at, cb.updated_by,
+           coalesce(cb.data->'versions', '{}'::jsonb),
+           coalesce(octet_length(cb.data::text), 0),
+           coalesce((select count(*) from jsonb_array_elements(case when jsonb_typeof(cb.data->'shopping') = 'array' then cb.data->'shopping' else '[]'::jsonb end) x
+                      where coalesce((x->'deleted') = 'true'::jsonb, false) = false), 0)::int,
+           coalesce((select count(*) from jsonb_array_elements(case when jsonb_typeof(cb.data->'plans') = 'array' then cb.data->'plans' else '[]'::jsonb end) x
+                      where coalesce((x->'deleted') = 'true'::jsonb, false) = false), 0)::int,
+           coalesce((select count(*) from jsonb_array_elements(case when jsonb_typeof(cb.data->'anniversaries') = 'array' then cb.data->'anniversaries' else '[]'::jsonb end) x
+                      where coalesce((x->'deleted') = 'true'::jsonb, false) = false), 0)::int,
+           (select count(*) from public.couple_notes cn where cn.room = r.room and not cn.deleted)
+             + coalesce((select count(*) from jsonb_array_elements(case when jsonb_typeof(cb.data->'notes') = 'array' then cb.data->'notes' else '[]'::jsonb end) x
+                          where coalesce((x->'deleted') = 'true'::jsonb, false) = false
+                            and not exists (select 1 from public.couple_notes cn2 where cn2.room = r.room and cn2.id = x->>'id')), 0),
+           greatest((select max(cn.created_at) from public.couple_notes cn where cn.room = r.room and not cn.deleted),
+                    (select max(floor(public.dory_jnum(x->'createdAt'))::bigint)
+                       from jsonb_array_elements(case when jsonb_typeof(cb.data->'notes') = 'array' then cb.data->'notes' else '[]'::jsonb end) x)),
+           (select count(*) from public.push_subscriptions ps where ps.room = r.room)
+      from r left join public.couple_board cb on cb.room = r.room
+     order by cb.updated_at desc nulls last, r.room;
+end;
+$fn$;
+
+-- 앱: 방 하나 보기(읽기 전용) — 보드 JSON과 최근 채팅 p_limit개(채팅 표 + 보드에 남은 채팅)
+create or replace function public.dory_admin_room(p_key text, p_room text, p_limit int default 50)
+returns table (data jsonb, notes jsonb)
+language plpgsql
+security definer
+set search_path = public
+as $fn$
+#variable_conflict use_column
+begin
+  if not public.dory_admin_auth(p_key) then
+    return;
+  end if;
+  return query
+    select coalesce((select cb.data - 'notes' from public.couple_board cb where cb.room = p_room), '{}'::jsonb),
+           coalesce((
+             select jsonb_agg(u.d order by u.t)
+               from (select n.d, n.t from (
+                       select cn.data as d, cn.created_at as t from public.couple_notes cn
+                        where cn.room = p_room and not cn.deleted
+                       union all
+                       select x as d, floor(public.dory_jnum(x->'createdAt'))::bigint as t
+                         from public.couple_board cb2,
+                              jsonb_array_elements(case when jsonb_typeof(cb2.data->'notes') = 'array' then cb2.data->'notes' else '[]'::jsonb end) x
+                        where cb2.room = p_room
+                          and coalesce((x->'deleted') = 'true'::jsonb, false) = false
+                          and not exists (select 1 from public.couple_notes cn3 where cn3.room = p_room and cn3.id = x->>'id')
+                     ) n
+                     order by n.t desc nulls last
+                     limit least(greatest(coalesce(p_limit, 50), 1), 200)) u
+           ), '[]'::jsonb);
+end;
+$fn$;
+
+-- 앱: 방 지우기. p_confirm에 방 코드를 한 번 더 넣어야 한다. 문구가 틀리면 ok = false.
+create or replace function public.dory_admin_delete_room(p_key text, p_room text, p_confirm text)
+returns table (ok boolean, deleted jsonb)
+language plpgsql
+security definer
+set search_path = public
+as $fn$
+#variable_conflict use_column
+declare
+  n_board int; n_chat int; n_notes int; n_arch int; n_push int; n_log int; n_pp int;
+begin
+  if p_room is null or btrim(p_room) = '' or p_confirm is distinct from p_room then
+    return query select false, '{}'::jsonb;
+    return;
+  end if;
+  if not public.dory_admin_auth(p_key) then
+    return query select false, '{}'::jsonb;
+    return;
+  end if;
+  delete from public.couple_notes where room = p_room;               get diagnostics n_notes = row_count;
+  delete from public.couple_chat where room = p_room;                get diagnostics n_chat = row_count;
+  delete from public.couple_board_notes_archive where room = p_room; get diagnostics n_arch = row_count;
+  delete from public.push_subscriptions where room = p_room;         get diagnostics n_push = row_count;
+  delete from public.todo_reminder_log where room = p_room;          get diagnostics n_log = row_count;
+  delete from public.push_photos where room = p_room;                get diagnostics n_pp = row_count;
+  delete from public.couple_board where room = p_room;               get diagnostics n_board = row_count;
+  return query select true, jsonb_build_object('board', n_board, 'chat', n_chat, 'notes', n_notes, 'archive', n_arch,
+                                                'push', n_push, 'reminders', n_log, 'push_photos', n_pp);
+end;
+$fn$;
+
+revoke all on function public.dory_admin_auth(text) from public;
+revoke all on function public.dory_admin_login(text) from public;
+revoke all on function public.dory_admin_rooms(text) from public;
+revoke all on function public.dory_admin_room(text, text, int) from public;
+revoke all on function public.dory_admin_delete_room(text, text, text) from public;
+grant execute on function public.dory_admin_login(text) to anon, authenticated;
+grant execute on function public.dory_admin_rooms(text) to anon, authenticated;
+grant execute on function public.dory_admin_room(text, text, int) to anon, authenticated;
+grant execute on function public.dory_admin_delete_room(text, text, text) to anon, authenticated;
+
+-- 16) 허용한 방만 쓰기 (v1.8.82) -----------------------------------
+--  앱 안에 주소와 공개 키가 들어 있어 누구든 새 방 이름으로 저장할 수 있습니다.
+--  이 절을 실행하면 '허용한 방' 목록에 있는 방만 저장(보드·채팅·보관함·알림 구독·사진 알림)할 수 있습니다.
+--  · 목록이 비어 있는 동안에는 지금처럼 모든 방이 열려 있습니다(실행만 해서는 아무것도 막히지 않음).
+--  · 설정 > 관리자 칸에서 지금 쓰는 방의 '이 방만 허용'을 누르면 그때부터 다른 방은 저장이 거절됩니다.
+--  · 사진 파일 올리기(upload-photo, FN_VERSION v1.8.82)도 같은 목록으로 거절합니다.
+--  · 읽기·지우기는 막지 않습니다(관리자 삭제, 정리 작업은 그대로).
+
+create table if not exists public.dory_allowed_rooms (
+  room       text        primary key,
+  created_at timestamptz not null default now()
+);
+alter table public.dory_allowed_rooms enable row level security;
+revoke all on public.dory_allowed_rooms from anon, authenticated;
+grant select on public.dory_allowed_rooms to service_role;
+
+-- 목록이 비어 있으면 모두 허용, 아니면 목록에 있는 방만 허용
+create or replace function public.dory_room_allowed(p_room text)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $fn$
+  select not exists (select 1 from public.dory_allowed_rooms)
+      or exists (select 1 from public.dory_allowed_rooms a where a.room = p_room);
+$fn$;
+
+-- 표에 새 행을 넣거나 고칠 때 방을 확인한다(모든 쓰기 함수가 이 표들을 지나간다)
+create or replace function public.dory_room_guard()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $fn$
+begin
+  if not public.dory_room_allowed(new.room) then
+    raise exception 'dory: blocked room' using errcode = 'P0001', hint = 'room is not on the allowed list';
+  end if;
+  return new;
+end;
+$fn$;
+
+drop trigger if exists trg_dory_room_guard on public.couple_board;
+create trigger trg_dory_room_guard before insert or update on public.couple_board
+  for each row execute function public.dory_room_guard();
+drop trigger if exists trg_dory_room_guard on public.couple_chat;
+create trigger trg_dory_room_guard before insert or update on public.couple_chat
+  for each row execute function public.dory_room_guard();
+drop trigger if exists trg_dory_room_guard on public.couple_notes;
+create trigger trg_dory_room_guard before insert or update on public.couple_notes
+  for each row execute function public.dory_room_guard();
+drop trigger if exists trg_dory_room_guard on public.couple_board_notes_archive;
+create trigger trg_dory_room_guard before insert or update on public.couple_board_notes_archive
+  for each row execute function public.dory_room_guard();
+drop trigger if exists trg_dory_room_guard on public.push_subscriptions;
+create trigger trg_dory_room_guard before insert or update on public.push_subscriptions
+  for each row execute function public.dory_room_guard();
+drop trigger if exists trg_dory_room_guard on public.push_photos;
+create trigger trg_dory_room_guard before insert or update on public.push_photos
+  for each row execute function public.dory_room_guard();
+
+-- 앱(관리자): 허용한 방 목록. 문구가 틀리면 ok = false.
+create or replace function public.dory_admin_allowed(p_key text)
+returns table (ok boolean, rooms jsonb)
+language plpgsql
+security definer
+set search_path = public
+as $fn$
+#variable_conflict use_column
+begin
+  if not public.dory_admin_auth(p_key) then
+    return query select false, '[]'::jsonb;
+    return;
+  end if;
+  return query select true, coalesce((select jsonb_agg(a.room order by a.created_at, a.room) from public.dory_allowed_rooms a), '[]'::jsonb);
+end;
+$fn$;
+
+-- 앱(관리자): 방 허용/해제. 목록이 비면 다시 모든 방이 열린다.
+-- (우리 방이 막히지 않게, 처음 허용은 앱에서 '지금 쓰는 방'만 누를 수 있다)
+create or replace function public.dory_admin_allow_room(p_key text, p_room text, p_allow boolean)
+returns table (ok boolean, rooms jsonb)
+language plpgsql
+security definer
+set search_path = public
+as $fn$
+#variable_conflict use_column
+begin
+  if p_room is null or btrim(p_room) = '' or length(p_room) > 40 then
+    return query select false, '[]'::jsonb;
+    return;
+  end if;
+  if not public.dory_admin_auth(p_key) then
+    return query select false, '[]'::jsonb;
+    return;
+  end if;
+  if p_allow then
+    insert into public.dory_allowed_rooms (room) values (p_room) on conflict (room) do nothing;
+  else
+    delete from public.dory_allowed_rooms where room = p_room;
+  end if;
+  return query select true, coalesce((select jsonb_agg(a.room order by a.created_at, a.room) from public.dory_allowed_rooms a), '[]'::jsonb);
+end;
+$fn$;
+
+revoke all on function public.dory_room_allowed(text) from public;
+revoke all on function public.dory_room_guard() from public;
+revoke all on function public.dory_admin_allowed(text) from public;
+revoke all on function public.dory_admin_allow_room(text, text, boolean) from public;
+grant execute on function public.dory_room_allowed(text) to service_role;
+grant execute on function public.dory_admin_allowed(text) to anon, authenticated;
+grant execute on function public.dory_admin_allow_room(text, text, boolean) to anon, authenticated;

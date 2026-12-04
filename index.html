@@ -15,7 +15,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="도리 보드">
-<link rel="stylesheet" href="styles.css?v=98">
+<link rel="stylesheet" href="styles.css?v=100">
 </head>
 <body>
 <!-- v1.8.76: 아이콘(Lucide, ISC 라이선스 — lucide.dev). 쓰는 것만 넣었다. <svg class="i"><use href="#i-이름"/></svg>로 쓴다. -->
@@ -490,7 +490,7 @@
             <b>안드로이드(크롬)</b>: ⋮ → <b>앱 설치</b> · <b>홈 화면에 추가</b><br>
             <b>삼성 인터넷</b>: ≡ 메뉴 → <b>현재 페이지 추가</b> → <b>홈 화면</b>
           </p>
-          <p class="note-text">도리 보드 <span id="appVersionNote">v1.8.80</span> · 오프라인에서도 열립니다.</p>
+          <p class="note-text">도리 보드 <span id="appVersionNote">v1.8.82</span> · 오프라인에서도 열립니다.</p>
         </div>
       </div>
 
@@ -500,7 +500,7 @@
         <div class="card">
           <div class="version-line">
             <span class="version-who" id="myVersionLabel">내 버전 (모고도리):</span>
-            <span class="version-val" id="myVersionValue">v1.8.80</span>
+            <span class="version-val" id="myVersionValue">v1.8.82</span>
           </div>
           <div class="version-line">
             <span class="version-who" id="peerVersionLabel">상대 버전 (도리):</span>
@@ -513,9 +513,46 @@
           </div>
         </div>
       </div>
+
+      <!-- v1.8.82: 관리자(방 목록·보기·삭제). '내 버전' 줄을 7번 누르면 열린다. 서버가 비밀 문구를 확인한다. -->
+      <div class="section" id="adminSection" hidden>
+        <h3>관리자</h3>
+        <div class="card">
+          <div id="adminLogin">
+            <div class="field">
+              <label for="adminKey">관리자 비밀 문구</label>
+              <input type="text" id="adminKey" class="masked" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" maxlength="200">
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn small primary" id="adminLoginBtn">확인</button>
+              <button type="button" class="btn small ghost" id="adminHideBtn">닫기</button>
+            </div>
+          </div>
+          <div id="adminPanel" hidden>
+            <div class="btn-row">
+              <button type="button" class="btn small" id="adminRefresh">새로 고침</button>
+              <button type="button" class="btn small ghost" id="adminLock">이 폰에서 잠그기</button>
+            </div>
+            <p class="admin-guard" id="adminGuard" hidden></p>
+            <div class="admin-rooms" id="adminRooms"></div>
+          </div>
+          <p class="admin-msg" id="adminMsg" role="status" hidden></p>
+        </div>
+      </div>
     </section>
 
   </main>
+
+  <!-- v1.8.82: 관리자 — 방 하나 보기(읽기 전용) -->
+  <div class="admin-view" id="adminView" hidden role="dialog" aria-modal="true" aria-labelledby="adminViewTitle">
+    <div class="admin-view-box">
+      <div class="admin-view-head">
+        <h3 id="adminViewTitle">방</h3>
+        <button type="button" class="btn small ghost" id="adminViewClose">닫기</button>
+      </div>
+      <div class="admin-view-body" id="adminViewBody"></div>
+    </div>
+  </div>
 
   <nav class="tabbar" aria-label="메뉴">
     <button type="button" data-tab="shopping" class="active" aria-current="page" aria-selected="true"><span class="ico"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-list-checks"/></svg></span><span class="lbl">할 일</span><span class="badge" id="tabBadgeShopping" hidden></span></button>
@@ -601,7 +638,7 @@
   </div>
 </div>
 
-<script src="core.js?v=98"></script>
-<script src="app.js?v=98"></script>
+<script src="core.js?v=100"></script>
+<script src="app.js?v=100"></script>
 </body>
 </html>

@@ -2460,3 +2460,45 @@ textarea.one-line,
 }
 .note-search textarea.one-line { height: 28px; min-height: 0; padding: 4px 0; line-height: 20px; }
 
+
+/* ---------- v1.8.81: 관리자(방 목록·보기·삭제) ---------- */
+.admin-msg { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
+.admin-msg[data-warn="true"] { color: var(--danger); font-weight: 700; }
+.admin-rooms { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; }
+.admin-room { border: 1px solid var(--line); border-radius: 14px; padding: 10px 12px; background: var(--surface-2); }
+.admin-room-head { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.admin-room-name { font-weight: 800; word-break: break-all; }
+.admin-room-tag { font-size: 11px; font-weight: 700; color: var(--accent); }
+.admin-room-line { margin-top: 3px; font-size: 12px; color: var(--muted); word-break: keep-all; }
+.admin-room .btn-row { margin-top: 8px; }
+.admin-view {
+  position: fixed; inset: 0; z-index: 75; /* 확인 모달(80) 아래, 라이트박스(70) 위 */
+  display: flex; align-items: stretch; justify-content: center;
+  padding: calc(12px + var(--sat)) 12px calc(12px + var(--sab));
+  background: rgba(24, 12, 17, .46);
+  overscroll-behavior: contain;
+}
+.admin-view[hidden] { display: none; }
+.admin-view-box {
+  width: 100%; max-width: 560px; display: flex; flex-direction: column;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 20px; box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+.admin-view-head { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+.admin-view-head h3 { flex: 1; margin: 0; font-size: 16px; word-break: break-all; }
+.admin-view-body { flex: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 10px 14px 16px; }
+.admin-view-body h4 { margin: 14px 0 6px; font-size: 13px; color: var(--muted); }
+.admin-view-body ul { margin: 0; padding: 0; list-style: none; }
+.admin-view-body li { padding: 6px 0; border-bottom: 1px solid var(--line); font-size: 14px; word-break: break-word; }
+.admin-view-body li:last-child { border-bottom: 0; }
+.admin-view-body .sub { display: block; font-size: 11px; color: var(--muted); }
+.admin-view-body .done { color: var(--muted); text-decoration: line-through; }
+.admin-view-body .empty { font-size: 13px; color: var(--muted); padding: 4px 0; }
+
+/* ---------- v1.8.82: 허용한 방만 쓰기 ---------- */
+.admin-guard { margin: 10px 0 0; padding: 8px 10px; border-radius: 10px; font-size: 12px; line-height: 1.5; word-break: keep-all;
+  background: var(--surface-2); border: 1px solid var(--line); color: var(--danger); font-weight: 700; }
+.admin-guard[data-on="true"] { color: var(--text); font-weight: 600; }
+.admin-room-tag.ok { color: var(--muted); }
+.admin-room-tag.blocked { color: var(--danger); }
+.admin-room[data-blocked="true"] { opacity: .85; border-style: dashed; }

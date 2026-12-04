@@ -22,7 +22,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.8.80';
+  var APP_VERSION = 'v1.8.82';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -7042,6 +7042,8 @@
     setAccordion('dataMoreToggle', 'dataMore', false, '📦 데이터 백업·초기화 ▾', '📦 데이터 백업·초기화 ▴');
     renderSettingsVersions();
     loadPhotoUsage(); // v1.8.80: 사진 저장 공간(6시간마다 새로)
+    renderAdmin(); // v1.8.81: 관리자 칸(열어 둔 폰에서만)
+    if (admin.key && !admin.rooms.length) adminLoadRooms();
     return true;
   }
   /* 설정 화면에서 다른 곳으로 돌아간다(Escape). 바로 전에 보던 탭으로 — 없으면 첫 탭. */
@@ -7131,6 +7133,344 @@
     btn.textContent = open ? (openText || '접기') : (closedText || '펼치기');
   }
 
+  /* ================= 관리자: 방 목록·보기·삭제 (v1.8.81) =================
+     설정 맨 아래 '관리자' 칸. '내 버전' 줄을 7번 연달아 누르면 칸이 열리고, 관리자 비밀 문구를
+     넣으면 서버 함수(schema.sql 15절)로 모든 방을 보고·열어 보고·지울 수 있다.
+     - 권한은 서버가 비밀 문구로 확인한다(anon 키만으로는 아무것도 못 한다). 이 칸을 숨기는 건 겉모습일 뿐이다.
+     - 문구는 이 폰에만 저장되고, '이 폰에서 잠그기'를 누르면 지운다.
+     - 방 보기는 읽기 전용이다(그 방에 들어가 동기화하지 않는다 — 내 버전·읽음이 그 방에 적히지 않게).
+     - 지금 이 폰이 쓰는 방은 지울 수 없다. */
+  var LS_ADMIN = 'couple-board:admin:v1';
+  var ADMIN_TAPS = 7;
+  var ADMIN_TAP_GAP_MS = 1500;
+  var admin = { key: '', shown: false, rooms: [], busy: false, taps: 0, tapAt: 0, viewRoom: '', allowed: null };
+
+  function adminLoad() {
+    var o = null;
+    try { o = JSON.parse(readLS(LS_ADMIN) || 'null'); } catch (e) { o = null; }
+    admin.key = (o && typeof o.key === 'string') ? o.key : '';
+    admin.shown = !!admin.key || !!(o && o.shown === true);
+  }
+  function adminSave() {
+    if (!admin.key && !admin.shown) { writeLS(LS_ADMIN, ''); return; }
+    writeLS(LS_ADMIN, JSON.stringify({ key: admin.key, shown: admin.shown }));
+  }
+  function adminMsg(text, warn) {
+    var m = $id('adminMsg');
+    if (!m) return;
+    m.textContent = text || '';
+    m.hidden = !text;
+    m.setAttribute('data-warn', warn ? 'true' : 'false');
+  }
+  function renderAdmin() {
+    var sec = $id('adminSection');
+    if (!sec) return;
+    sec.hidden = !(admin.shown && syncConfigured());
+    var login = $id('adminLogin'), panel = $id('adminPanel');
+    if (login) login.hidden = !!admin.key;
+    if (panel) panel.hidden = !admin.key;
+    if (admin.key) renderAdminRooms();
+  }
+  /* '내 버전' 줄을 짧은 간격으로 7번 누르면 관리자 칸을 연다. */
+  function adminTap() {
+    var now = Date.now();
+    admin.taps = (now - admin.tapAt <= ADMIN_TAP_GAP_MS) ? admin.taps + 1 : 1;
+    admin.tapAt = now;
+    if (admin.taps < ADMIN_TAPS || admin.shown) return false;
+    admin.taps = 0;
+    if (!syncConfigured()) { toast('먼저 서버 연결을 설정해 주세요'); return false; }
+    admin.shown = true;
+    adminSave();
+    renderAdmin();
+    var sec = $id('adminSection');
+    if (sec && sec.scrollIntoView) sec.scrollIntoView({ block: 'center' });
+    return true;
+  }
+  function adminFail(res) {
+    if (isMissingFn(res)) return '서버 준비(schema.sql 15절)가 아직이에요';
+    return friendlyError(res && res.status, res && res.data);
+  }
+  function adminLogin() {
+    var input = $id('adminKey');
+    var key = String((input && input.value) || '').trim();
+    if (key.length < 8) { adminMsg('비밀 문구를 8글자 이상 넣어 주세요', true); return Promise.resolve(false); }
+    if (admin.busy) return Promise.resolve(false);
+    admin.busy = true;
+    adminMsg('확인하는 중…');
+    return rpcCall('dory_admin_login', { p_key: key }).then(function (res) {
+      admin.busy = false;
+      var row = (res && res.ok && Array.isArray(res.data)) ? res.data[0] : null;
+      if (!row) { adminMsg(adminFail(res), true); return false; }
+      if (row.ok !== true) {
+        adminMsg(row.locked === true ? '여러 번 틀려서 15분 동안 잠겼어요' : '비밀 문구가 맞지 않아요', true);
+        return false;
+      }
+      if (input) input.value = '';
+      admin.key = key;
+      adminSave();
+      adminMsg('');
+      renderAdmin();
+      return adminLoadRooms();
+    }, function () { admin.busy = false; adminMsg('네트워크에 연결하지 못했어요', true); return false; });
+  }
+  /* 이 폰에서 문구를 지우고 칸을 닫는다(다시 열려면 7번 누르기부터). */
+  function adminLock() {
+    admin.key = '';
+    admin.shown = false;
+    admin.rooms = [];
+    admin.allowed = null;
+    adminSave();
+    adminCloseView();
+    adminMsg('');
+    renderAdmin();
+    return true;
+  }
+  function adminLoadRooms() {
+    if (!admin.key || admin.busy) return Promise.resolve(false);
+    admin.busy = true;
+    adminMsg('방 목록을 받는 중…');
+    return rpcCall('dory_admin_rooms', { p_key: admin.key }, 20000).then(function (res) {
+      admin.busy = false;
+      if (!res || !res.ok) { adminMsg(adminFail(res), true); return false; }
+      var rows = Array.isArray(res.data) ? res.data : [];
+      if (!rows.length) {
+        // 이 폰의 방이라도 있어야 한다 → 문구가 바뀌었거나 잠겼다
+        admin.key = '';
+        adminSave();
+        renderAdmin();
+        adminMsg('비밀 문구가 바뀌었거나 잠겼어요. 다시 넣어 주세요', true);
+        return false;
+      }
+      admin.rooms = rows;
+      adminMsg('방 ' + rows.length + '개 · ' + timeHM(Date.now()) + ' 기준');
+      return adminLoadAllowed().then(function () { renderAdminRooms(); return true; });
+    }, function () { admin.busy = false; adminMsg('네트워크에 연결하지 못했어요', true); return false; });
+  }
+  /* v1.8.82: 허용한 방 목록(schema.sql 16절). 16절이 없으면 null → 허용 버튼을 숨긴다. */
+  function adminTakeAllowed(res) {
+    var row = (res && res.ok && Array.isArray(res.data)) ? res.data[0] : null;
+    if (!row || row.ok !== true) return false;
+    admin.allowed = (Array.isArray(row.rooms) ? row.rooms : []).map(String);
+    return true;
+  }
+  function adminLoadAllowed() {
+    if (!admin.key) return Promise.resolve(false);
+    return rpcCall('dory_admin_allowed', { p_key: admin.key }).then(function (res) {
+      if (!adminTakeAllowed(res)) admin.allowed = null;
+      return true;
+    }, function () { admin.allowed = null; return false; });
+  }
+  function adminGuardOn() { return !!(admin.allowed && admin.allowed.length); }
+  function adminIsAllowed(room) { return !!admin.allowed && admin.allowed.indexOf(room) >= 0; }
+  function renderAdminGuard() {
+    var g = $id('adminGuard');
+    if (!g) return;
+    if (!admin.allowed) {
+      g.hidden = true;
+      return;
+    }
+    g.hidden = false;
+    var on = adminGuardOn();
+    g.setAttribute('data-on', on ? 'true' : 'false');
+    g.textContent = on
+      ? '🔒 허용한 방만 저장돼요: ' + admin.allowed.join(', ') + '. 다른 방 이름으로는 보드·채팅·사진·알림을 저장할 수 없어요.'
+      : '⚠️ 지금은 누구나 새 방을 만들어 쓸 수 있어요. 이 폰의 방에서 \'이 방만 허용\'을 누르면 다른 방은 저장이 막혀요.';
+  }
+  /* 허용 켜기/끄기. 이 폰의 방이 막히는 경우(다른 방이 허용된 채 이 방만 끄기)는 막는다. */
+  function adminSetAllowed(room, allow) {
+    if (!admin.key || !room || !admin.allowed) return Promise.resolve(false);
+    var mine = roomCode();
+    var first = allow && !adminGuardOn();
+    if (first && room !== mine) { toast('처음에는 이 폰의 방부터 허용해 주세요'); return Promise.resolve(false); }
+    if (!allow && room === mine && admin.allowed.length > 1) { toast('이 폰의 방을 끄면 이 폰도 저장할 수 없게 돼요'); return Promise.resolve(false); }
+    var others = admin.rooms.filter(function (r) { return r.room !== room && !adminIsAllowed(r.room); }).length;
+    var opts = allow
+      ? (first
+        ? { icon: '🔒', title: '이 방만 허용할까요?', message: '「' + room + '」 말고 다른 방 이름으로는 이제 보드·채팅·사진·알림을 저장할 수 없어요.' +
+            (others ? ' 지금 있는 다른 방 ' + others + '개는 막힌 채로 남으니, 확인한 뒤 지우면 돼요.' : ''), confirmText: '허용' }
+        : { icon: '🔓', title: '「' + room + '」도 허용할까요?', message: '이 방 이름으로도 저장할 수 있게 돼요.', confirmText: '허용' })
+      : (admin.allowed.length === 1
+        ? { icon: '🔓', danger: true, title: '허용을 끌까요?', message: '허용 목록이 비면 다시 누구나 새 방을 만들어 쓸 수 있어요.', confirmText: '끄기' }
+        : { icon: '🔒', danger: true, title: '「' + room + '」 허용을 끌까요?', message: '이 방 이름으로는 더 이상 저장할 수 없어요(읽기·지우기는 돼요).', confirmText: '끄기' });
+    return showConfirm(opts).then(function (ok) {
+      if (!ok) return false;
+      adminMsg('바꾸는 중…');
+      return rpcCall('dory_admin_allow_room', { p_key: admin.key, p_room: room, p_allow: !!allow }).then(function (res) {
+        if (!adminTakeAllowed(res)) { adminMsg(res && res.ok ? '바꾸지 못했어요(비밀 문구를 다시 확인해 주세요)' : adminFail(res), true); return false; }
+        adminMsg(allow ? '「' + room + '」 허용' : '「' + room + '」 허용 끔');
+        renderAdminRooms();
+        return true;
+      }, function () { adminMsg('네트워크에 연결하지 못했어요', true); return false; });
+    });
+  }
+  function adminWhen(v) {
+    var t = typeof v === 'number' ? v : Date.parse(String(v || ''));
+    if (!isFinite(t) || t <= 0) return '';
+    var d = new Date(t);
+    return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + timeHM(t) + ' (' + relTime(t) + ')';
+  }
+  function renderAdminRooms() {
+    var box = $id('adminRooms');
+    if (!box) return;
+    clear(box);
+    renderAdminGuard();
+    var mine = roomCode();
+    var guard = adminGuardOn();
+    admin.rooms.forEach(function (r) {
+      var room = String(r.room || '');
+      var here = room === mine;
+      var allowed = adminIsAllowed(room);
+      var vers = r.versions && typeof r.versions === 'object' ? r.versions : {};
+      var vText = Object.keys(vers).map(function (u) { return u + ' ' + vers[u]; }).join(' · ');
+      var lines = [
+        '마지막 저장 ' + (adminWhen(r.updated_at) || '없음') + (r.updated_by ? ' · ' + r.updated_by : ''),
+        '할 일 ' + (Number(r.todos) || 0) + ' · 데이트 ' + (Number(r.plans) || 0) + ' · 기념일 ' + (Number(r.anniversaries) || 0) +
+          ' · 채팅 ' + (Number(r.chats) || 0) + (r.last_chat_at ? ' (마지막 ' + relTime(Number(r.last_chat_at)) + ')' : ''),
+        (vText || '버전 기록 없음') + ' · 알림 기기 ' + (Number(r.devices) || 0) + ' · 보드 ' + Math.ceil((Number(r.board_bytes) || 0) / 1024) + 'KB'
+      ];
+      var del = h('button', { className: 'btn small ghost danger', text: '삭제', attrs: { type: 'button', 'data-admin-del': room } });
+      if (here) { del.disabled = true; del.setAttribute('title', '지금 이 폰이 쓰는 방은 지울 수 없어요'); }
+      else if (allowed) { del.disabled = true; del.setAttribute('title', '허용한 방은 먼저 허용을 꺼 주세요'); }
+      /* v1.8.82: 허용 버튼 — 16절이 있을 때만. 처음에는 이 폰의 방에만 보인다. */
+      var allowBtn = null;
+      if (admin.allowed) {
+        if (allowed) {
+          allowBtn = h('button', { className: 'btn small ghost', text: '허용 끄기', attrs: { type: 'button', 'data-admin-deny': room } });
+          if (here && admin.allowed.length > 1) allowBtn.disabled = true;
+        } else if (guard || here) {
+          allowBtn = h('button', { className: 'btn small', text: guard ? '허용' : '이 방만 허용', attrs: { type: 'button', 'data-admin-allow': room } });
+        }
+      }
+      box.appendChild(h('div', { className: 'admin-room', attrs: { 'data-admin-room': room, 'data-blocked': guard && !allowed ? 'true' : 'false' } }, [
+        h('div', { className: 'admin-room-head' }, [
+          h('span', { className: 'admin-room-name', text: room }),
+          here ? h('span', { className: 'admin-room-tag', text: '이 폰의 방' }) : null,
+          guard ? h('span', { className: 'admin-room-tag ' + (allowed ? 'ok' : 'blocked'), text: allowed ? '허용' : '막힘' }) : null
+        ]),
+        h('div', { className: 'admin-room-line', text: lines[0] }),
+        h('div', { className: 'admin-room-line', text: lines[1] }),
+        h('div', { className: 'admin-room-line', text: lines[2] }),
+        h('div', { className: 'btn-row' }, [
+          h('button', { className: 'btn small', text: '보기', attrs: { type: 'button', 'data-admin-view': room } }),
+          allowBtn,
+          del
+        ])
+      ]));
+    });
+  }
+  function adminList(title, items, line) {
+    var out = [h('h4', { text: title + ' ' + items.length })];
+    if (!items.length) { out.push(h('div', { className: 'empty', text: '없음' })); return out; }
+    out.push(h('ul', {}, items.map(line)));
+    return out;
+  }
+  function adminViewRoom(room) {
+    if (!admin.key || !room) return Promise.resolve(false);
+    var layer = $id('adminView'), body = $id('adminViewBody'), title = $id('adminViewTitle');
+    if (!layer || !body) return Promise.resolve(false);
+    admin.viewRoom = room;
+    if (title) title.textContent = room;
+    clear(body);
+    body.appendChild(h('div', { className: 'empty', text: '불러오는 중…' }));
+    layer.hidden = false;
+    return rpcCall('dory_admin_room', { p_key: admin.key, p_room: room, p_limit: 50 }, 20000).then(function (res) {
+      if (admin.viewRoom !== room || layer.hidden) return false;
+      clear(body);
+      var row = (res && res.ok && Array.isArray(res.data)) ? res.data[0] : null;
+      if (!row) {
+        body.appendChild(h('div', { className: 'empty', text: res && res.ok ? '비밀 문구가 바뀌었거나 잠겼어요' : adminFail(res) }));
+        return false;
+      }
+      var b = C.normalizeBoard(Object.assign({}, row.data || {}, { notes: Array.isArray(row.notes) ? row.notes : [] }));
+      var live = function (list) { return (list || []).filter(function (x) { return x && !x.deleted; }); };
+      var kids = [];
+      kids = kids.concat(adminList('할 일', live(b.shopping), function (it) {
+        return h('li', { className: it.done ? 'done' : '', text: (it.done ? '✓ ' : '') + (it.name || '') + (it.owner ? ' · ' + it.owner : '') });
+      }));
+      kids = kids.concat(adminList('데이트', live(b.plans), function (it) {
+        return h('li', {}, [document.createTextNode((it.title || '') + (it.done ? ' (다녀옴)' : '')), h('span', { className: 'sub', text: it.date || '날짜 없음' })]);
+      }));
+      kids = kids.concat(adminList('기념일', live(b.anniversaries), function (it) {
+        return h('li', {}, [document.createTextNode(it.title || ''), h('span', { className: 'sub', text: (it.date || '') + (it.lunar ? ' (음력)' : '') })]);
+      }));
+      kids = kids.concat(adminList('최근 채팅', live(b.notes), function (it) {
+        var n = C.notePhotos(it).length;
+        var text = (it.text || '') + (n ? (it.text ? ' ' : '') + '[사진 ' + n + '장]' : '');
+        return h('li', {}, [document.createTextNode(text), h('span', { className: 'sub', text: (it.author || '') + ' · ' + adminWhen(Number(it.createdAt) || 0) })]);
+      }));
+      kids.forEach(function (k) { body.appendChild(k); });
+      return true;
+    }, function () {
+      if (admin.viewRoom !== room) return false;
+      clear(body);
+      body.appendChild(h('div', { className: 'empty', text: '네트워크에 연결하지 못했어요' }));
+      return false;
+    });
+  }
+  function adminCloseView() {
+    var layer = $id('adminView');
+    admin.viewRoom = '';
+    if (layer && !layer.hidden) { layer.hidden = true; return true; }
+    return false;
+  }
+  function adminDeleteRoom(room) {
+    if (!admin.key || !room) return Promise.resolve(false);
+    if (room === roomCode()) { toast('지금 이 폰이 쓰는 방은 지울 수 없어요'); return Promise.resolve(false); }
+    return showConfirm({
+      icon: '🗑️',
+      danger: true,
+      title: '방 「' + room + '」' + josa(room) + ' 지울까요?',
+      message: '보드·채팅·보관함·알림 구독이 모두 지워지고 되돌릴 수 없어요. 사진은 7일 뒤 정리돼요. ' +
+        (adminGuardOn() ? '허용하지 않은 방이라 다시 만들어지지 않아요.'
+          : '그 방을 쓰던 폰이 다시 열리면 그 폰에 남은 내용으로 방이 다시 생길 수 있어요(\'이 방만 허용\'을 켜면 막혀요).'),
+      confirmText: '지우기'
+    }).then(function (ok) {
+      if (!ok) return false;
+      adminMsg('지우는 중…');
+      return rpcCall('dory_admin_delete_room', { p_key: admin.key, p_room: room, p_confirm: room }, 20000).then(function (res) {
+        var row = (res && res.ok && Array.isArray(res.data)) ? res.data[0] : null;
+        if (!row || row.ok !== true) { adminMsg(row ? '지우지 못했어요(비밀 문구를 다시 확인해 주세요)' : adminFail(res), true); return false; }
+        var d = row.deleted || {};
+        toast('방 「' + room + '」' + josa(room) + ' 지웠어요');
+        adminMsg('지움: 보드 ' + (d.board || 0) + ' · 채팅 ' + (d.notes || 0) + ' · 보관 ' + (d.archive || 0) + ' · 알림 기기 ' + (d.push || 0));
+        admin.rooms = admin.rooms.filter(function (r) { return r.room !== room; });
+        renderAdminRooms();
+        return true;
+      }, function () { adminMsg('네트워크에 연결하지 못했어요', true); return false; });
+    });
+  }
+  function bindAdmin() {
+    var ver = $id('myVersionValue');
+    var row = ver && ver.parentNode;
+    if (row && row.addEventListener) row.addEventListener('click', adminTap);
+    var on = function (id, fn) { var el = $id(id); if (el && el.addEventListener) el.addEventListener('click', fn); };
+    on('adminLoginBtn', adminLogin);
+    on('adminHideBtn', function () { admin.shown = false; adminSave(); adminMsg(''); renderAdmin(); });
+    on('adminRefresh', adminLoadRooms);
+    on('adminLock', adminLock);
+    on('adminViewClose', adminCloseView);
+    var key = $id('adminKey');
+    if (key && key.addEventListener) key.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter' && !e.isComposing && e.keyCode !== 229) { e.preventDefault(); adminLogin(); }
+    });
+    var rooms = $id('adminRooms');
+    if (rooms && rooms.addEventListener) rooms.addEventListener('click', function (e) {
+      var t = e.target;
+      while (t && t !== rooms && !(t.getAttribute && (t.getAttribute('data-admin-view') || t.getAttribute('data-admin-del') ||
+        t.getAttribute('data-admin-allow') || t.getAttribute('data-admin-deny')))) t = t.parentNode;
+      if (!t || t === rooms || t.disabled) return;
+      if (t.getAttribute('data-admin-view')) adminViewRoom(t.getAttribute('data-admin-view'));
+      else if (t.getAttribute('data-admin-allow')) adminSetAllowed(t.getAttribute('data-admin-allow'), true);
+      else if (t.getAttribute('data-admin-deny')) adminSetAllowed(t.getAttribute('data-admin-deny'), false);
+      else adminDeleteRoom(t.getAttribute('data-admin-del'));
+    });
+    var layer = $id('adminView');
+    if (layer && layer.addEventListener) layer.addEventListener('click', function (e) { if (e.target === layer) adminCloseView(); });
+    document.addEventListener('keydown', function (e) {
+      if (e.key === 'Escape' && admin.viewRoom && adminCloseView()) { e.stopPropagation(); e.preventDefault(); }
+    }, true);
+  }
+
   /* ================= Supabase 동기화 ================= */
   function syncConfigured() {
     return !!(cfg.supa.url && cfg.supa.key && cfg.supa.room);
@@ -7172,6 +7512,7 @@
     try { msg = (body && (body.message || body.hint || body.details)) || ''; } catch (e) { msg = ''; }
     var lower = String(msg).toLowerCase();
     if (status === 0) return '네트워크에 연결하지 못했어요';
+    if (lower.indexOf('dory: blocked room') >= 0) return '허용되지 않은 방이에요. 방 코드를 확인해 주세요'; // v1.8.82
     if (status === 401 || status === 403 || lower.indexOf('invalid api key') >= 0) return 'Anon 키가 올바르지 않아요 (401)';
     /* v1.8.14: 함수(RPC) 오류를 사람이 읽을 수 있는 말로 바꿔 준다. */
     if (lower.indexOf('dory: room') >= 0) return '방 코드가 비어 있어요. 설정에서 방 코드를 채워 주세요';
@@ -9289,6 +9630,7 @@
     if (lower.indexOf('could not find the function') >= 0 || lower.indexOf('function public.dory') >= 0) {
       return '서버 준비(SQL)가 아직이에요. schema.sql(v1.8.14)을 실행해 주세요';
     }
+    if (lower.indexOf('dory: blocked room') >= 0) return '허용되지 않은 방이에요. 방 코드를 확인해 주세요'; // v1.8.82
     if (lower.indexOf('relation') >= 0 && lower.indexOf('does not exist') >= 0) return 'push_subscriptions 표가 없어요. schema.sql을 다시 실행해 주세요';
     if (status === 401 || status === 403) return '인증이 막혔어요 (401/403). 설정의 Anon 키를 확인해 주세요';
     if (status === 404) return '알림 저장 함수를 찾지 못했어요. schema.sql(v1.8.14)을 다시 실행해 주세요';
@@ -11332,6 +11674,7 @@
   function init() {
     loadAll();
     chatLoad(); // v1.8.79: 채팅 표 받기 위치(head)·아는 판
+    adminLoad(); // v1.8.81: 관리자 문구(이 폰에만)
     applyTheme(themeMode()); // 화면 테마를 다른 것보다 먼저 맞춘다(첫 화면 깜빡임 방지와 한 쌍)
     if (!readLS(LS_DATA)) {
       // 첫 실행: 빈 보드 저장
@@ -11341,6 +11684,7 @@
     renderAll();
     bind();
     bindOneLineFields(); // v1.8.78: 한 줄 글칸(textarea)의 Enter·줄바꿈
+    bindAdmin(); // v1.8.81: 관리자 칸
     // v1.8.34: 앱을 켤 때 내 역할의 버전을 보드에 적는다(이미 같으면 아무 일도 없음).
     stampMyVersion();
     // v1.8.34: 시스템 테마를 쓰는 중에 기기 화면이 바뀌면 웹뷰 배경·theme-color도 따라간다.
@@ -11498,6 +11842,12 @@
       syncState: function () { return sync.state; },
       /* v1.8.12: 동기화 점증 확인(updated_at만 보기) 점검용 */
       // v1.8.79: 채팅 따로 주고받기
+      // v1.8.81: 관리자
+      admin: {
+        state: function () { return { shown: admin.shown, hasKey: !!admin.key, rooms: admin.rooms.length, viewRoom: admin.viewRoom, allowed: admin.allowed ? admin.allowed.slice() : null }; },
+        tap: adminTap, login: adminLogin, lock: adminLock, rooms: adminLoadRooms,
+        view: adminViewRoom, close: adminCloseView, del: adminDeleteRoom, allow: adminSetAllowed
+      },
       // v1.8.80: 사진 저장 공간·보드 크기 표시
       usage: {
         load: loadPhotoUsage,

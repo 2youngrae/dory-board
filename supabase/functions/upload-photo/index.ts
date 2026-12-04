@@ -13,7 +13,7 @@
      headers: apikey: <anon key>, Authorization: Bearer <anon key>
      { "room": "mogo-dori-12", "photo": "data:image/webp;base64,..." }
    응답 200 { url, path, mime, size }
-     400 형식이 틀림 / 401 apikey 없음·불일치 / 413 사진이 큼 / 502 저장 실패
+     400 형식이 틀림 / 401 apikey 없음·불일치 / 403 허용 안 된 방 / 413 사진이 큼 / 502 저장 실패
 
    보안
      · 방 코드는 SHA-256 앞 16자로 해시해 경로에 쓴다(방 코드 평문이 남지 않는다).
@@ -24,6 +24,8 @@
      · 래스터(webp/jpeg/png)만, 매직 바이트까지 확인한다(SVG·HTML 위장 차단).
      · 본문 1.5MB·사진 1MB로 제한한다.
      · 이 함수는 앱이 anon 키로 부르므로 verify_jwt = false 로 배포한다.
+     · v1.8.82: schema.sql 16절의 '허용한 방' 목록에 없는 방은 403으로 거절한다
+       (목록이 비어 있거나 16절을 아직 실행하지 않았으면 지금처럼 받는다).
    ========================================================================== */
 
 const corsHeaders: Record<string, string> = {
@@ -32,7 +34,7 @@ const corsHeaders: Record<string, string> = {
   'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
 };
 
-const FN_VERSION = 'v1.8.58';
+const FN_VERSION = 'v1.8.82';
 const BUCKET = 'board-photos';
 const ROOM_RE = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 const ROOM_HASH_RE = /^[a-f0-9]{16}$/;
@@ -118,6 +120,22 @@ async function readBody(req: Request): Promise<string | null> {
   return new TextDecoder().decode(all);
 }
 
+/* v1.8.82: 허용한 방인지 서버(dory_room_allowed)에 묻는다.
+   함수가 없거나(16절 실행 전) 서버 오류면 막지 않는다 — 사진 올리기를 멈추지 않으려고. */
+async function roomAllowed(base: string, serviceKey: string, room: string): Promise<boolean> {
+  try {
+    const res = await fetch(`${base}/rest/v1/rpc/dory_room_allowed`, {
+      method: 'POST',
+      headers: { apikey: serviceKey, Authorization: `Bearer ${serviceKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ p_room: room }),
+    });
+    if (!res.ok) { try { await res.body?.cancel(); } catch (_) { /* 무시 */ } return true; }
+    return (await res.json()) !== false;
+  } catch (_) {
+    return true;
+  }
+}
+
 /* 한 번 확인한 프로젝트 키를 기억한다(엣지 인스턴스가 살아 있는 동안). */
 const keyCache = new Map<string, boolean>();
 
@@ -180,6 +198,7 @@ Deno.serve(async (req: Request) => {
 
   const room = String(body.room || '').trim().toLowerCase();
   if (!ROOM_RE.test(room)) return json({ error: 'room' }, 400);
+  if (!(await roomAllowed(supaUrl, serviceKey, room))) return json({ error: 'room_blocked' }, 403);
 
   const photo = String(body.photo || '');
   if (photo.length > MAX_PHOTO_LEN) return json({ error: 'too_large' }, 413);
