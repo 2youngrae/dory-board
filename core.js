@@ -671,6 +671,9 @@
         it.repeat = rp;
         // 다음 회차를 이미 만든 항목 표시(점검·중복 방지 참고용). 반복이 없으면 함께 버린다.
         if (raw.repeatSpawned === true) it.repeatSpawned = true;
+        // v1.8.86: 이 항목을 완료해서 만든 다음 회차의 id(완료를 취소하면 그 회차를 거둬들인다)
+        var rc = str(raw.repeatChild, 40).trim();
+        if (rc) it.repeatChild = rc;
       }
       // 예약 알림(선택): 시각이 있을 때만 담고, 받을 사람은 그때 함께 담는다.
       var ra = normRemindAt(raw.remindAt);
@@ -855,6 +858,16 @@
   function repeatChildId(parentId, nextKey) {
     var seed = 'repeat|' + str(parentId, 40) + '|' + str(nextKey, 10);
     return 'r' + hash36(seed) + hash36(seed + '#');
+  }
+
+  /* v1.8.86: 같은 반복 묶음인지 — 이름과 반복 규칙이 같으면 같은 할 일의 회차로 본다.
+     (다음 회차는 새 id를 받으므로 id로는 묶을 수 없다. 예전 버전이 만든 중복도 이 기준으로 찾는다) */
+  function sameRepeatSeries(a, b) {
+    if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return false;
+    var ra = normRepeat(a.repeat), rb = normRepeat(b.repeat);
+    if (!ra || !rb) return false;
+    if (String(a.name || '').trim() !== String(b.name || '').trim()) return false;
+    return JSON.stringify(ra) === JSON.stringify(rb);
   }
 
   /* 반복 할 일의 다음 회차 항목(정규화된 shopping 항목)을 만든다. 반복이 없으면 null.
@@ -1721,6 +1734,7 @@
     nextRepeatRemindAt: nextRepeatRemindAt,
     repeatChildId: repeatChildId,
     spawnNextRepeatTodo: spawnNextRepeatTodo,
+    sameRepeatSeries: sameRepeatSeries,
     normRemindAt: normRemindAt,
     normRemindTo: normRemindTo,
     parseLocalDateTime: parseLocalDateTime,

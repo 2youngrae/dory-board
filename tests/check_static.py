@@ -1776,7 +1776,7 @@ for _needle, _label in [
     ('function resetShopRepeatDraft() {', '추가 후 초기화'),
     ('function spawnRepeatNext(it, now) {', '다음 회차 만들기(앱)'),
     ('function hasLiveItem(sec, id) {', '이미 있는 회차 확인'),
-    ('if (!wasDone && it.done) spawnRepeatNext(it, it.updatedAt);', '완료로 바뀔 때만 다음 회차'),
+    ('if (it.repeat && !wasDone && it.done) repeatOnDone(it, it.updatedAt);', '완료로 바뀔 때만 다음 회차(v1.8.86: repeatOnDone)'),
     ('if (hasLiveItem(\'shopping\', child.id)) return null;', '중복 생성 방지'),
     ('function renderEditRepeat() {', '수정 시트 반복 UI'),
     ('function editRepeatValue() {', '수정 시트 반복 값'),
@@ -3217,6 +3217,9 @@ ok("JSON.stringify(boardForServer())" in app, 'v1.8.80 app: 보드 크기는 서
 ok('id="adminSection" hidden' in html and 'id="adminView"' in html, 'v1.8.81 html: 관리자 칸은 숨겨진 채로 시작')
 ok('var ADMIN_TAPS = 7;' in app and "p_confirm: room" in app, 'v1.8.81 app: 내 버전 7번 누르기·지울 때 방 이름 확인')
 ok('create table if not exists public.dory_admin' in sql and 'grant execute on function public.dory_admin_auth' not in sql, 'v1.8.81 sql: 관리자 문구는 해시로만, 인증 함수는 직접 못 부름')
+# v1.8.86: 반복 할 일 완료·취소 중복
+ok('function repeatOnDone(' in app and 'function repeatOnUndo(' in app and 'it.repeatChild = child.id;' in app, 'v1.8.86 app: 반복 완료는 미완료 1·완료 1, 취소하면 다음 회차를 거둬들임')
+ok('function sameRepeatSeries(' in core and 'sameRepeatSeries: sameRepeatSeries,' in core and 'it.repeatChild = rc;' in core, 'v1.8.86 core: 같은 반복 묶음 판별·repeatChild 보관')
 # v1.8.85: 통통 튀는 움직임
 ok('function popBurst(' in app and 'if (it.done) popBurst(itemCheckEl(id));' in app and 'popReactChip(id, after)' in app, 'v1.8.85 app: 완료 하트 터짐·반응 칩 튀기기')
 ok('--spring: cubic-bezier(.3, 1.45, .5, 1)' in css and '.pop-burst' in css and '@keyframes msg-pop' in css, 'v1.8.85 css: 스프링 곡선·하트 조각·말풍선 팝')

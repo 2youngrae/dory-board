@@ -22,7 +22,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.8.85';
+  var APP_VERSION = 'v1.8.86';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -4123,7 +4123,9 @@
     markToggled(id); // v1.8.76: 체크 움직임
     if (it.done) popBurst(itemCheckEl(id)); // v1.8.85: 완료하면 하트가 톡
     // v1.8.22: 반복 항목을 완료하면 같은 내용의 다음 회차를 미완료로 만든다.
-    if (!wasDone && it.done) spawnRepeatNext(it, it.updatedAt);
+    // v1.8.86: 한 반복 할 일은 미완료 1개·완료 1개만 남긴다. 완료를 취소하면 만들었던 다음 회차를 거둬들인다.
+    if (it.repeat && !wasDone && it.done) repeatOnDone(it, it.updatedAt);
+    else if (it.repeat && wasDone && !it.done) repeatOnUndo(it, it.updatedAt);
     commit();
   }
 
@@ -4144,11 +4146,51 @@
     var child = C.spawnNextRepeatTodo(it, now);
     if (!child) return null;
     if (hasLiveItem('shopping', child.id)) return null;
-    board.shopping.push(child);
+    // v1.8.86: 완료→취소→완료처럼 같은 id의 회차를 다시 만들 때는 지운 흔적(같은 id)을 되살린다(같은 id 두 개 방지).
+    var old = findItem('shopping', child.id);
+    if (old) {
+      Object.keys(old).forEach(function (k) { if (!Object.prototype.hasOwnProperty.call(child, k)) delete old[k]; });
+      Object.keys(child).forEach(function (k) { old[k] = child[k]; });
+      child = old;
+    } else {
+      board.shopping.push(child);
+    }
     it.repeatSpawned = true;
+    it.repeatChild = child.id;
     var nextKey = C.nextRepeatDate(it.repeat, C.todayKey(now));
     if (nextKey) toast('🔁 ' + C.formatRepeatLabel(it.repeat) + ' · 다음 회차 ' + C.formatDateKo(nextKey));
     return child;
+  }
+
+  /* v1.8.86: 같은 반복 묶음의 다른 항목(지운 것 제외) */
+  function repeatSiblings(it) {
+    return visible(board.shopping).filter(function (x) { return x !== it && x.id !== it.id && C.sameRepeatSeries(x, it); });
+  }
+  /* 반복 할 일을 완료했을 때:
+     - 아직 안 한 회차가 이미 있으면 새로 만들지 않는다(완료를 여러 번 해도 미완료는 1개).
+     - 완료 목록에는 이 반복의 가장 최근 완료 하나만 남기고 예전 완료는 지운다. */
+  function repeatOnDone(it, now) {
+    var sibs = repeatSiblings(it);
+    var keepOpen = null;
+    sibs.forEach(function (x) { if (!x.done && !keepOpen) keepOpen = x; });
+    var child = keepOpen ? null : spawnRepeatNext(it, now);
+    sibs.forEach(function (x) {
+      // 예전 완료와, 예전 버전이 만든 미완료 중복(남길 하나 말고)을 지운다
+      if (x === child || x === keepOpen) return;
+      x.deleted = true;
+      x.updatedAt = now;
+    });
+    return child;
+  }
+  /* 반복 할 일의 완료를 취소했을 때: 다시 이 항목이 '해야 할 회차'가 되므로
+     같은 반복의 다른 미완료 회차(이 완료로 만들어진 다음 회차, 예전 버전이 만든 중복)를 거둬들인다. */
+  function repeatOnUndo(it, now) {
+    var n = 0;
+    repeatSiblings(it).forEach(function (x) {
+      if (!x.done) { x.deleted = true; x.updatedAt = now; n++; }
+    });
+    delete it.repeatChild;
+    return n;
   }
 
   function clearCompletedShopping() {

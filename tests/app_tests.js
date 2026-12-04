@@ -4836,6 +4836,39 @@ function runPhase33() {
   eq('v1.8.22 중복 방지: 다시 체크해도 개수 그대로', app().board().shopping.length, n0);
   eq('v1.8.22 중복 방지: 미완료 다음 회차는 하나', shopBy('영양제 먹기', false).length, 1);
 
+  /* v1.8.86: 다음 회차를 계속 완료해도 완료 목록에 쌓이지 않고, 취소하면 미완료가 늘지 않는다 */
+  for (var k86 = 0; k86 < 3; k86++) {
+    var open86 = shopBy('영양제 먹기', false)[0];
+    byId('shopList').querySelector('[data-item="' + open86.id + '"] .check').click();
+  }
+  eq('v1.8.86 반복 완료 3번: 미완료 1개', shopBy('영양제 먹기', false).length, 1);
+  eq('v1.8.86 반복 완료 3번: 완료 목록에는 1개만', shopBy('영양제 먹기', true).length, 1);
+  var done86 = shopBy('영양제 먹기', true)[0];
+  byId('shopDoneList').querySelector('[data-item="' + done86.id + '"] .check').click();
+  eq('v1.8.86 완료 취소: 미완료 1개(만들었던 다음 회차를 거둬들임)', shopBy('영양제 먹기', false).length, 1);
+  eq('v1.8.86 완료 취소: 완료 0개', shopBy('영양제 먹기', true).length, 0);
+  eq('v1.8.86 완료 취소: 되돌린 항목이 남음', shopBy('영양제 먹기', false)[0].id, done86.id);
+  for (var j86 = 0; j86 < 3; j86++) {
+    byId('shopList').querySelector('[data-item="' + done86.id + '"] .check').click();
+    byId('shopDoneList').querySelector('[data-item="' + done86.id + '"] .check').click();
+  }
+  eq('v1.8.86 완료↔취소 3번: 미완료 1개·완료 0개', shopBy('영양제 먹기', false).length + '|' + shopBy('영양제 먹기', true).length, '1|0');
+  eq('v1.8.86 같은 id가 두 번 들어가지 않음', (function () {
+    var ids = app().board().shopping.map(function (x) { return x.id; });
+    return ids.filter(function (v, i) { return ids.indexOf(v) !== i; }).length;
+  })(), 0);
+  /* 예전 버전이 만든 중복(미완료 3·완료 2) → 하나 완료하면 미완료 1·완료 1 */
+  (function () {
+    var b = app().board();
+    var t = Date.now() - 5000;
+    ['o1', 'o2', 'o3'].forEach(function (id) { b.shopping.push({ id: 'old86' + id, name: '빨래 개기', repeat: { freq: 'weekly', days: [5] }, createdAt: t, updatedAt: t }); });
+    ['d1', 'd2'].forEach(function (id) { b.shopping.push({ id: 'old86' + id, name: '빨래 개기', repeat: { freq: 'weekly', days: [5] }, done: true, createdAt: t, updatedAt: t }); });
+    app().setBoard(b);
+  })();
+  byId('shopList').querySelector('[data-item="old86o1"] .check').click();
+  eq('v1.8.86 예전 중복 정리: 미완료 1·완료 1', shopBy('빨래 개기', false).length + '|' + shopBy('빨래 개기', true).length, '1|1');
+  eq('v1.8.86 다른 할 일은 그대로', shopBy('분리수거').length > 0, true);
+
   /* 같은 부모를 두 기기가 동시에 완료한 경우(이미 그 회차가 있으면 만들지 않음) */
   var p = shopBy('분리수거', false)[0];
   eq('v1.8.22 중복 방지: 이미 있으면 spawn이 null', app().repeat.spawn(p, Date.now()) !== null, true);
