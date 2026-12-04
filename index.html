@@ -15,7 +15,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="도리 보드">
-<link rel="stylesheet" href="styles.css?v=104">
+<link rel="stylesheet" href="styles.css?v=108">
 </head>
 <body>
 <!-- v1.8.76: 아이콘(Lucide, ISC 라이선스 — lucide.dev). 쓰는 것만 넣었다. <svg class="i"><use href="#i-이름"/></svg>로 쓴다. -->
@@ -112,6 +112,7 @@
               <button type="button" data-owner="아무나" aria-pressed="true">아무나</button>
               <button type="button" data-owner="모고도리" aria-pressed="false">모고도리</button>
               <button type="button" data-owner="도리" aria-pressed="false">도리</button>
+              <button type="button" data-owner="둘 다" aria-pressed="false">둘 다</button>
             </div>
           </div>
           <div class="row">
@@ -145,6 +146,7 @@
           <div class="row remind-row">
             <label class="remind-label" for="shopRemind">⏰ 알림 (선택)</label>
             <input type="datetime-local" id="shopRemind" aria-label="알림 날짜·시간" autocomplete="off">
+            <button type="button" class="btn small ghost remind-clear" id="shopRemindClear" aria-label="알림 빼기" hidden>빼기</button>
           </div>
           <div class="row" id="shopRemindToRow" hidden>
             <span class="remind-label">알림 받을 사람</span>
@@ -222,14 +224,6 @@
           <button class="btn primary wide" type="submit">추가하기</button>
         </div>
       </form>
-
-      <div class="map-panel">
-        <div class="map-wrap" id="planMapWrap" hidden>
-          <p class="map-status" id="planMapStatus" hidden></p>
-          <div class="map-canvas" id="planMap" hidden role="region" aria-label="데이트 장소 지도"></div>
-          <div class="map-card" id="planMapCard" hidden></div>
-        </div>
-      </div>
 
       <div class="filter-chips" id="planFilter" role="group" aria-label="계획 필터">
         <button type="button" data-pfilter="all" aria-pressed="true">전체</button>
@@ -490,7 +484,7 @@
             <b>안드로이드(크롬)</b>: ⋮ → <b>앱 설치</b> · <b>홈 화면에 추가</b><br>
             <b>삼성 인터넷</b>: ≡ 메뉴 → <b>현재 페이지 추가</b> → <b>홈 화면</b>
           </p>
-          <p class="note-text">도리 보드 <span id="appVersionNote">v1.8.86</span> · 오프라인에서도 열립니다.</p>
+          <p class="note-text">도리 보드 <span id="appVersionNote">v1.8.90</span> · 오프라인에서도 열립니다.</p>
         </div>
       </div>
 
@@ -500,7 +494,7 @@
         <div class="card">
           <div class="version-line">
             <span class="version-who" id="myVersionLabel">내 버전 (모고도리):</span>
-            <span class="version-val" id="myVersionValue">v1.8.86</span>
+            <span class="version-val" id="myVersionValue">v1.8.90</span>
           </div>
           <div class="version-line">
             <span class="version-who" id="peerVersionLabel">상대 버전 (도리):</span>
@@ -561,6 +555,26 @@
     <button type="button" data-tab="notes" aria-selected="false"><span class="ico"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-message-circle"/></svg></span><span class="lbl">채팅</span><span class="badge" id="tabBadgeNotes" hidden></span></button>
     <button type="button" data-tab="settings" aria-selected="false"><span class="ico"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-settings"/></svg></span><span class="lbl">설정</span></button>
   </nav>
+</div>
+
+<!-- ============ 데이트 지도 (v1.8.90: 전체 화면 시트) ============ -->
+<div class="map-sheet" id="planMapWrap" role="dialog" aria-modal="true" aria-labelledby="h-map" aria-hidden="true" hidden>
+  <div class="map-canvas" id="planMap" hidden role="region" aria-label="데이트 장소 지도"></div>
+  <div class="map-top">
+    <div class="map-top-row">
+      <button type="button" class="icon-btn map-close" id="planMapClose" aria-label="지도 닫기">✕</button>
+      <h2 id="h-map">데이트 지도</h2>
+      <span class="map-count" id="planMapCount"></span>
+    </div>
+    <div class="filter-chips map-filter" id="planMapFilter" role="group" aria-label="지도 필터">
+      <button type="button" data-mfilter="all" aria-pressed="true">전체</button>
+      <button type="button" data-mfilter="todo" aria-pressed="false">갈 곳</button>
+      <button type="button" data-mfilter="done" aria-pressed="false">다녀온 곳</button>
+    </div>
+    <p class="map-status" id="planMapStatus" hidden></p>
+  </div>
+  <button type="button" class="map-locate" id="planMapLocate" aria-label="내 위치로">◎</button>
+  <div class="map-cards" id="planMapCard" hidden></div>
 </div>
 
 <!-- ============ 항목 수정 시트 ============ -->
@@ -638,7 +652,7 @@
   </div>
 </div>
 
-<script src="core.js?v=104"></script>
-<script src="app.js?v=104"></script>
+<script src="core.js?v=108"></script>
+<script src="app.js?v=108"></script>
 </body>
 </html>

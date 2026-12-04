@@ -22,7 +22,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.8.86';
+  var APP_VERSION = 'v1.8.90';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -495,6 +495,51 @@
     return C.normRemindAt(value);
   }
 
+  /* v1.8.88: 반복 할 일의 알림 기본 날짜.
+     - 알림 칸이 비어 있을 때 누르면 반복 규칙에 맞는 가장 가까운 날 09:00을 미리 채운다(반복이 없으면 그대로).
+     - 반복 요일·날짜를 바꾸면, 알림 날짜를 아직 직접 고치지 않았을 때만 새 규칙에 맞춰 날짜를 옮긴다(시각은 유지).
+     - 미리 채운 알림은 '빼기'로 바로 지울 수 있다(달력을 열었다 닫기만 해도 알림이 남지 않게). */
+  function bindRemindDefault(input, clearBtn, getRepeat) {
+    var st = { autoDate: '' };
+    function changed() {
+      if (clearBtn) clearBtn.hidden = !String(input.value || '').trim();
+      try { input.dispatchEvent(new Event('input', { bubbles: true })); } catch (e) { /* 아주 옛 브라우저 */ }
+    }
+    function fill() {
+      if (String(input.value || '').trim()) return;
+      var v = C.repeatRemindDefault(getRepeat(), '', Date.now());
+      if (!v) return;
+      input.value = v;
+      st.autoDate = v.slice(0, 10);
+      changed();
+    }
+    function retarget() {
+      var cur = String(input.value || '');
+      if (!cur || !st.autoDate || cur.slice(0, 10) !== st.autoDate) return;
+      var v = C.repeatRemindDefault(getRepeat(), cur.slice(11, 16), Date.now());
+      if (!v || v === cur) return;
+      input.value = v;
+      st.autoDate = v.slice(0, 10);
+      changed();
+    }
+    function reset() {
+      st.autoDate = '';
+      if (clearBtn) clearBtn.hidden = !String(input.value || '').trim();
+    }
+    input.addEventListener('pointerdown', fill);
+    input.addEventListener('focus', fill);
+    input.addEventListener('change', function () { if (clearBtn) clearBtn.hidden = !String(input.value || '').trim(); });
+    if (clearBtn) {
+      clearBtn.hidden = !String(input.value || '').trim();
+      clearBtn.addEventListener('click', function () {
+        input.value = '';
+        st.autoDate = '';
+        changed();
+      });
+    }
+    return { fill: fill, retarget: retarget, reset: reset, autoDate: function () { return st.autoDate; } };
+  }
+
   /* ================= 반복 할 일 (v1.8.22) =================
      추가 폼(＋ 옵션)과 수정 시트가 같은 모양을 쓴다: 안 함 · 매일 · 매주 · 매달
      매주는 요일 칩(일~토) 다중 선택, 매달은 1~31일 고르기. */
@@ -542,7 +587,9 @@
     if (dayRow) dayRow.hidden = d.freq !== 'monthly';
     var sel = $id('shopRepeatDay');
     if (sel) sel.value = String(d.day);
+    if (shopRemindCtl) shopRemindCtl.retarget(); // v1.8.88
   }
+  var shopRemindCtl = null;
 
   function resetShopRepeatDraft() {
     ui.shopRepeat = { freq: 'none', days: [], day: ui.shopRepeat ? ui.shopRepeat.day : 1 };
@@ -2994,17 +3041,12 @@
     place: null, // 폼에서 고른 장소
     results: [],
     seq: 0,
-    selected: ''
+    selected: '',
+    me: null // v1.8.90: 내 위치 점
   };
 
   function isOffline() {
     return !!(root.navigator && root.navigator.onLine === false);
-  }
-
-  function esc(s) {
-    return String(s === null || s === undefined ? '' : s)
-      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
 
   /* 카카오 지도 SDK(services 포함)를 필요할 때 한 번만 불러온다. */
@@ -3240,11 +3282,20 @@
     return visible(board.plans).filter(function (it) { return !!(it.place && it.place.name); });
   }
 
+  /* ================= 데이트 지도 — 전체 화면 시트 (v1.8.90) =================
+     '지도' 버튼·데이트 카드의 📍를 누르면 화면 전체를 덮는 지도 시트가 열린다.
+     - 갈 곳은 분홍 핀(번호), 다녀온 곳은 회색 핀(✓). 핀 아래에 데이트 이름.
+     - 위쪽 전체·갈 곳·다녀온 곳은 목록의 필터와 같은 값(ui.planFilter)을 쓴다.
+     - 아래 카드 줄: 옆으로 넘기면 지도가 그 핀으로 가고, 핀을 누르면 그 카드로 넘어간다.
+       카드: 이름·상태 / 📍 장소·주소 / 날짜(D-day)·메모·사진 / 길찾기·카카오맵·수정
+     - 말풍선(인포윈도우)은 쓰지 않는다(카드와 같은 내용이 두 번 보였다).
+     SDK·지도 그림은 카카오 서버에서 바로 받는다(우리 서버 전송량과 무관). */
   function setMapStatus(text) {
     var el = $id('planMapStatus');
     var canvas = $id('planMap');
     var msg = text || '';
     if (el) { el.textContent = msg; el.hidden = !msg; }
+    if (msg) renderMapCards([]);
     if (!canvas) return;
     if (msg) { canvas.hidden = true; return; }
     if (!mapState.map) { canvas.hidden = true; return; }
@@ -3259,95 +3310,244 @@
     if (canvas && mapState.map) canvas.hidden = false;
   }
 
-  function renderMapCard(entry) {
+  /* 지도에 올릴 데이트: 장소가 있는 것 중 필터에 맞는 것. 갈 곳(날짜순) → 다녀온 곳(최근순) */
+  function planMapItems() {
+    var all = planPlaceItems();
+    var f = ui.planFilter;
+    var open = all.filter(function (x) { return !x.done; });
+    var done = all.filter(function (x) { return x.done; });
+    function key(x) { return x.when ? x.when : '9999-12-31'; }
+    open.sort(function (a, b) {
+      if (key(a) !== key(b)) return key(a) < key(b) ? -1 : 1;
+      return (b.createdAt || 0) - (a.createdAt || 0);
+    });
+    done.sort(function (a, b) { return (b.updatedAt || 0) - (a.updatedAt || 0); });
+    if (f === 'todo') return open;
+    if (f === 'done') return done;
+    return open.concat(done);
+  }
+
+  /* 위쪽 칩(전체 · 갈 곳 N · 다녀온 곳 N)과 'N곳' */
+  function renderMapHead() {
+    var all = planPlaceItems();
+    var nOpen = all.filter(function (x) { return !x.done; }).length;
+    var nDone = all.length - nOpen;
+    var label = { all: '전체', todo: '갈 곳 ' + nOpen, done: '다녀온 곳 ' + nDone };
+    Array.prototype.forEach.call(document.querySelectorAll('#planMapFilter [data-mfilter]'), function (b) {
+      var v = b.getAttribute('data-mfilter');
+      b.textContent = label[v] || b.textContent;
+      b.setAttribute('aria-pressed', v === ui.planFilter ? 'true' : 'false');
+    });
+    var cnt = $id('planMapCount');
+    if (cnt) cnt.textContent = all.length ? all.length + '곳' : '';
+  }
+
+  /* 길찾기(카카오맵 길안내: 여기까지) */
+  function placeRouteLink(place) {
+    var p = C.normPlace(place);
+    if (!p) return '';
+    return 'https://map.kakao.com/link/to/' + encodeURIComponent(p.name) + ',' + p.lat + ',' + p.lng;
+  }
+
+  function mapCardFor(entry) {
+    var it = findItem('plans', entry.id) || {};
+    var place = entry.place;
+    var dd = (!entry.done && it.when) ? C.computeDday(it.when, false, C.todayKey()) : null;
+    var dateText = it.when ? C.formatDateKo(it.when) + (dd && dd.label ? ' · ' + dd.label : '') : '';
+    var memo = it.memo && !(sameText(it.memo, place.address) || sameText(it.memo, place.name)) ? it.memo : '';
+    var link = C.placeLink(place);
+    var route = entry.done ? '' : placeRouteLink(place);
+    var meta = [
+      entry.done ? h('span', { text: '✓ ' + (it.when ? C.formatDateKo(it.when) + ' ' : '') + '다녀옴' })
+        : (dateText ? h('span', { text: '🗓️ ' + dateText }) : h('span', { text: '날짜 미정' })),
+      memo ? h('span', { className: 'map-card-memo', text: '📝 ' + memo }) : null,
+      it.photo ? h('span', { text: '📷 사진' }) : null
+    ];
+    return h('div', {
+      className: 'map-card' + (entry.done ? ' done' : ''),
+      attrs: { 'data-map-card': entry.id, role: 'group', 'aria-label': entry.title }
+    }, [
+      h('div', { className: 'map-card-top' }, [
+        h('strong', { className: 'map-card-name', text: entry.title }),
+        h('span', { className: 'chip' + (entry.done ? ' gray' : ' ok'), text: entry.done ? '다녀온 곳' : '갈 곳' })
+      ]),
+      h('div', { className: 'map-card-place' }, [iconSvg('map-pin'), place.name + (place.address && place.address !== place.name ? ' · ' + place.address : '')]),
+      h('div', { className: 'map-card-meta' }, meta),
+      h('div', { className: 'map-card-btns' }, [
+        route ? h('a', { className: 'btn small primary', text: '🧭 길찾기', attrs: { href: route, target: '_blank', rel: 'noopener noreferrer', 'data-map-route': entry.id } }) : null,
+        link ? h('a', { className: 'btn small ghost', text: '카카오맵', attrs: { href: link, target: '_blank', rel: 'noopener noreferrer' } }) : null,
+        h('button', {
+          className: 'btn small ghost', text: '수정',
+          attrs: { type: 'button', 'data-map-edit': entry.id },
+          on: { click: function () { closePlanMap(); openEdit('plans', entry.id); } }
+        })
+      ])
+    ]);
+  }
+
+  function renderMapCards(entries) {
     var box = $id('planMapCard');
     if (!box) return;
     clear(box);
-    if (!entry) { box.hidden = true; return; }
+    if (!entries || !entries.length) { box.hidden = true; return; }
     box.hidden = false;
-    var link = C.placeLink(entry.place);
-    box.appendChild(h('div', { className: 'map-card-body' }, [
-      h('strong', { className: 'map-card-name', text: '📍 ' + entry.place.name }),
-      entry.place.address ? h('span', { className: 'map-card-addr', text: entry.place.address }) : null,
-      h('span', { className: 'chip' + (entry.done ? '' : ' ok'), text: entry.done ? '다녀온 곳' : '갈 곳' }),
-      link ? h('a', {
-        className: 'btn small ghost',
-        text: '카카오맵 ↗',
-        attrs: { href: link, target: '_blank', rel: 'noopener noreferrer' }
-      }) : null
-    ]));
+    entries.forEach(function (en) { box.appendChild(mapCardFor(en)); });
   }
 
-  /* 마커를 누르면 장소명·주소·상태·카카오맵 링크가 담긴 미리보기를 연다. */
-  function openMapInfo(entry) {
-    mapState.selected = entry.id;
-    renderMapCard(entry);
-    var link = C.placeLink(entry.place);
-    var html = '<div class="map-info">' +
-      '<strong class="map-info-name">' + esc(entry.place.name) + '</strong>' +
-      (entry.place.address ? '<span class="map-info-addr">' + esc(entry.place.address) + '</span>' : '') +
-      '<span class="map-info-state">' + (entry.done ? '다녀온 곳' : '갈 곳') + '</span>' +
-      (link ? '<a class="map-info-link" href="' + esc(link) + '" target="_blank" rel="noopener noreferrer">카카오맵에서 보기 ↗</a>' : '') +
-      '</div>';
-    mapState.infoHtml = html;
-    try {
-      if (mapState.info && mapState.info.setContent) mapState.info.setContent(html);
-      if (mapState.info && mapState.info.open && mapState.map && entry.marker) {
-        mapState.info.open(mapState.map, entry.marker);
-      }
-      // 마커를 화면 가운데로 옮겨 말풍선이 지도 밖으로 잘리지 않게 한다.
-      if (mapState.map && mapState.map.panTo && entry.pos) mapState.map.panTo(entry.pos);
-    } catch (e) { /* 인포윈도우를 못 열어도 카드로 보여 준다 */ }
+  /* 핀(사용자 정의 오버레이). 누르면 그 카드로. */
+  function mapPinEl(entry) {
+    var el = h('button', {
+      className: 'map-pin' + (entry.done ? ' done' : ''),
+      attrs: { type: 'button', 'data-map-pin': entry.id, 'aria-label': entry.title + (entry.done ? ' (다녀온 곳)' : ' (갈 곳)') }
+    }, [
+      h('b', {}, [h('i', { text: entry.done ? '✓' : String(entry.num) })]),
+      h('em', { text: entry.title })
+    ]);
+    el.addEventListener('click', function (e) {
+      if (e && e.stopPropagation) e.stopPropagation();
+      selectMapMarker(entry.id);
+    });
+    return el;
   }
 
-  function selectMapMarker(id) {
-    var entry = null;
-    mapState.markers.forEach(function (m) { if (m.id === id) entry = m; });
-    if (!entry) return;
-    openMapInfo(entry);
-  }
-
-  function drawPlanMarkers(kakao, items, focusId) {
+  /* opts.keepView: 보이는 범위를 건드리지 않고 핀·카드만 다시 그린다(동기화로 목록이 바뀔 때) */
+  function drawPlanMarkers(kakao, items, focusId, opts) {
     var map = mapState.map;
     if (!map) return false;
+    var o = opts || {};
     (mapState.markers || []).forEach(function (m) {
       if (m.marker && m.marker.setMap) { try { m.marker.setMap(null); } catch (e) { /* 무시 */ } }
     });
     mapState.markers = [];
     var bounds = (kakao.maps.LatLngBounds) ? new kakao.maps.LatLngBounds() : null;
+    var num = 0;
     items.forEach(function (it) {
       var pos = new kakao.maps.LatLng(it.place.lat, it.place.lng);
       if (bounds && bounds.extend) bounds.extend(pos);
-      var marker = new kakao.maps.Marker({ position: pos, map: map, title: it.title });
-      var entry = { id: it.id, title: it.title, place: it.place, done: !!it.done, marker: marker, pos: pos };
-      mapState.markers.push(entry);
-      if (kakao.maps.event && kakao.maps.event.addListener) {
-        kakao.maps.event.addListener(marker, 'click', function () { selectMapMarker(entry.id); });
+      var entry = { id: it.id, title: it.title, place: it.place, done: !!it.done, num: it.done ? 0 : ++num, marker: null, pos: pos, el: null };
+      if (kakao.maps.CustomOverlay) {
+        entry.el = mapPinEl(entry);
+        entry.marker = new kakao.maps.CustomOverlay({ position: pos, content: entry.el, yAnchor: 1, zIndex: entry.done ? 1 : 2, clickable: true });
+        if (entry.marker.setMap) entry.marker.setMap(map);
+      } else {
+        // SDK가 사용자 정의 오버레이를 모를 때만 기본 마커
+        entry.marker = new kakao.maps.Marker({ position: pos, map: map, title: it.title });
+        if (kakao.maps.event && kakao.maps.event.addListener) {
+          kakao.maps.event.addListener(entry.marker, 'click', function () { selectMapMarker(entry.id); });
+        }
       }
+      mapState.markers.push(entry);
     });
-    var focus = null;
-    mapState.markers.forEach(function (m) { if (focusId && m.id === focusId) focus = m; });
+    renderMapHead();
+    renderMapCards(mapState.markers);
+    var focus = null, keep = null;
+    mapState.markers.forEach(function (m) {
+      if (focusId && m.id === focusId) focus = m;
+      if (mapState.selected && m.id === mapState.selected) keep = m;
+    });
     if (focus) {
-      if (map.panTo && focus.pos) { try { map.panTo(focus.pos); } catch (e) { /* 무시 */ } }
-      if (map.setLevel) { try { map.setLevel(3); } catch (e) { /* 무시 */ } }
-    } else if (mapState.markers.length === 1) {
-      if (map.setCenter) { try { map.setCenter(mapState.markers[0].pos); } catch (e) { /* 무시 */ } }
-    } else if (bounds && map.setBounds) {
-      try { map.setBounds(bounds); } catch (e) { /* 무시 */ }
-    } else if (map.setCenter && mapState.markers.length) {
-      try { map.setCenter(mapState.markers[0].pos); } catch (e) { /* 무시 */ }
+      if (map.setLevel) { try { map.setLevel(4); } catch (e) { /* 무시 */ } }
+      selectMapMarker(focus.id);
+      return true;
     }
-    if (focus) openMapInfo(focus);
-    else renderMapCard(null);
+    if (!o.keepView) {
+      if (mapState.markers.length === 1) {
+        if (map.setCenter) { try { map.setCenter(mapState.markers[0].pos); } catch (e) { /* 무시 */ } }
+      } else if (bounds && map.setBounds) {
+        try { map.setBounds(bounds); } catch (e) { /* 무시 */ }
+      } else if (map.setCenter && mapState.markers.length) {
+        try { map.setCenter(mapState.markers[0].pos); } catch (e) { /* 무시 */ }
+      }
+    }
+    // 처음 카드(또는 고르던 카드)를 고른 상태로 — 범위는 그대로 둔다
+    var first = keep || mapState.markers[0];
+    if (first) selectMapMarker(first.id, { noPan: true, noScroll: !keep });
+    else { mapState.selected = ''; mapState.infoHtml = ''; }
     return true;
   }
 
-  /* 지도 영역을 열었을 때(처음이면 SDK부터) 마커를 그린다. */
+  /* 핀·카드 하나를 고른다. opts: noPan(지도 이동 안 함) · noScroll(카드 줄 이동 안 함) */
+  function selectMapMarker(id, opts) {
+    var o = opts || {};
+    var entry = null;
+    (mapState.markers || []).forEach(function (m) { if (m.id === id) entry = m; });
+    if (!entry) return false;
+    mapState.selected = entry.id;
+    var link = C.placeLink(entry.place);
+    // 점검용 요약(예전 말풍선 내용과 같은 항목): 이름·주소·상태·카카오맵 링크
+    mapState.infoHtml = [entry.place.name, entry.place.address || '', entry.done ? '다녀온 곳' : '갈 곳', link].join(' | ');
+    (mapState.markers || []).forEach(function (m) {
+      var on = m.id === entry.id;
+      if (m.el) { if (on) m.el.classList.add('sel'); else m.el.classList.remove('sel'); }
+      if (m.marker && m.marker.setZIndex) { try { m.marker.setZIndex(on ? 5 : (m.done ? 1 : 2)); } catch (e) { /* 무시 */ } }
+    });
+    var box = $id('planMapCard');
+    var card = null;
+    if (box) {
+      Array.prototype.forEach.call(box.querySelectorAll('[data-map-card]'), function (c) {
+        var on = c.getAttribute('data-map-card') === entry.id;
+        if (on) { c.classList.add('sel'); card = c; } else c.classList.remove('sel');
+      });
+    }
+    if (card && !o.noScroll && typeof box.scrollTo === 'function') {
+      mapCardScroll.ignoreUntil = Date.now() + 600; // 코드로 넘기는 동안의 스크롤은 '사람이 넘김'으로 보지 않는다
+      try { box.scrollTo({ left: Math.max(0, card.offsetLeft - 16), behavior: motionOK() ? 'smooth' : 'auto' }); } catch (e) { /* 무시 */ }
+    }
+    if (!o.noPan && mapState.map && mapState.map.panTo && entry.pos) {
+      try { mapState.map.panTo(entry.pos); } catch (e) { /* 무시 */ }
+    }
+    return true;
+  }
+
+  /* 카드 줄을 손가락으로 넘기면, 멈춘 자리의 가운데 카드를 고른다. */
+  var mapCardScroll = { timer: 0, ignoreUntil: 0 };
+  function onMapCardsScroll() {
+    if (mapCardScroll.timer) clearTimeout(mapCardScroll.timer);
+    mapCardScroll.timer = setTimeout(function () {
+      mapCardScroll.timer = 0;
+      if (Date.now() < mapCardScroll.ignoreUntil) return;
+      var box = $id('planMapCard');
+      if (!box || box.hidden || typeof box.getBoundingClientRect !== 'function') return;
+      var r = box.getBoundingClientRect();
+      var mid = r.left + r.width / 2, best = null, bestD = Infinity;
+      Array.prototype.forEach.call(box.querySelectorAll('[data-map-card]'), function (c) {
+        var cr = c.getBoundingClientRect();
+        var d = Math.abs(cr.left + cr.width / 2 - mid);
+        if (d < bestD) { bestD = d; best = c; }
+      });
+      // 맨 끝 카드는 가운데까지 못 오므로, 끝까지 밀었으면 마지막 카드
+      var cards = box.querySelectorAll('[data-map-card]');
+      if (cards.length && box.scrollLeft + box.clientWidth >= box.scrollWidth - 4) best = cards[cards.length - 1];
+      if (best && best.getAttribute('data-map-card') !== mapState.selected) {
+        selectMapMarker(best.getAttribute('data-map-card'), { noScroll: true });
+      }
+    }, 140);
+  }
+
+  /* ◎ 내 위치: 위치 권한을 물은 뒤 지도를 옮기고 파란 점을 찍는다(위치는 어디에도 저장·전송하지 않는다). */
+  function locateOnMap() {
+    var geo = root.navigator && navigator.geolocation;
+    if (!geo || !mapState.map || !mapState.sdk) { toast('이 기기에서는 내 위치를 쓸 수 없어요'); return; }
+    var kakao = mapState.sdk;
+    geo.getCurrentPosition(function (p) {
+      var pos = new kakao.maps.LatLng(p.coords.latitude, p.coords.longitude);
+      if (kakao.maps.CustomOverlay) {
+        if (!mapState.me) mapState.me = new kakao.maps.CustomOverlay({ position: pos, content: h('div', { className: 'map-me', attrs: { 'aria-label': '내 위치' } }), zIndex: 4 });
+        else if (mapState.me.setPosition) mapState.me.setPosition(pos);
+        if (mapState.me.setMap) mapState.me.setMap(mapState.map);
+      }
+      if (mapState.map.panTo) { try { mapState.map.panTo(pos); } catch (e) { /* 무시 */ } }
+    }, function () {
+      toast('내 위치를 가져오지 못했어요. 위치 권한을 확인해 주세요');
+    }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
+  }
+
+  /* 지도 시트를 열었을 때(처음이면 SDK부터) 핀을 그린다. */
   function ensurePlanMap(focusId) {
     var wrap = $id('planMapWrap');
     if (!wrap || wrap.hidden) return Promise.resolve(false);
-    var items = planPlaceItems();
-    if (!items.length) {
+    renderMapHead();
+    if (!planPlaceItems().length) {
       setMapStatus('장소가 담긴 데이트가 아직 없어요. 계획을 추가할 때 장소를 골라 두면 지도에 표시돼요.');
       return Promise.resolve(false);
     }
@@ -3359,17 +3559,19 @@
     return loadKakaoSDK().then(function (kakao) {
       var el = $id('planMap');
       if (!el) return false;
+      var items = planMapItems();
+      var first = items[0] || planPlaceItems()[0];
       el.hidden = false;
       clearMapStatus();
       if (!mapState.map) {
         mapState.map = new kakao.maps.Map(el, {
-          center: new kakao.maps.LatLng(items[0].place.lat, items[0].place.lng),
+          center: new kakao.maps.LatLng(first.place.lat, first.place.lng),
           level: 5
         });
       }
-      if (!mapState.info && kakao.maps.InfoWindow) mapState.info = new kakao.maps.InfoWindow({ zIndex: 3 });
       if (mapState.map.relayout) { try { mapState.map.relayout(); } catch (e) { /* 무시 */ } }
-      return drawPlanMarkers(kakao, planPlaceItems(), focusId || '');
+      if (!items.length) { mapEmptyForFilter(); return false; }
+      return drawPlanMarkers(kakao, items, focusId || '');
     }).then(null, function (err) {
       var msg = (err && err.message === 'offline') ? MAP_OFFLINE_MSG
         : '지도를 불러오지 못했어요. 인터넷 연결을 확인하고 다시 열어 주세요';
@@ -3378,10 +3580,29 @@
     });
   }
 
-  /* 보드가 바뀌었을 때(지도가 열려 있으면) 마커만 다시 그린다. */
-  function refreshPlanMap() {
+  /* 장소는 있지만 지금 필터에 맞는 곳이 없을 때: 핀·카드를 비우고 안내 카드 하나 */
+  function mapEmptyForFilter() {
+    (mapState.markers || []).forEach(function (m) {
+      if (m.marker && m.marker.setMap) { try { m.marker.setMap(null); } catch (e) { /* 무시 */ } }
+    });
+    mapState.markers = [];
+    mapState.selected = '';
+    renderMapHead();
+    var box = $id('planMapCard');
+    if (!box) return;
+    clear(box);
+    box.hidden = false;
+    box.appendChild(h('div', { className: 'map-card empty' }, [
+      h('strong', { className: 'map-card-name', text: ui.planFilter === 'done' ? '다녀온 곳이 아직 없어요' : '갈 곳이 아직 없어요' }),
+      h('div', { className: 'map-card-place', text: '‘전체’로 바꾸면 모두 볼 수 있어요.' })
+    ]));
+  }
+
+  /* 보드가 바뀌었을 때(지도가 열려 있으면) 핀·카드만 다시 그린다. 보던 범위는 그대로. */
+  function refreshPlanMap(opts) {
     var wrap = $id('planMapWrap');
     if (!wrap || wrap.hidden) return;
+    renderMapHead();
     if (isOffline()) { setMapStatus(MAP_OFFLINE_MSG); return; }
     if (mapState.status !== 'ready' || !mapState.map) return;
     if (!planPlaceItems().length) {
@@ -3389,28 +3610,39 @@
         if (m.marker && m.marker.setMap) { try { m.marker.setMap(null); } catch (e) { /* 무시 */ } }
       });
       mapState.markers = [];
-      renderMapCard(null);
       setMapStatus('장소가 담긴 데이트가 아직 없어요. 계획을 추가할 때 장소를 골라 두면 지도에 표시돼요.');
       return;
     }
     if (mapState.map.relayout) { try { mapState.map.relayout(); } catch (e) { /* 무시 */ } }
     clearMapStatus();
-    drawPlanMarkers(mapState.sdk, planPlaceItems(), '');
+    var items = planMapItems();
+    if (!items.length) { mapEmptyForFilter(); return; }
+    drawPlanMarkers(mapState.sdk, items, '', { keepView: !(opts && opts.fit) });
   }
 
-  /* 목록의 '지도에서 보기' · 지도 토글 */
+  /* 목록의 '지도' 버튼 · 카드의 📍 → 지도 시트 열기(itemId가 있으면 그 장소에 맞춰) */
   function openPlanMap(itemId) {
     if (ui.tab !== 'plans') switchTab('plans');
     var wrap = $id('planMapWrap');
     var toggle = $id('planMapToggle');
     if (!wrap) return;
-    if (wrap.hidden) {
-      wrap.hidden = false;
-      if (toggle) {
-        toggle.setAttribute('aria-expanded', 'true');
-        setIconLabel(toggle, 'map', '접기');
+    if (itemId) {
+      // 고른 장소가 지금 필터에 가려지면 '전체'로
+      var it = findItem('plans', itemId);
+      if (it && ((ui.planFilter === 'todo' && it.done) || (ui.planFilter === 'done' && !it.done))) {
+        ui.planFilter = 'all';
+        renderPlans();
       }
     }
+    var wasHidden = wrap.hidden;
+    if (wasHidden) {
+      wrap.hidden = false;
+      wrap.setAttribute('aria-hidden', 'false');
+      if (toggle) toggle.setAttribute('aria-expanded', 'true');
+      document.body.style.overflow = 'hidden';
+      backOpen('map', function (fromBack) { closePlanMap(fromBack); });
+    }
+    renderMapHead();
     if (!planPlaceItems().length) {
       setMapStatus('장소가 담긴 데이트가 아직 없어요. 계획을 추가할 때 장소를 골라 두면 지도에 표시돼요.');
     } else if (isOffline()) {
@@ -3419,26 +3651,58 @@
     } else if (mapState.status === 'ready' && mapState.map) {
       clearMapStatus();
       if (mapState.map.relayout) { try { mapState.map.relayout(); } catch (e) { /* 무시 */ } }
-      drawPlanMarkers(mapState.sdk, planPlaceItems(), itemId || '');
+      var items = planMapItems();
+      if (!items.length) mapEmptyForFilter();
+      else drawPlanMarkers(mapState.sdk, items, itemId || '');
     } else {
       ensurePlanMap(itemId || '');
     }
-    if (wrap.scrollIntoView) {
-      try { wrap.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
-      catch (e) { try { wrap.scrollIntoView(); } catch (e2) { /* 무시 */ } }
-    }
+    var closeBtn = $id('planMapClose');
+    if (wasHidden && closeBtn && closeBtn.focus) { try { closeBtn.focus({ preventScroll: true }); } catch (e) { /* 무시 */ } }
+  }
+
+  function closePlanMap(fromBack) {
+    var wrap = $id('planMapWrap');
+    var toggle = $id('planMapToggle');
+    if (!wrap || wrap.hidden) return false;
+    wrap.hidden = true;
+    wrap.setAttribute('aria-hidden', 'true');
+    if (toggle) toggle.setAttribute('aria-expanded', 'false');
+    var sheet = $id('editSheet'), light = $id('lightbox'), gallery = $id('gallerySheet');
+    var otherOpen = (sheet && sheet.classList.contains('open')) || (light && light.classList.contains('open')) || (gallery && gallery.classList.contains('open'));
+    if (!otherOpen) document.body.style.overflow = '';
+    if (!fromBack) backClosed('map');
+    return true;
   }
 
   function togglePlanMap() {
     var wrap = $id('planMapWrap');
-    var toggle = $id('planMapToggle');
     if (!wrap) return;
-    if (wrap.hidden) { openPlanMap(''); return; }
-    wrap.hidden = true;
-    if (toggle) {
-      toggle.setAttribute('aria-expanded', 'false');
-      setIconLabel(toggle, 'map', '지도');
-    }
+    if (wrap.hidden) openPlanMap('');
+    else closePlanMap();
+  }
+
+  /* 지도 시트 안의 버튼들(한 번만 연결) */
+  function bindPlanMapSheet() {
+    if ($id('planMapClose')) $id('planMapClose').addEventListener('click', function () { closePlanMap(); });
+    if ($id('planMapLocate')) $id('planMapLocate').addEventListener('click', locateOnMap);
+    if ($id('planMapCard')) $id('planMapCard').addEventListener('scroll', onMapCardsScroll);
+    Array.prototype.forEach.call(document.querySelectorAll('#planMapFilter [data-mfilter]'), function (btn) {
+      btn.addEventListener('click', function () {
+        ui.planFilter = btn.getAttribute('data-mfilter');
+        mapState.selected = '';
+        renderPlans();               // 목록 필터도 같이(안에서 refreshPlanMap은 범위를 그대로 둔다)
+        refreshPlanMap({ fit: true }); // 필터를 바꿨으니 보이는 핀에 맞춰 범위를 다시 잡는다
+      });
+    });
+    document.addEventListener('keydown', function (e) {
+      if (!e || e.key !== 'Escape') return;
+      var wrap = $id('planMapWrap');
+      if (!wrap || wrap.hidden) return;
+      var sheet = $id('editSheet');
+      if (sheet && sheet.classList.contains('open')) return; // 수정 창이 위에 있으면 그쪽이 먼저
+      if (closePlanMap()) { if (e.preventDefault) e.preventDefault(); }
+    });
   }
 
   /* ================= 렌더링 ================= */
@@ -3875,7 +4139,7 @@
   function renderSummary() {
     var bar = $id('summaryBanner');
     if (!bar) return;
-    var s = C.summaryLists(board, { today: C.todayKey() });
+    var s = C.summaryLists(board, { today: C.todayKey(), user: cfg.user });
     var counts = C.tabCounts(board, C.todayKey(), { user: cfg.user, notesSeenAt: currentNotesSeen() });
     var parts = 0;
 
@@ -4037,28 +4301,48 @@
   }
 
   /* --- 할 일 --- */
+  /* v1.8.89: '둘 다' 할 일의 완료 시각(오늘이면 시:분, 아니면 월/일 시:분) */
+  function fmtDoneAt(t) {
+    if (!t) return '';
+    var d = new Date(t);
+    var today = C.todayKey() === C.todayKey(t);
+    return (today ? '' : (d.getMonth() + 1) + '/' + d.getDate() + ' ') + pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+  /* '둘 다' 할 일의 사람별 완료 칩: ✅ 모고도리 20:05 · 도리 아직 (아무도 안 했으면 없음) */
+  function bothChips(it) {
+    var prog = C.bothProgress(it);
+    if (!prog.some(function (p) { return p.d; })) return [];
+    return prog.map(function (p) {
+      return p.d
+        ? h('span', { className: 'chip both-done', attrs: { 'data-both': p.user } }, ['✅ ' + p.user + (p.t ? ' ' + fmtDoneAt(p.t) : '')])
+        : h('span', { className: 'chip both-wait', attrs: { 'data-both': p.user }, text: p.user + ' 아직' });
+    });
+  }
+
   function shopCard(it) {
+    var mine = C.doneFor(it, cfg.user); // v1.8.89: 내 기준 완료
     var check = h('button', {
       className: 'check',
       text: '✓',
-      attrs: { type: 'button', role: 'button', 'aria-pressed': it.done ? 'true' : 'false', 'aria-label': (it.name || '항목') + ' 체크' },
+      attrs: { type: 'button', role: 'button', 'aria-pressed': mine ? 'true' : 'false', 'aria-label': (it.name || '항목') + ' 체크' },
       on: { click: function () { toggleShopping(it.id); } }
     });
     var meta = h('div', { className: 'meta' }, [
       // v1.8.76: '아무나'(기본값)는 칩을 달지 않는다 — 담당자를 정한 항목만 눈에 띄게
-      it.owner === '아무나' ? null : h('span', { className: 'chip owner-' + it.owner, text: it.owner }),
+      it.owner === '아무나' ? null : h('span', { className: 'chip owner-' + (it.owner === C.BOTH ? 'both' : it.owner), text: it.owner }),
       // v1.8.22: 반복 배지 — 매주 수 · 매달 15일 · 매일 (v1.8.76: 🔁 → 아이콘)
       it.repeat ? h('span', { className: 'chip repeat' }, [iconSvg('repeat'), C.formatRepeatLabel(it.repeat)]) : null,
-      it.remindAt && !it.done ? h('span', { className: 'chip remind' },
-        [iconSvg('alarm-clock'), fmtRemind(it.remindAt) + ' · ' + (it.remindTo || '모두')]) : null,
+      it.remindAt && !mine ? h('span', { className: 'chip remind' },
+        [iconSvg('alarm-clock'), fmtRemind(it.remindAt) + ' · ' + (it.remindTo || '모두')]) : null
+    ].concat(bothChips(it), [
       it.memo ? h('span', { className: 'memo', text: it.memo }) : null
-    ]);
+    ]));
     var more = h('button', {
       className: 'icon-btn more',
       attrs: { type: 'button', 'aria-label': (it.name || '항목') + ' 수정·삭제' },
       on: { click: function () { openEdit('shopping', it.id); } }
     }, [iconSvg('ellipsis')]);
-    return h('div', { className: 'item' + (it.done ? ' done' : ''), attrs: { 'data-item': it.id } }, [
+    return h('div', { className: 'item' + (mine ? ' done' : ''), attrs: { 'data-item': it.id } }, [
       check,
       photoThumb(it.photo, it.name),
       h('div', { className: 'grow' }, [h('div', { className: 'title', text: it.name }), meta]),
@@ -4070,8 +4354,9 @@
     var box = $id('shopList');
     if (!box) return;
     var items = visible(board.shopping);
-    var open = items.filter(function (x) { return !x.done; });
-    var done = items.filter(function (x) { return x.done; });
+    // v1.8.89: 내 기준으로 나눈다 — 내가 끝낸 '둘 다' 할 일은 상대가 아직이어도 내 완료 목록에 있다.
+    var open = items.filter(function (x) { return !C.doneFor(x, cfg.user); });
+    var done = items.filter(function (x) { return C.doneFor(x, cfg.user); });
     open.sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
     done.sort(function (a, b) { return (b.updatedAt || 0) - (a.updatedAt || 0); });
     var shown = C.filterShopping(open, ui.shopFilter, cfg.user);
@@ -4118,10 +4403,22 @@
     var it = findItem('shopping', id);
     if (!it) return;
     var wasDone = !!it.done;
-    it.done = !it.done;
-    it.updatedAt = Date.now();
+    var nowT = Date.now();
+    var mineDone;
+    if (it.owner === C.BOTH) {
+      // v1.8.89: '둘 다' 할 일은 내 완료만 뒤집는다. 두 사람이 모두 끝내야 전체 완료(done).
+      var r = C.toggleDoneBy(it, cfg.user, nowT);
+      it.doneBy = r.doneBy;
+      it.done = r.done;
+      mineDone = r.mine;
+    } else {
+      it.done = !it.done;
+      mineDone = it.done;
+    }
+    it.updatedAt = nowT;
     markToggled(id); // v1.8.76: 체크 움직임
-    if (it.done) popBurst(itemCheckEl(id)); // v1.8.85: 완료하면 하트가 톡
+    if (mineDone) popBurst(itemCheckEl(id)); // v1.8.85: 완료하면 하트가 톡
+    if (it.owner === C.BOTH && mineDone && !it.done) toast('✅ 내 몫 완료 · ' + OTHER[cfg.user] + '님은 아직이에요');
     // v1.8.22: 반복 항목을 완료하면 같은 내용의 다음 회차를 미완료로 만든다.
     // v1.8.86: 한 반복 할 일은 미완료 1개·완료 1개만 남긴다. 완료를 취소하면 만들었던 다음 회차를 거둬들인다.
     if (it.repeat && !wasDone && it.done) repeatOnDone(it, it.updatedAt);
@@ -4195,7 +4492,11 @@
 
   function clearCompletedShopping() {
     var done = visible(board.shopping).filter(function (x) { return x.done; });
-    if (!done.length) return;
+    if (!done.length) {
+      // v1.8.89: 내 몫만 끝낸 '둘 다' 할 일은 상대가 아직 해야 하므로 비우지 않는다.
+      if (visible(board.shopping).some(function (x) { return C.doneFor(x, cfg.user); })) toast(OTHER[cfg.user] + '님이 아직 안 끝낸 할 일은 남겨 둬요');
+      return;
+    }
     showConfirm({
       icon: '🧹',
       danger: true,
@@ -6518,6 +6819,16 @@
     ]));
   }
 
+  /* v1.8.89: '둘 다'는 상대 폰도 이 버전 이상이어야 고를 수 있다.
+     예전 앱은 '둘 다'를 몰라 '아무나'로 바꾸고 사람별 완료 기록을 지워 버린다. */
+  var BOTH_MIN_VERSION = 'v1.8.89';
+  function bothAllowed() {
+    var v = peerVersionNow().text;
+    if (v && C.versionScore(v) >= C.versionScore(BOTH_MIN_VERSION)) return true;
+    toast("'둘 다'는 " + (OTHER[cfg.user] || '상대') + '님 폰도 ' + BOTH_MIN_VERSION + ' 이상이어야 쓸 수 있어요' + (v ? ' (지금 ' + v + ')' : ''));
+    return false;
+  }
+
   function renderEditSeg(sec, it) {
     var btns = C.OWNERS.map(function (o) {
       return h('button', {
@@ -6525,6 +6836,7 @@
         attrs: { type: 'button', 'data-eowner': o, 'aria-pressed': editState.owner === o ? 'true' : 'false' },
         on: {
           click: function () {
+            if (o === C.BOTH && it.owner !== C.BOTH && !bothAllowed()) return;
             editState.owner = o;
             setPressed('#editBody [data-eowner]', 'data-eowner', o);
           }
@@ -6537,6 +6849,9 @@
   /* 예약 알림(선택): 날짜·시간을 넣어야 '알림 받을 사람' 선택이 나타난다. */
   function renderEditRemind(it) {
     var input = editInput('editRemind', { type: 'datetime-local', value: remindInputValue(it.remindAt), aria: '알림 날짜·시간' });
+    var clearBtn = h('button', { className: 'btn small ghost remind-clear', text: '빼기',
+      attrs: { type: 'button', id: 'editRemindClear', 'aria-label': '알림 빼기' } });
+    editState.remindCtl = bindRemindDefault(input, clearBtn, editRepeatValue);
     var seg = h('div', {
       className: 'seg',
       attrs: { role: 'group', 'aria-label': '알림 받을 사람', id: 'editRemindTo' }
@@ -6559,7 +6874,7 @@
     function syncRow() { toRow.hidden = !String(input.value || '').trim(); }
     input.addEventListener('input', syncRow);
     input.addEventListener('change', syncRow);
-    return editField('⏰ 알림 (선택)', h('div', {}, [input, toRow]));
+    return editField('⏰ 알림 (선택)', h('div', {}, [h('div', { className: 'remind-row' }, [input, clearBtn]), toRow]));
   }
 
   /* 반복(선택, v1.8.22): 안 함 · 매일 · 매주(요일 칩) · 매달(1~31일) */
@@ -6609,7 +6924,7 @@
     var daySel = h('select', { attrs: { id: 'editRepeatDay', 'aria-label': '매달 반복 날짜' } });
     fillRepeatDaySelect(daySel);
     daySel.value = String(st.repeatDay);
-    daySel.addEventListener('change', function () { st.repeatDay = repeatDayValue(daySel.value); });
+    daySel.addEventListener('change', function () { st.repeatDay = repeatDayValue(daySel.value); if (st.remindCtl) st.remindCtl.retarget(); });
     var dayRow = h('div', { className: 'repeat-pick', attrs: { id: 'editRepeatDayRow' } }, [
       h('span', { className: 'remind-label', text: '날짜' }),
       daySel
@@ -6623,6 +6938,7 @@
       });
       daysRow.hidden = st.repeatFreq !== 'weekly';
       dayRow.hidden = st.repeatFreq !== 'monthly';
+      if (st.remindCtl) st.remindCtl.retarget(); // v1.8.88
     }
     sync();
     return editField('🔁 반복 (선택)', h('div', { className: 'repeat-edit' }, [
@@ -10592,6 +10908,7 @@
       $id('shopRemind').addEventListener('input', syncRemindRow);
       $id('shopRemind').addEventListener('change', syncRemindRow);
     }
+    if ($id('shopRemind')) shopRemindCtl = bindRemindDefault($id('shopRemind'), $id('shopRemindClear'), shopRepeatValue);
     Array.prototype.forEach.call(document.querySelectorAll('#shopRemindTo [data-rto]'), function (btn) {
       btn.addEventListener('click', function () {
         ui.shopRemindTo = btn.getAttribute('data-rto');
@@ -10631,6 +10948,7 @@
       fillRepeatDaySelect($id('shopRepeatDay'));
       $id('shopRepeatDay').addEventListener('change', function () {
         ui.shopRepeat.day = repeatDayValue($id('shopRepeatDay').value);
+        if (shopRemindCtl) shopRemindCtl.retarget();
       });
     }
     renderShopRepeatDraft();
@@ -10663,6 +10981,7 @@
     // 담당자 선택
     Array.prototype.forEach.call(document.querySelectorAll('#shopOwner [data-owner]'), function (btn) {
       btn.addEventListener('click', function () {
+        if (btn.getAttribute('data-owner') === C.BOTH && !bothAllowed()) return; // v1.8.89
         ui.shopOwner = btn.getAttribute('data-owner');
         Array.prototype.forEach.call(document.querySelectorAll('#shopOwner [data-owner]'), function (b) {
           b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
@@ -10698,6 +11017,7 @@
       if (remindEl) remindEl.value = '';
       var toRow = $id('shopRemindToRow');
       if (toRow) toRow.hidden = true;
+      if (shopRemindCtl) shopRemindCtl.reset();
       resetShopRepeatDraft();
       nameEl.focus();
       // 예약 알림은 서버가 보낸다: 동기화를 꺼 둔 폰에서는 도착하지 않는다.
@@ -10728,6 +11048,7 @@
       });
     }
     if ($id('planMapToggle')) $id('planMapToggle').addEventListener('click', function () { togglePlanMap(); });
+    bindPlanMapSheet(); // v1.8.90: 전체 화면 지도 시트
 
     $id('planForm').addEventListener('submit', function (e) {
       e.preventDefault();
@@ -11856,6 +12177,7 @@
     init: init,
     _debug: {
       board: function () { return board; },
+      both: { toggle: toggleShopping, allowed: bothAllowed }, // v1.8.89: '둘 다' 할 일 점검용
       rtq: { // v1.8.56
         queue: function () { return rt.queue.map(function (q) { return q.name; }); },
         state: function () { return rt.state; },
@@ -12630,6 +12952,9 @@
         mapOpen: function () { var w = $id('planMapWrap'); return !!(w && !w.hidden); },
         infoHtml: function () { return mapState.infoHtml; },
         selectedMarker: function () { return mapState.selected; },
+        closeMap: closePlanMap,
+        selectMarker: selectMapMarker,
+        cards: function () { var b = $id('planMapCard'); return b ? Array.prototype.map.call(b.querySelectorAll('[data-map-card]'), function (c) { return c.getAttribute('data-map-card'); }) : []; },
         markers: function () {
           return mapState.markers.map(function (m) {
             return { id: m.id, title: m.title, name: m.place.name, address: m.place.address, done: m.done };

@@ -26,21 +26,21 @@
 
 | 파일 | 줄 수 | 하는 일 |
 |---|---|---|
-| `index.html` | 645 | 화면 뼈대(탭·설정·시트) |
-| `styles.css` | 2565 | 디자인(모바일 우선·다크 모드) |
-| `core.js` | 1777 | DOM 없는 순수 로직: 데이터 정규화·병합·D-DAY·공유 링크 |
-| `app.js` | 12648 | 화면·이벤트·저장·동기화·실시간·푸시·사진 (아래 구역표) |
+| `index.html` | 659 | 화면 뼈대(탭·설정·시트) |
+| `styles.css` | 2631 | 디자인(모바일 우선·다크 모드) |
+| `core.js` | 1901 | DOM 없는 순수 로직: 데이터 정규화·병합·D-DAY·공유 링크 |
+| `app.js` | 12973 | 화면·이벤트·저장·동기화·실시간·푸시·사진 (아래 구역표) |
 | `sw.js` | 306 | 서비스 워커: 오프라인 캐시·푸시 표시·알림 클릭 |
-| `schema.sql` | 1464 | Supabase 표·RPC 함수·예약 예시 (아래 절 목록) |
+| `schema.sql` | 1474 | Supabase 표·RPC 함수·예약 예시 (아래 절 목록) |
 | `supabase/functions/cleanup-photos/index.ts` | 263 | Edge Function · v1.8.79 |
 | `supabase/functions/link-preview/index.ts` | 227 | Edge Function · v1.8.73 |
 | `supabase/functions/notify-room/index.ts` | 403 | Edge Function · v1.8.58 |
 | `supabase/functions/push-photo/index.ts` | 98 | Edge Function |
-| `supabase/functions/send-due-reminders/index.ts` | 534 | Edge Function |
+| `supabase/functions/send-due-reminders/index.ts` | 549 | Edge Function |
 | `supabase/functions/upload-photo/index.ts` | 285 | Edge Function · v1.8.82 |
 | `README.md` | 207 | 설치·설정 안내 |
 | `CLAUDE.md` | 25 | AI 작업 규칙(Claude Code가 자동으로 읽음) |
-| `CHANGELOG.md` | 1434 | 버전별 변경 이력(필요할 때만 검색) |
+| `CHANGELOG.md` | 1502 | 버전별 변경 이력(필요할 때만 검색) |
 
 ## 테스트 (tests/)
 
@@ -66,61 +66,62 @@
 | 278–331 | 작은 도우미 | `$id`, `h`, `clear`, `pad`, `timeHM`, `relTime`, `visible`, `toast` |
 | 332–354 | 화면 높이 맞추기 (v1.8.18) | `syncViewportHeight` |
 | 355–467 | 확인 모달 (v1.8.8) | `hasFinalConsonant`, `josa`, `confirmParts`, `fillConfirm`, `openConfirm`, `closeConfirm`, `nextConfirm`, `showConfirm` |
-| 468–497 | 예약 알림 표시 (v1.8) | `remindMs`, `fmtRemind`, `remindInputValue`, `remindFromInput` |
-| 498–551 | 반복 할 일 (v1.8.22) | `repeatDayValue`, `fillRepeatDaySelect`, `shopRepeatValue`, `renderShopRepeatDraft`, `resetShopRepeatDraft` |
-| 552–888 | 사진 1장 첨부 | `readAsDataURL`, `webpEncodable`, `canvasLooksBlank`, `releaseCanvas`, `photoDecoded`, `drawPhoto`, `encodeBestPhoto`, `shrinkPhoto`, `isHeicFile`, `loadVendorScript`, `loadHeicLib`, `loadHeicFastLib`, `likelyNativeHeic`, `warmHeicFastLib` 외 7개 |
-| 889–987 | HEIC 내장 JPEG 썸네일 (v1.8.44 · v1.8.45) | `readSliceBuffer`, `readHeadBuffer`, `readTailBuffer`, `jpegRangeIn`, `jpegBlobUrl`, `extractEmbeddedJpeg` |
-| 988–1349 | HEIC 내장 HEVC 썸네일 (v1.8.47) | `heifU32`, `heifU16`, `heifUN`, `heifType`, `heifBoxes`, `heifFind`, `readHeifMeta`, `heifThumbInfo`, `heifBox`, `heifBytes`, `heifU32Bytes`, `buildThumbHeif`, `extractHeifThumb`, `bitmapToUrl` 외 4개 |
-| 1350–1583 | 고화질 사진 → Supabase Storage (v1.8.24) | `photoUploadable`, `uploadPhoto`, `thumbMissingSet`, `markThumbMissing`, `thumbUrlOf`, `thumbImg`, `makeThumbData`, `photoHealth`, `notePhotoUpload`, `renderSyncHealth`, `utf8Bytes`, `photoUsageSaved`, `fmtBytes`, `photoUsageLine` 외 1개 |
-| 1584–1702 | 보드 안 사진 → Storage로 옮기기 (v1.8.50) | `migrateKey`, `inlinePhotoJobs`, `replaceInlinePhoto`, `migrateInlinePhotos`, `scheduleMigrate` |
-| 1703–1991 | 오래된 쪽지 보관함 (v1.8.51) | `archiveViewNow`, `maybeArchiveNotes`, `loadOlderNotes`, `renderNotesKeepTop`, `resetArchiveView`, `archiveCanAutoLoad`, `onChatScrollArchive`, `archiveFillIfShort`, `rememberLocalView`, `localViewOf`, `viewSrc`, `remotePhoto`, `uploadPhotos`, `upgradePhotoInList` 외 3개 |
-| 1992–2364 | 쪽지 사진 여러 장 (v1.8.13 · v1.8.33) | `isBlobUrl`, `noteSlotSources`, `noteSafeSources`, `noteSlotBusy`, `releaseSlotBlob`, `slotSettle`, `addNoteSlot`, `startSlotThumb`, `readyNoteSlot`, `stripShowSrc`, `stripPreload`, `stripImg`, `renderNotePhotoStrip`, `removeNoteSlot` 외 4개 |
-| 2365–2416 | 사진 붙이기 메뉴 (v1.8.42) | `notePhotoMenuEl`, `nodeWithin`, `notePhotoMenuOpen`, `setNotePhotoMenu`, `closeNotePhotoMenu`, `toggleNotePhotoMenu`, `startNoteCamera`, `openCameraApp` |
-| 2417–2694 | 화면 속 카메라 (v1.8.66) | `camSupported`, `noteCamOpen`, `camStopStream`, `camMessage`, `camStart`, `openNoteCam`, `camLiftChat`, `closeNoteCam`, `flipNoteCam`, `camGrabFrame`, `captureNoteCam`, `startNoteAlbum`, `takeNotePhotos`, `detachNoteSlots` 외 4개 |
-| 2695–2974 | 사진 크게 보기 (라이트박스) | `backOpen`, `backClosed`, `onBackPop`, `openLightbox`, `showLightboxPhoto`, `applyLightboxZoom`, `lbPhotoSize`, `lbPanLimit`, `clampLightboxPan`, `setLightboxZoom`, `resetLightboxZoom`, `lightboxZoomed`, `lightboxTap`, `lbTouchPoint` 외 7개 |
-| 2975–3443 | 카카오맵: 장소 검색 · 지도 보기 | `isOffline`, `esc`, `loadKakaoSDK`, `placeFromSearch`, `setPlaceNote`, `placeUI`, `placeSlot`, `renderPlaceResults`, `renderPlaceChip`, `clearPlaceResults`, `clearSelectedPlace`, `selectPlace`, `searchPlaces`, `planPlaceItems` 외 10개 |
-| 3444–3630 | 렌더링 | `renderAll`, `motionOK`, `markToggled`, `wasJustToggled`, `listSnapshot`, `listAnimate`, `pulseClass`, `popBurst`, `itemCheckEl`, `boing`, `setPressed` |
-| 3631–4338 | 상단 요약 배지 순환·흐르는 글자 (v1.8.36) | `sumChipId`, `sumTextEl`, `sumWidth`, `sumPlanOf`, `sumPrefersReducedMotion`, `sumSyncOn`, `sumClearTimer`, `sumAfter`, `sumSetPhase`, `sumCycleNeeded`, `sumCycleStop`, `sumStartCycle`, `sumAdvance`, `sumCycleSync` 외 29개 |
-| 4339–4441 | 기념일 음력 → 양력 (v1.8.43) | `lunarPreviewText`, `setAnnPreview`, `paintAnnCalendar`, `setEditCalendar`, `renderAnn` |
-| 4442–4486 | 쪽지 (카톡 대화창, v1.8.11) | `chatDayLabel`, `chatTime`, `chatDayKey`, `scrollChatToEnd`, `scrollChatToEndNextFrame` |
-| 4487–4562 | 쪽지 반응·답장 (v1.8.19) | `notePreviewText`, `quotePreview`, `noteNode`, `scrollToNote`, `noteAnchorId`, `noteUrl` |
-| 4563–4622 | 입력 중 키보드 공간 (v1.8.16) | `chatTypingOn`, `chatAtEnd`, `setChatTyping`, `growNoteText`, `resetNoteText` |
-| 4623–4632 | 채팅 말풍선 한 개 (v1.8.32) | `chatDayNode` |
-| 4633–4739 | 쪽지 전송·읽음 상태 아이콘 (v1.8.40) | `svgNode`, `iconSvg`, `setIconLabel`, `statusTick`, `msgStatusNode`, `noteStatusState`, `noteStatusLabel`, `noteMetaNode` |
-| 4740–4907 | 링크 열기·미리보기 카드 (v1.8.73) | `trimLink`, `linksOf`, `firstLinkOf`, `linkifyText`, `linkCache`, `linkCacheSave`, `linkEntry`, `safeHttpsUrl`, `linkCardFor`, `linkPreviewOn`, `queueLinkPreview`, `runLinkQueue`, `paintLinkNotes` |
-| 4908–5066 | 새 메시지 ↓ (v1.8.73) | `showNewBelow`, `hideNewBelow`, `latestPeerNote`, `noteItemNode`, `renderNotes` |
-| 5067–5204 | 말풍선 1개만 붙이기·고치기 (v1.8.32) | `replaceNode`, `paintNoteCount`, `lastDayKeyOf`, `isNewestNote`, `appendNoteNode`, `popReactChip`, `msgEnter`, `paintNoteNode`, `paintNoteMeta`, `paintNoteReactions` |
-| 5205–5427 | 사진이 준비되기 전에 보낸 쪽지 (v1.8.33) | `pendingSendOf`, `holdPhotoPlaceholders`, `photoPlaceholderOf`, `applyPhotoPlaceholder`, `peerPreviewOf`, `takePeerPreview`, `dropPeerPreview`, `prunePeerPreviews`, `clearPeerPreviews`, `rtOnPeerNotePreview`, `rtOnPeerPreviewDrop`, `transientNoteItems`, `transientNoteOf`, `pendingSendItem` 외 4개 |
-| 5428–5637 | 사진 쪽지 미리보기 먼저 보내기 (v1.8.46) | `withTimeoutOr`, `makePreviewData`, `slotPreviewData`, `sendNotePreview`, `appendPendingSend`, `paintPendingSend`, `paintPendingSendOf`, `cancelPendingSends`, `finishPendingSend` |
-| 5638–5672 | 쪽지 검색 (v1.8.24) | `noteSearchOpen`, `openNoteSearch`, `closeNoteSearch`, `setNoteQuery` |
-| 5673–5812 | 사진 모아보기 (v1.8.24) | `galleryOpen`, `photoDateLabel`, `renderGallery`, `openGallery`, `closeGallery`, `renderNoteReactions` |
-| 5813–6000 | 채팅 미니 수정창 (v1.8.31) | `noteEditOpen`, `noteEditTextEl`, `noteEditPreview`, `growNoteEditText`, `isMyNote`, `editNoteFromMenu`, `startNoteEdit`, `closeNoteEdit`, `saveNoteEdit`, `copyNoteFromMenu`, `noticeIsNote`, `noticeFromMenu`, `setNotice`, `clearNotice` 외 6개 |
-| 6001–6067 | 고르개가 입력줄에 가리지 않게 (v1.8.21) | `reactPickerNode`, `ensureReactPickerVisible`, `afterPickerRender`, `toggleReactPicker` |
-| 6068–6291 | 말풍선 꾹 누르기 (v1.8.20) · 좌우 스와이프 답장 (v1.8.30) | `blockContextMenu`, `swipeHintOf`, `paintSwipe`, `liveBubble`, `resetSwipe`, `bindBubbleLongPress`, `reactOwnerOf`, `insideLink`, `outsideReactPicker`, `setNoteReaction` |
-| 6292–6330 | 쪽지 답장(인용) (v1.8.19) | `startReply`, `cancelReply`, `renderReplyBar` |
-| 6331–6416 | 데이터 조작 | `findItem`, `commit`, `addNoteOptimistic`, `addItem`, `deleteItem` |
-| 6417–6902 | 항목 수정 시트 (v1.7) | `val`, `editLabel`, `editField`, `editInput`, `oneLineText`, `isOneLine`, `onOneLineKeydown`, `onOneLineInput`, `bindOneLineFields`, `editPhotoField`, `renderEditSeg`, `renderEditRemind`, `renderEditRepeat`, `editRepeatValue` 외 7개 |
-| 6903–7110 | 상단 날짜·날씨 (v1.8.11) | `loadWeather`, `saveWeather`, `weatherFresh`, `renderDateWeather`, `geoAvailable`, `queryValue`, `previewCoords`, `currentCoords`, `forecastUrl`, `fetchWeather`, `applyWeather`, `refreshWeather`, `startDateWeather` |
-| 7111–7144 | 상태 배지 | `setSyncState`, `renderSyncStatus` |
-| 7145–7254 | 설정 화면 | `syncSettingsInputs`, `showSettings`, `closeSettings`, `adoptPeerVersions`, `peerVersionNow`, `renderSettingsVersions`, `stampMyVersion`, `setAccordion` |
-| 7255–7592 | 관리자: 방 목록·보기·삭제 (v1.8.81) | `adminLoad`, `adminSave`, `adminMsg`, `renderAdmin`, `adminTap`, `adminFail`, `adminLogin`, `adminLock`, `adminLoadRooms`, `adminTakeAllowed`, `adminLoadAllowed`, `adminGuardOn`, `adminIsAllowed`, `renderAdminGuard` 외 8개 |
-| 7593–8195 | Supabase 동기화 | `syncConfigured`, `sbBase`, `sbEndpoint`, `rpcURL`, `rpcCall`, `sbHeaders`, `roomCode`, `friendlyError`, `fetchJSON`, `pullRemote`, `pullRemoteStamp`, `stampKey`, `pushedStamp`, `rememberSynced` 외 30개 |
-| 8196–8546 | 채팅 따로 주고받기 (v1.8.79) | `chatLoad`, `chatSave`, `chatReset`, `chatRoomCheck`, `chatWanted`, `chatOn`, `chatSplitActive`, `stripChat`, `boardForServer`, `localBoardChanged`, `chatStamps`, `runSyncChat`, `chatPullIfNeeded`, `chatPull` 외 7개 |
-| 8547–8627 | 성능 측정 (v1.8.32) | `perfNow`, `perfLog`, `perfSendStart`, `perfFind`, `perfMark`, `perfRecvStart`, `perfRecvShown` |
-| 8628–8980 | Supabase Realtime (브로드캐스트) — v1.8.23 | `rtQueuePush`, `rtFlushQueue`, `rtRestart`, `rtOnVisible`, `rotr32`, `sha256Hex`, `rtChannelName`, `rtTopic`, `rtUrl`, `rtAvailable`, `rtConnected`, `currentPollMs`, `rtSetState`, `rtSendMsg` 외 12개 |
-| 8981–9553 | 상대방 접속 중 표시 — Phoenix Presence (v1.8.24) | `rtPresenceMetas`, `rtOnPresenceState`, `presenceRefOf`, `rtOnPresenceDiff`, `rtPeerOnline`, `rtPresenceVersion`, `rtPresenceChanged`, `renderPresence`, `rtPresenceClear`, `rtTrackPresence`, `rtUntrackPresence`, `rtBroadcast`, `rtSendSync`, `rtSendRead` 외 21개 |
-| 9554–9936 | 푸시 알림(Web Push) | `urlBase64ToUint8Array`, `withTimeout`, `pushSupported`, `isIos`, `isSamsung`, `readPermission`, `askPermission`, `markPushBlocked`, `isStandalone`, `setPushUI`, `permissionWarn`, `ensureSW`, `loadPushState`, `pushError` 외 5개 |
-| 9937–10135 | 탭별 알림 분기·알림 정리 (v1.8.20) | `documentIsVisible`, `replyActiveTab`, `onPushReceived`, `clearBoardNotifications`, `pushBrief`, `pushJoin`, `pushDateKey`, `pushMessageFor`, `pushMessageForReaction`, `postNotifyRoom`, `notifyOthers`, `notifyReaction` |
-| 10136–10301 | 오프라인 전송 대기열 (v1.8.24) | `outboxSave`, `outboxLoad`, `outboxHas`, `outboxCount`, `outboxAdd`, `outboxEntry`, `outboxMarkNotified`, `outboxDrop`, `outboxSchedule`, `outboxQueue`, `pushNoteNow`, `flushOutbox` |
-| 10302–10389 | 가져오기 / 내보내기 | `download`, `exportJSON`, `importFromText`, `shareLink`, `copyText`, `handleShareLink` |
-| 10390–10507 | 탭 전환 | `cleanSearch`, `setUrlTab`, `rememberTab`, `switchTab`, `bindAccordion`, `bindOptionToggle` |
-| 10508–11461 | 이벤트 연결 | `bind` |
-| 11462–11797 | 새 버전 감지 · 안전한 새로 고침 (v1.8.17 → v1.8.38) | `isPanelOpen`, `settingsFormDirty`, `isBusyForReload`, `reloadPage`, `hasPendingSwUpdate`, `clearUpdateTimer`, `clearUpdateTick`, `onUpdateModalTimer`, `scheduleUpdateModal`, `scheduleUpdateTick`, `applyPendingUpdate`, `maybeApplyPendingUpdate`, `showUpdateBanner`, `hideUpdateBanner` 외 11개 |
-| 11798–12648 | 시작 | `init` |
+| 468–542 | 예약 알림 표시 (v1.8) | `remindMs`, `fmtRemind`, `remindInputValue`, `remindFromInput`, `bindRemindDefault` |
+| 543–598 | 반복 할 일 (v1.8.22) | `repeatDayValue`, `fillRepeatDaySelect`, `shopRepeatValue`, `renderShopRepeatDraft`, `resetShopRepeatDraft` |
+| 599–935 | 사진 1장 첨부 | `readAsDataURL`, `webpEncodable`, `canvasLooksBlank`, `releaseCanvas`, `photoDecoded`, `drawPhoto`, `encodeBestPhoto`, `shrinkPhoto`, `isHeicFile`, `loadVendorScript`, `loadHeicLib`, `loadHeicFastLib`, `likelyNativeHeic`, `warmHeicFastLib` 외 7개 |
+| 936–1034 | HEIC 내장 JPEG 썸네일 (v1.8.44 · v1.8.45) | `readSliceBuffer`, `readHeadBuffer`, `readTailBuffer`, `jpegRangeIn`, `jpegBlobUrl`, `extractEmbeddedJpeg` |
+| 1035–1396 | HEIC 내장 HEVC 썸네일 (v1.8.47) | `heifU32`, `heifU16`, `heifUN`, `heifType`, `heifBoxes`, `heifFind`, `readHeifMeta`, `heifThumbInfo`, `heifBox`, `heifBytes`, `heifU32Bytes`, `buildThumbHeif`, `extractHeifThumb`, `bitmapToUrl` 외 4개 |
+| 1397–1630 | 고화질 사진 → Supabase Storage (v1.8.24) | `photoUploadable`, `uploadPhoto`, `thumbMissingSet`, `markThumbMissing`, `thumbUrlOf`, `thumbImg`, `makeThumbData`, `photoHealth`, `notePhotoUpload`, `renderSyncHealth`, `utf8Bytes`, `photoUsageSaved`, `fmtBytes`, `photoUsageLine` 외 1개 |
+| 1631–1749 | 보드 안 사진 → Storage로 옮기기 (v1.8.50) | `migrateKey`, `inlinePhotoJobs`, `replaceInlinePhoto`, `migrateInlinePhotos`, `scheduleMigrate` |
+| 1750–2038 | 오래된 쪽지 보관함 (v1.8.51) | `archiveViewNow`, `maybeArchiveNotes`, `loadOlderNotes`, `renderNotesKeepTop`, `resetArchiveView`, `archiveCanAutoLoad`, `onChatScrollArchive`, `archiveFillIfShort`, `rememberLocalView`, `localViewOf`, `viewSrc`, `remotePhoto`, `uploadPhotos`, `upgradePhotoInList` 외 3개 |
+| 2039–2411 | 쪽지 사진 여러 장 (v1.8.13 · v1.8.33) | `isBlobUrl`, `noteSlotSources`, `noteSafeSources`, `noteSlotBusy`, `releaseSlotBlob`, `slotSettle`, `addNoteSlot`, `startSlotThumb`, `readyNoteSlot`, `stripShowSrc`, `stripPreload`, `stripImg`, `renderNotePhotoStrip`, `removeNoteSlot` 외 4개 |
+| 2412–2463 | 사진 붙이기 메뉴 (v1.8.42) | `notePhotoMenuEl`, `nodeWithin`, `notePhotoMenuOpen`, `setNotePhotoMenu`, `closeNotePhotoMenu`, `toggleNotePhotoMenu`, `startNoteCamera`, `openCameraApp` |
+| 2464–2741 | 화면 속 카메라 (v1.8.66) | `camSupported`, `noteCamOpen`, `camStopStream`, `camMessage`, `camStart`, `openNoteCam`, `camLiftChat`, `closeNoteCam`, `flipNoteCam`, `camGrabFrame`, `captureNoteCam`, `startNoteAlbum`, `takeNotePhotos`, `detachNoteSlots` 외 4개 |
+| 2742–3021 | 사진 크게 보기 (라이트박스) | `backOpen`, `backClosed`, `onBackPop`, `openLightbox`, `showLightboxPhoto`, `applyLightboxZoom`, `lbPhotoSize`, `lbPanLimit`, `clampLightboxPan`, `setLightboxZoom`, `resetLightboxZoom`, `lightboxZoomed`, `lightboxTap`, `lbTouchPoint` 외 7개 |
+| 3022–3284 | 카카오맵: 장소 검색 · 지도 보기 | `isOffline`, `loadKakaoSDK`, `placeFromSearch`, `setPlaceNote`, `placeUI`, `placeSlot`, `renderPlaceResults`, `renderPlaceChip`, `clearPlaceResults`, `clearSelectedPlace`, `selectPlace`, `searchPlaces`, `planPlaceItems` |
+| 3285–3707 | 데이트 지도 — 전체 화면 시트 (v1.8.90) | `setMapStatus`, `clearMapStatus`, `planMapItems`, `renderMapHead`, `placeRouteLink`, `mapCardFor`, `renderMapCards`, `mapPinEl`, `drawPlanMarkers`, `selectMapMarker`, `onMapCardsScroll`, `locateOnMap`, `ensurePlanMap`, `mapEmptyForFilter` 외 5개 |
+| 3708–3894 | 렌더링 | `renderAll`, `motionOK`, `markToggled`, `wasJustToggled`, `listSnapshot`, `listAnimate`, `pulseClass`, `popBurst`, `itemCheckEl`, `boing`, `setPressed` |
+| 3895–4639 | 상단 요약 배지 순환·흐르는 글자 (v1.8.36) | `sumChipId`, `sumTextEl`, `sumWidth`, `sumPlanOf`, `sumPrefersReducedMotion`, `sumSyncOn`, `sumClearTimer`, `sumAfter`, `sumSetPhase`, `sumCycleNeeded`, `sumCycleStop`, `sumStartCycle`, `sumAdvance`, `sumCycleSync` 외 31개 |
+| 4640–4742 | 기념일 음력 → 양력 (v1.8.43) | `lunarPreviewText`, `setAnnPreview`, `paintAnnCalendar`, `setEditCalendar`, `renderAnn` |
+| 4743–4787 | 쪽지 (카톡 대화창, v1.8.11) | `chatDayLabel`, `chatTime`, `chatDayKey`, `scrollChatToEnd`, `scrollChatToEndNextFrame` |
+| 4788–4863 | 쪽지 반응·답장 (v1.8.19) | `notePreviewText`, `quotePreview`, `noteNode`, `scrollToNote`, `noteAnchorId`, `noteUrl` |
+| 4864–4923 | 입력 중 키보드 공간 (v1.8.16) | `chatTypingOn`, `chatAtEnd`, `setChatTyping`, `growNoteText`, `resetNoteText` |
+| 4924–4933 | 채팅 말풍선 한 개 (v1.8.32) | `chatDayNode` |
+| 4934–5040 | 쪽지 전송·읽음 상태 아이콘 (v1.8.40) | `svgNode`, `iconSvg`, `setIconLabel`, `statusTick`, `msgStatusNode`, `noteStatusState`, `noteStatusLabel`, `noteMetaNode` |
+| 5041–5208 | 링크 열기·미리보기 카드 (v1.8.73) | `trimLink`, `linksOf`, `firstLinkOf`, `linkifyText`, `linkCache`, `linkCacheSave`, `linkEntry`, `safeHttpsUrl`, `linkCardFor`, `linkPreviewOn`, `queueLinkPreview`, `runLinkQueue`, `paintLinkNotes` |
+| 5209–5367 | 새 메시지 ↓ (v1.8.73) | `showNewBelow`, `hideNewBelow`, `latestPeerNote`, `noteItemNode`, `renderNotes` |
+| 5368–5505 | 말풍선 1개만 붙이기·고치기 (v1.8.32) | `replaceNode`, `paintNoteCount`, `lastDayKeyOf`, `isNewestNote`, `appendNoteNode`, `popReactChip`, `msgEnter`, `paintNoteNode`, `paintNoteMeta`, `paintNoteReactions` |
+| 5506–5728 | 사진이 준비되기 전에 보낸 쪽지 (v1.8.33) | `pendingSendOf`, `holdPhotoPlaceholders`, `photoPlaceholderOf`, `applyPhotoPlaceholder`, `peerPreviewOf`, `takePeerPreview`, `dropPeerPreview`, `prunePeerPreviews`, `clearPeerPreviews`, `rtOnPeerNotePreview`, `rtOnPeerPreviewDrop`, `transientNoteItems`, `transientNoteOf`, `pendingSendItem` 외 4개 |
+| 5729–5938 | 사진 쪽지 미리보기 먼저 보내기 (v1.8.46) | `withTimeoutOr`, `makePreviewData`, `slotPreviewData`, `sendNotePreview`, `appendPendingSend`, `paintPendingSend`, `paintPendingSendOf`, `cancelPendingSends`, `finishPendingSend` |
+| 5939–5973 | 쪽지 검색 (v1.8.24) | `noteSearchOpen`, `openNoteSearch`, `closeNoteSearch`, `setNoteQuery` |
+| 5974–6113 | 사진 모아보기 (v1.8.24) | `galleryOpen`, `photoDateLabel`, `renderGallery`, `openGallery`, `closeGallery`, `renderNoteReactions` |
+| 6114–6301 | 채팅 미니 수정창 (v1.8.31) | `noteEditOpen`, `noteEditTextEl`, `noteEditPreview`, `growNoteEditText`, `isMyNote`, `editNoteFromMenu`, `startNoteEdit`, `closeNoteEdit`, `saveNoteEdit`, `copyNoteFromMenu`, `noticeIsNote`, `noticeFromMenu`, `setNotice`, `clearNotice` 외 6개 |
+| 6302–6368 | 고르개가 입력줄에 가리지 않게 (v1.8.21) | `reactPickerNode`, `ensureReactPickerVisible`, `afterPickerRender`, `toggleReactPicker` |
+| 6369–6592 | 말풍선 꾹 누르기 (v1.8.20) · 좌우 스와이프 답장 (v1.8.30) | `blockContextMenu`, `swipeHintOf`, `paintSwipe`, `liveBubble`, `resetSwipe`, `bindBubbleLongPress`, `reactOwnerOf`, `insideLink`, `outsideReactPicker`, `setNoteReaction` |
+| 6593–6631 | 쪽지 답장(인용) (v1.8.19) | `startReply`, `cancelReply`, `renderReplyBar` |
+| 6632–6717 | 데이터 조작 | `findItem`, `commit`, `addNoteOptimistic`, `addItem`, `deleteItem` |
+| 6718–7218 | 항목 수정 시트 (v1.7) | `val`, `editLabel`, `editField`, `editInput`, `oneLineText`, `isOneLine`, `onOneLineKeydown`, `onOneLineInput`, `bindOneLineFields`, `editPhotoField`, `bothAllowed`, `renderEditSeg`, `renderEditRemind`, `renderEditRepeat` 외 8개 |
+| 7219–7426 | 상단 날짜·날씨 (v1.8.11) | `loadWeather`, `saveWeather`, `weatherFresh`, `renderDateWeather`, `geoAvailable`, `queryValue`, `previewCoords`, `currentCoords`, `forecastUrl`, `fetchWeather`, `applyWeather`, `refreshWeather`, `startDateWeather` |
+| 7427–7460 | 상태 배지 | `setSyncState`, `renderSyncStatus` |
+| 7461–7570 | 설정 화면 | `syncSettingsInputs`, `showSettings`, `closeSettings`, `adoptPeerVersions`, `peerVersionNow`, `renderSettingsVersions`, `stampMyVersion`, `setAccordion` |
+| 7571–7908 | 관리자: 방 목록·보기·삭제 (v1.8.81) | `adminLoad`, `adminSave`, `adminMsg`, `renderAdmin`, `adminTap`, `adminFail`, `adminLogin`, `adminLock`, `adminLoadRooms`, `adminTakeAllowed`, `adminLoadAllowed`, `adminGuardOn`, `adminIsAllowed`, `renderAdminGuard` 외 8개 |
+| 7909–8511 | Supabase 동기화 | `syncConfigured`, `sbBase`, `sbEndpoint`, `rpcURL`, `rpcCall`, `sbHeaders`, `roomCode`, `friendlyError`, `fetchJSON`, `pullRemote`, `pullRemoteStamp`, `stampKey`, `pushedStamp`, `rememberSynced` 외 30개 |
+| 8512–8862 | 채팅 따로 주고받기 (v1.8.79) | `chatLoad`, `chatSave`, `chatReset`, `chatRoomCheck`, `chatWanted`, `chatOn`, `chatSplitActive`, `stripChat`, `boardForServer`, `localBoardChanged`, `chatStamps`, `runSyncChat`, `chatPullIfNeeded`, `chatPull` 외 7개 |
+| 8863–8943 | 성능 측정 (v1.8.32) | `perfNow`, `perfLog`, `perfSendStart`, `perfFind`, `perfMark`, `perfRecvStart`, `perfRecvShown` |
+| 8944–9296 | Supabase Realtime (브로드캐스트) — v1.8.23 | `rtQueuePush`, `rtFlushQueue`, `rtRestart`, `rtOnVisible`, `rotr32`, `sha256Hex`, `rtChannelName`, `rtTopic`, `rtUrl`, `rtAvailable`, `rtConnected`, `currentPollMs`, `rtSetState`, `rtSendMsg` 외 12개 |
+| 9297–9869 | 상대방 접속 중 표시 — Phoenix Presence (v1.8.24) | `rtPresenceMetas`, `rtOnPresenceState`, `presenceRefOf`, `rtOnPresenceDiff`, `rtPeerOnline`, `rtPresenceVersion`, `rtPresenceChanged`, `renderPresence`, `rtPresenceClear`, `rtTrackPresence`, `rtUntrackPresence`, `rtBroadcast`, `rtSendSync`, `rtSendRead` 외 21개 |
+| 9870–10252 | 푸시 알림(Web Push) | `urlBase64ToUint8Array`, `withTimeout`, `pushSupported`, `isIos`, `isSamsung`, `readPermission`, `askPermission`, `markPushBlocked`, `isStandalone`, `setPushUI`, `permissionWarn`, `ensureSW`, `loadPushState`, `pushError` 외 5개 |
+| 10253–10451 | 탭별 알림 분기·알림 정리 (v1.8.20) | `documentIsVisible`, `replyActiveTab`, `onPushReceived`, `clearBoardNotifications`, `pushBrief`, `pushJoin`, `pushDateKey`, `pushMessageFor`, `pushMessageForReaction`, `postNotifyRoom`, `notifyOthers`, `notifyReaction` |
+| 10452–10617 | 오프라인 전송 대기열 (v1.8.24) | `outboxSave`, `outboxLoad`, `outboxHas`, `outboxCount`, `outboxAdd`, `outboxEntry`, `outboxMarkNotified`, `outboxDrop`, `outboxSchedule`, `outboxQueue`, `pushNoteNow`, `flushOutbox` |
+| 10618–10705 | 가져오기 / 내보내기 | `download`, `exportJSON`, `importFromText`, `shareLink`, `copyText`, `handleShareLink` |
+| 10706–10823 | 탭 전환 | `cleanSearch`, `setUrlTab`, `rememberTab`, `switchTab`, `bindAccordion`, `bindOptionToggle` |
+| 10824–11782 | 이벤트 연결 | `bind` |
+| 11783–12118 | 새 버전 감지 · 안전한 새로 고침 (v1.8.17 → v1.8.38) | `isPanelOpen`, `settingsFormDirty`, `isBusyForReload`, `reloadPage`, `hasPendingSwUpdate`, `clearUpdateTimer`, `clearUpdateTick`, `onUpdateModalTimer`, `scheduleUpdateModal`, `scheduleUpdateTick`, `applyPendingUpdate`, `maybeApplyPendingUpdate`, `showUpdateBanner`, `hideUpdateBanner` 외 11개 |
+| 12119–12973 | 시작 | `init` |
 
 ## core.js 함수 (줄)
 
-`pad2` 17, `num` 18, `str` 19, `clone` 26, `isLeap` 27, `newId` 29, `todayKey` 33, `parseDateKey` 38, `keyOf` 49, `addDaysKey` 51, `occurrenceKey` 59, `lunarInfoOf` 100, `lunarLeapMonth` 107, `lunarMonthDays` 112, `lunarYearDays` 121, `lunarToSolar` 135, `anniversaryOccurrence` 160, `nextAnniversaryOccurrence` 175, `lunarLabel` 195, `lunarPreview` 204, `computeDday` 228, `ddaySortKey` 258, `sortAnniversaries` 265, `emptyBoard` 274, `normVersion` 285, `normVersions` 290, `versionScore` 300, `mergeVersions` 309, `normOwner` 320, `normRemindTo` 324, `parseLocalDateTime` 333, `normRemindAt` 347, `normUser` 363, `safeLink` 364, `isDataPhoto` 385, `isPhotoUrl` 390, `safePhoto` 396, `normPhoto` 406, `safePhotos` 417, `notePhotos` 428, `safeNote` 442, `normReactions` 467, `hasReactions` 487, `mergeReactions` 495, `searchNotes` 512, `photoEntries` 531, `reactionOf` 557, `reactionSummary` 565, `nextReactions` 583, `normReplyTo` 599, `replySnapshot` 612, `coord` 627, `normPlace` 633, `placeLink` 652, `normItem` 659, `normRepeatDays` 748, `weekdayOfKey` 763, `normRepeat` 772, `formatRepeatLabel` 791, `daysInMonth` 801, `monthlyKey` 804, `nextRepeatDate` 811, `nextRepeatRemindAt` 832, `hash36` 851, `repeatChildId` 858, `sameRepeatSeries` 865, `spawnNextRepeatTodo` 876, `normChatRead` 911, `mergeChatRead` 921, `normNotice` 936, `mergeNotice` 952, `activeNotice` 963, `chatReadAt` 969, `nextChatRead` 975, `latestNoteTs` 984, `unreadBy` 995, `normalizeBoard` 1001, `archiveBefore` 1046, `dropArchivedNotes` 1055, `canonical` 1061, `mergeBoards` 1066, `boardFingerprint` 1131, `utf8Encode` 1147, `utf8Decode` 1166, `b64UrlEncode` 1183, `b64UrlDecode` 1197, `encodeShare` 1213, `decodeShare` 1218, `exportObject` 1227, `importObject` 1236, `sampleBoard` 1244, `normTab` 1288, `parseTabHash` 1294, `parseTabQuery` 1304, `tabHash` 1311, `resolveInitialTab` 1317, `remainingCount` 1323, `doneCount` 1326, `updateItem` 1337, `itemName` 1363, `filterShopping` 1368, `filterPlans` 1380, `upcomingPlans` 1391, `nearestPlan` 1411, `nearestAnniversary` 1421, `anniversariesWithin` 1435, `unreadNotes` 1446, `tabCounts` 1457, `summary` 1470, `summaryLists` 1490, `sumMarqueePlan` 1541, `formatDateKo` 1557, `headerDateKo` 1571, `weatherCodeValue` 1609, `weatherEmoji` 1616, `weatherText` 1632, `fmtTemp` 1643, `detectDeviceUser` 1652
+`pad2` 18, `num` 19, `str` 20, `clone` 27, `isLeap` 28, `newId` 30, `todayKey` 34, `parseDateKey` 39, `keyOf` 50, `addDaysKey` 52, `occurrenceKey` 60, `lunarInfoOf` 101, `lunarLeapMonth` 108, `lunarMonthDays` 113, `lunarYearDays` 122, `lunarToSolar` 136, `anniversaryOccurrence` 161, `nextAnniversaryOccurrence` 176, `lunarLabel` 196, `lunarPreview` 205, `computeDday` 229, `ddaySortKey` 259, `sortAnniversaries` 266, `emptyBoard` 275, `normVersion` 286, `normVersions` 291, `versionScore` 301, `mergeVersions` 310, `normOwner` 321, `normRemindTo` 325, `parseLocalDateTime` 334, `normRemindAt` 348, `normUser` 364, `safeLink` 365, `isDataPhoto` 386, `isPhotoUrl` 391, `safePhoto` 397, `normPhoto` 407, `safePhotos` 418, `notePhotos` 429, `safeNote` 443, `normReactions` 468, `hasReactions` 488, `mergeReactions` 496, `normDoneBy` 513, `hasDoneBy` 525, `mergeDoneBy` 530, `bothDone` 543, `doneFor` 549, `bothProgress` 557, `toggleDoneBy` 568, `searchNotes` 584, `photoEntries` 603, `reactionOf` 629, `reactionSummary` 637, `nextReactions` 655, `normReplyTo` 671, `replySnapshot` 684, `coord` 699, `normPlace` 705, `placeLink` 724, `normItem` 731, `normRepeatDays` 828, `weekdayOfKey` 843, `normRepeat` 852, `formatRepeatLabel` 871, `daysInMonth` 881, `monthlyKey` 884, `nextRepeatDate` 891, `nextRepeatRemindAt` 912, `repeatRemindDefault` 934, `hash36` 952, `repeatChildId` 959, `sameRepeatSeries` 966, `spawnNextRepeatTodo` 977, `normChatRead` 1012, `mergeChatRead` 1022, `normNotice` 1037, `mergeNotice` 1053, `activeNotice` 1064, `chatReadAt` 1070, `nextChatRead` 1076, `latestNoteTs` 1085, `unreadBy` 1096, `normalizeBoard` 1102, `archiveBefore` 1147, `dropArchivedNotes` 1156, `canonical` 1162, `mergeBoards` 1167, `boardFingerprint` 1237, `utf8Encode` 1253, `utf8Decode` 1272, `b64UrlEncode` 1289, `b64UrlDecode` 1303, `encodeShare` 1319, `decodeShare` 1324, `exportObject` 1333, `importObject` 1342, `sampleBoard` 1350, `normTab` 1394, `parseTabHash` 1400, `parseTabQuery` 1410, `tabHash` 1417, `resolveInitialTab` 1423, `remainingCount` 1430, `doneCount` 1433, `updateItem` 1444, `itemName` 1470, `filterShopping` 1475, `filterPlans` 1487, `upcomingPlans` 1498, `nearestPlan` 1518, `nearestAnniversary` 1528, `anniversariesWithin` 1542, `unreadNotes` 1553, `tabCounts` 1564, `summary` 1577, `summaryLists` 1597, `sumMarqueePlan` 1648, `formatDateKo` 1674, `headerDateKo` 1688, `weatherCodeValue` 1726, `weatherEmoji` 1733, `weatherText` 1749, `fmtTemp` 1760, `detectDeviceUser` 1769
 
 ## schema.sql 절
 
@@ -140,7 +141,7 @@
 - 425줄: 10) 고화질 사진 저장소 (v1.8.24)
 - 448줄: 11) 오래된 쪽지 보관함 (v1.8.51)
 - 615줄: 12) 예약 알림 대상만 골라 주는 함수 (v1.8.54)
-- 703줄: 13) 채팅 따로 주고받기 (채팅 분리 1단계 — 서버)
-- 1146줄: 14) 사진 저장 공간 사용량 (v1.8.80)
-- 1169줄: 15) 관리자: 방 목록·보기·삭제 (v1.8.81)
-- 1351줄: 16) 허용한 방만 쓰기 (v1.8.82)
+- 713줄: 13) 채팅 따로 주고받기 (채팅 분리 1단계 — 서버)
+- 1156줄: 14) 사진 저장 공간 사용량 (v1.8.80)
+- 1179줄: 15) 관리자: 방 목록·보기·삭제 (v1.8.81)
+- 1361줄: 16) 허용한 방만 쓰기 (v1.8.82)

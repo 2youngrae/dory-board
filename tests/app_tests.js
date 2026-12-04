@@ -1478,7 +1478,7 @@ var KAKAO_ROWS = (function () {
 
 function makeKakaoStub(cfg) {
   cfg = cfg || {};
-  globalThis.__KAKAO = { loaded: 0, maps: [], markers: [], infos: [], searches: [] };
+  globalThis.__KAKAO = { loaded: 0, maps: [], markers: [], infos: [], searches: [], overlays: [] };
   return {
     maps: {
       load: function (cb) { __KAKAO.loaded++; if (cb) cb(); },
@@ -1509,6 +1509,18 @@ function makeKakaoStub(cfg) {
         self.map = opts && opts.map;
         self.setMap = function (m) { self.map = m; };
         __KAKAO.markers.push(self);
+      },
+      // v1.8.90: 핀은 사용자 정의 오버레이(content = 핀 요소)
+      CustomOverlay: function (opts) {
+        var self = this;
+        self.position = opts && opts.position;
+        self.content = opts && opts.content;
+        self.zIndex = opts && opts.zIndex;
+        self.map = null;
+        self.setMap = function (m) { self.map = m; };
+        self.setZIndex = function (z) { self.zIndex = z; };
+        self.setPosition = function (p) { self.position = p; };
+        __KAKAO.overlays.push(self);
       },
       InfoWindow: function (opts) {
         var self = this;
@@ -1719,42 +1731,58 @@ function runPhase7e() {
 
 function checkPhase7e() {
   __T = [];
-  eq('지도: 토글 열림', app().place.mapOpen(), true);
-  eq('지도: 토글 문구(v1.8.65)', byId('planMapToggle').textContent, '접기');
+  // v1.8.90: 지도는 전체 화면 시트 — 핀(오버레이)·아래 카드 줄
+  eq('지도: 시트 열림', app().place.mapOpen(), true);
+  eq('지도: 버튼 문구는 그대로', byId('planMapToggle').textContent, '지도');
   eq('지도: aria-expanded', byId('planMapToggle').getAttribute('aria-expanded'), 'true');
   eq('지도: 지도 1개 생성', __KAKAO.maps.length, 1);
-  eq('지도: 마커 2개', app().place.markers().length, 2);
+  eq('지도: 핀 2개', app().place.markers().length, 2);
+  eq('지도: 기본 마커는 안 씀', __KAKAO.markers.length, 0);
+  eq('지도: 오버레이 2개가 지도에 올라감', __KAKAO.overlays.filter(function (o) { return o.map; }).length, 2);
   eq('지도: 캔버스 보임', byId('planMap').hidden, false);
   eq('지도: 안내 문구 숨김', byId('planMapStatus').hidden, true);
-  eq('지도: 마커들에 맞춰 범위 자동 조정', __KAKAO.maps[0].bounds && __KAKAO.maps[0].bounds.points.length, 2);
-  eq('지도: 첫 마커 좌표', __KAKAO.markers[0].position.lat, 37.501);
-  eq('지도: 첫 마커 제목', __KAKAO.markers[0].title, '지도 테스트 카페');
-  eq('지도: 마커에 클릭 리스너', __KAKAO.markers[0].__listeners.length, 1);
+  eq('지도: 핀들에 맞춰 범위 자동 조정', __KAKAO.maps[0].bounds && __KAKAO.maps[0].bounds.points.length, 2);
+  var cafe = __KAKAO.overlays.filter(function (o) { return o.position.lat === 37.501; })[0];
+  eq('지도: 핀 좌표', !!cafe, true);
+  has('지도: 핀 아래 이름', cafe && cafe.content.textContent, '지도 테스트 카페');
+  eq('지도: 갈 곳 핀에는 번호', __KAKAO.overlays.map(function (o) { return o.content.querySelector('i').textContent; }).sort().join(','), '1,2');
+  eq('지도: 카드 2장', app().place.cards().length, 2);
+  eq('지도: 처음엔 첫 카드가 고른 상태', app().place.selectedMarker(), app().place.cards()[0]);
+  has('지도: 카드에 길찾기(갈 곳)', byId('planMapCard').textContent, '길찾기');
+  eq('지도: 길찾기 링크', !!byId('planMapCard').querySelector('[data-map-route]') && byId('planMapCard').querySelector('[data-map-route]').getAttribute('href').indexOf('https://map.kakao.com/link/to/') === 0, true);
+  has('지도: 위쪽 칩에 갈 곳 수', byId('planMapFilter').textContent, '갈 곳 2');
+  eq('지도: N곳', byId('planMapCount').textContent, '2곳');
   return __T;
 }
 
 function runPhase7f() {
   __T = [];
-  __KAKAO.markers[1].__listeners[0].fn();
+  var pin = __KAKAO.overlays.filter(function (o) { return o.position.lat === 37.507; })[0];
+  pin.content.click();
   return { started: true };
 }
 
 function checkPhase7f() {
   __T = [];
-  eq('지도: 마커 누르면 인포윈도우 열림', __KAKAO.infos[0].opened, 1);
-  has('지도: 미리보기에 장소명', __KAKAO.infos[0].content, '성수 맛집');
-  has('지도: 미리보기에 주소', __KAKAO.infos[0].content, '서울 성동구 성수이로 7');
-  has('지도: 미리보기에 상태', __KAKAO.infos[0].content, '갈 곳');
-  has('지도: 미리보기에 카카오맵 링크', __KAKAO.infos[0].content, 'http://place.map.kakao.com/7');
-  eq('지도: 선택된 마커 기억', app().place.selectedMarker(), app().place.markers()[1].id);
-  has('지도: 아래 카드에 장소명', byId('planMapCard').textContent, '성수 맛집');
+  var want = null;
+  app().place.markers().forEach(function (m) { if (m.name === '성수 맛집') want = m.id; });
+  eq('지도: 핀 누르면 그 장소를 고름', app().place.selectedMarker(), want);
+  eq('지도: 말풍선은 안 씀', __KAKAO.infos.length, 0);
+  has('지도: 요약에 장소명', app().place.infoHtml(), '성수 맛집');
+  has('지도: 요약에 주소', app().place.infoHtml(), '서울 성동구 성수이로 7');
+  has('지도: 요약에 상태', app().place.infoHtml(), '갈 곳');
+  has('지도: 요약에 카카오맵 링크', app().place.infoHtml(), 'http://place.map.kakao.com/7');
+  eq('지도: 고른 카드 표시', byId('planMapCard').querySelector('.map-card.sel').getAttribute('data-map-card'), want);
+  eq('지도: 고른 핀 표시', __KAKAO.overlays.filter(function (o) { return o.position.lat === 37.507; })[0].content.className.indexOf('sel') >= 0, true);
+  has('지도: 카드에 장소명', byId('planMapCard').textContent, '성수 맛집');
   eq('지도: 카드 보임', byId('planMapCard').hidden, false);
-  eq('지도: 마커로 이동(panTo)', __KAKAO.maps[0].pans.length >= 1, true);
+  eq('지도: 핀으로 이동(panTo)', __KAKAO.maps[0].pans.length >= 1, true);
   return __T;
 }
 
 function runPhase7g() {
   __T = [];
+  app().place.closeMap();
   var btns = byId('planList').querySelectorAll('.map-link');
   btns[0].click();
   return { started: true };
@@ -1762,17 +1790,29 @@ function runPhase7g() {
 
 function checkPhase7g() {
   __T = [];
-  eq('지도: 카드 버튼으로 지도 열림', app().place.mapOpen(), true);
-  has('지도: 카드 버튼이 그 장소를 고름', app().place.infoHtml(), '성수 맛집');
-  eq('지도: 마커는 2개 그대로', app().place.markers().length, 2);
+  eq('지도: 📍로 지도 시트 열림', app().place.mapOpen(), true);
+  has('지도: 📍가 그 장소를 고름', app().place.infoHtml(), '성수 맛집');
+  eq('지도: 핀은 2개 그대로', app().place.markers().length, 2);
   var want = null;
   app().place.markers().forEach(function (m) { if (m.name === '성수 맛집') want = m.id; });
-  eq('지도: 선택 마커', app().place.selectedMarker(), want);
+  eq('지도: 선택 핀', app().place.selectedMarker(), want);
+  // 위쪽 '다녀온 곳' 칩: 목록 필터와 같이 바뀌고, 맞는 곳이 없으면 안내 카드
+  byId('planMapFilter').querySelector('[data-mfilter="done"]').click();
+  eq('지도: 필터는 목록과 같은 값', byId('planFilter').querySelector('[data-pfilter="done"]').getAttribute('aria-pressed'), 'true');
+  eq('지도: 다녀온 곳 없으면 핀 0', app().place.markers().length, 0);
+  has('지도: 다녀온 곳 없음 안내', byId('planMapCard').textContent, '다녀온 곳이 아직 없어요');
+  byId('planMapFilter').querySelector('[data-mfilter="all"]').click();
+  eq('지도: 전체로 돌아오면 핀 2', app().place.markers().length, 2);
+  // ✕로 닫기
+  byId('planMapClose').click();
+  eq('지도: ✕로 닫힘', app().place.mapOpen(), false);
+  eq('지도: 닫으면 aria-expanded false', byId('planMapToggle').getAttribute('aria-expanded'), 'false');
   return __T;
 }
 
 function runPhase7h() {
   __T = [];
+  byId('planMapToggle').click();
   app().setBoard({
     plans: [{
       id: 'done-1', title: '다녀온 카페', when: '', memo: '', link: '', done: true,
@@ -1785,17 +1825,21 @@ function runPhase7h() {
 
 function checkPhase7h() {
   __T = [];
-  eq('지도: 보드가 바뀌면 마커도 갱신', app().place.markers().length, 1);
+  eq('지도: 보드가 바뀌면 핀도 갱신', app().place.markers().length, 1);
   eq('지도: 완료한 곳 상태', app().place.markers()[0].done, true);
-  var marker = __KAKAO.markers[__KAKAO.markers.length - 1];
-  marker.__listeners[0].fn();
+  var pin = __KAKAO.overlays[__KAKAO.overlays.length - 1];
+  eq('지도: 다녀온 곳 핀은 ✓', pin.content.querySelector('i').textContent, '✓');
+  eq('지도: 다녀온 곳 핀은 회색(done)', pin.content.className.indexOf('done') >= 0, true);
+  pin.content.click();
   has('지도: 다녀온 곳 표기', app().place.infoHtml(), '다녀온 곳');
   has('지도: 장소 url 없으면 카카오맵 링크', app().place.infoHtml(), 'map.kakao.com/link/map/');
+  eq('지도: 다녀온 곳 카드엔 길찾기 없음', !!byId('planMapCard').querySelector('[data-map-route]'), false);
+  has('지도: 다녀온 곳 카드', byId('planMapCard').textContent, '다녀옴');
 
   navigator.onLine = false;
   byId('planMapToggle').click();
-  eq('지도: 토글 접기', app().place.mapOpen(), false);
-  eq('지도: 접으면 문구 복귀(v1.8.65)', byId('planMapToggle').textContent, '지도');
+  eq('지도: 다시 누르면 닫힘', app().place.mapOpen(), false);
+  eq('지도: 버튼 문구 그대로', byId('planMapToggle').textContent, '지도');
   byId('planMapToggle').click();
   has('지도: 오프라인 지도 안내', byId('planMapStatus').textContent, '오프라인');
   eq('지도: 오프라인엔 캔버스 숨김', byId('planMap').hidden, true);
@@ -1812,7 +1856,8 @@ function checkPhase7h() {
   });
   eq('지도: 안내 뒤 다시 그리면 캔버스 복귀', byId('planMap').hidden, false);
   eq('지도: 안내 문구 사라짐', byId('planMapStatus').hidden, true);
-  eq('지도: 복귀 후 마커 1개', app().place.markers().length, 1);
+  eq('지도: 복귀 후 핀 1개', app().place.markers().length, 1);
+  app().place.closeMap();
   return __T;
 }
 

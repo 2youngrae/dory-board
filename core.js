@@ -9,7 +9,8 @@
   var APP_ID = 'couple-board';
   var DATA_VERSION = 1;
   var USERS = ['모고도리', '도리'];
-  var OWNERS = ['아무나', '모고도리', '도리'];
+  var BOTH = '둘 다'; // v1.8.89: 두 사람이 각자 완료해야 끝나는 할 일
+  var OWNERS = ['아무나', '모고도리', '도리', BOTH];
   var DAY = 86400000;
   var TOMBSTONE_DAYS = 30;
 
@@ -505,6 +506,77 @@
     return out;
   }
 
+  /* ---------- '둘 다' 할 일의 사람별 완료 (v1.8.89) ----------
+     doneBy = { 모고도리: { d: true, t: 완료 시각 }, 도리: { d: false, t: 취소 시각 } }
+     - d: 그 사람이 끝냈는지, t: 마지막으로 바꾼 시각(ms). 취소도 기록으로 남겨 되살아나지 않게 한다.
+     - 두 사람이 모두 d면 항목 전체가 완료(done)다. */
+  function normDoneBy(raw) {
+    var out = {};
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
+    USERS.forEach(function (u) {
+      var v = raw[u];
+      if (!v || typeof v !== 'object') return;
+      var t = Math.floor(num(v.t));
+      if (!isFinite(t) || t <= 0 || t > MAX_T) return;
+      out[u] = { d: v.d === true, t: t };
+    });
+    return out;
+  }
+  function hasDoneBy(map) {
+    for (var k in (map || {})) { if (Object.prototype.hasOwnProperty.call(map, k)) return true; }
+    return false;
+  }
+  /* 사람별로 늦게 바꾼 쪽이 이긴다. 시각까지 같으면 '취소'를 우선한다(완료가 되살아나지 않게). */
+  function mergeDoneBy(a, b) {
+    var A = normDoneBy(a), B = normDoneBy(b), out = {};
+    USERS.forEach(function (u) {
+      var x = A[u], y = B[u];
+      if (!x) { if (y) out[u] = y; return; }
+      if (!y) { out[u] = x; return; }
+      if (y.t > x.t) out[u] = y;
+      else if (x.t > y.t) out[u] = x;
+      else out[u] = (!y.d ? y : x);
+    });
+    return out;
+  }
+  /* 사람별 기록이 있으면 '두 사람 모두 끝냈는지'로 전체 완료를 정한다. 기록이 없으면 받은 값 그대로. */
+  function bothDone(doneBy, fallback) {
+    var m = normDoneBy(doneBy);
+    if (!hasDoneBy(m)) return !!fallback;
+    return USERS.every(function (u) { return !!(m[u] && m[u].d); });
+  }
+  /* 이 사람 기준으로 끝난 할 일인지: 전체 완료이거나, '둘 다' 할 일에서 이 사람이 끝냈으면 true */
+  function doneFor(it, user) {
+    if (!it) return false;
+    if (it.done) return true;
+    if (it.owner !== BOTH) return false;
+    var m = normDoneBy(it.doneBy)[normUser(user)];
+    return !!(m && m.d);
+  }
+  /* '둘 다' 할 일에서 사람별 완료 상태(화면 표시용): [{ user, d, t }] — 두 사람 순서 고정 */
+  function bothProgress(it) {
+    if (!it || it.owner !== BOTH) return [];
+    var m = normDoneBy(it.doneBy);
+    var legacy = !!it.done && !hasDoneBy(m); // 사람별 기록 없이 완료된 예전 항목
+    return USERS.map(function (u) {
+      var e = m[u];
+      if (e) return { user: u, d: e.d, t: e.d ? e.t : 0 };
+      return { user: u, d: legacy, t: legacy ? num(it.updatedAt) : 0 };
+    });
+  }
+  /* '둘 다' 할 일에서 이 사람의 완료를 뒤집은 새 doneBy와 전체 완료값. 예전(기록 없는) 완료는 먼저 사람별로 풀어 적는다. */
+  function toggleDoneBy(it, user, now) {
+    var me = normUser(user);
+    var t = num(now) || Date.now();
+    var m = normDoneBy(it && it.doneBy);
+    bothProgress(it).forEach(function (p) {
+      if (!m[p.user] && p.d) m[p.user] = { d: true, t: Math.min(p.t || t, t) };
+    });
+    var mine = !!(m[me] && m[me].d);
+    m[me] = { d: !mine, t: t };
+    return { doneBy: m, done: bothDone(m, false), mine: !mine };
+  }
+
   /* ---------- 쪽지 검색 (v1.8.24) ----------
      쪽지 탭의 검색창이 쓰는 순수 함수. 지워진 쪽지는 빼고, 글자·작성자·답장 인용문에서
      찾는다(대소문자 무시, 앞뒤 공백 무시). 검색어가 비면 전체를 그대로 돌려준다.
@@ -665,6 +737,14 @@
       it.owner = normOwner(raw.owner);
       it.memo = str(raw.memo, 120).trim();
       it.done = !!raw.done;
+      // v1.8.89: '둘 다' 할 일은 사람별 완료(doneBy)를 담고, 두 사람이 모두 끝냈을 때만 done이다.
+      if (it.owner === BOTH) {
+        var db = normDoneBy(raw.doneBy);
+        if (hasDoneBy(db)) {
+          it.doneBy = db;
+          it.done = bothDone(db, it.done);
+        }
+      }
       // v1.8.22: 반복(선택). 없으면 키를 만들지 않아 예전 저장본·백업과 모양이 같다.
       var rp = normRepeat(raw.repeat, todayKey(num(raw.createdAt) || undefined));
       if (rp) {
@@ -846,6 +926,27 @@
       key = addDaysKey(key, 1);
     }
     return normRemindAt(new Date(t).toISOString());
+  }
+
+  /* v1.8.88: 반복 할 일에 알림을 처음 넣을 때 보여 줄 기본 날짜·시각(datetime-local 값, 기기 지역 시각).
+     규칙에 맞는 가장 가까운 회차 — 오늘이 규칙에 맞고 그 시각이 아직 안 지났으면 오늘, 아니면 다음 회차.
+     hhmm은 'HH:MM'(없으면 09:00). 반복이 없거나 읽을 수 없으면 ''. */
+  function repeatRemindDefault(raw, hhmm, now) {
+    var r = normRepeat(raw);
+    if (!r) return '';
+    var m = /^(\d{2}):(\d{2})$/.exec(String(hhmm || ''));
+    var hh = m ? parseInt(m[1], 10) : 9, mm = m ? parseInt(m[2], 10) : 0;
+    if (hh > 23 || mm > 59) { hh = 9; mm = 0; }
+    var nowMs = num(now) || Date.now();
+    var today = todayKey(nowMs);
+    var p = parseDateKey(today);
+    var fits = r.freq === 'daily'
+      || (r.freq === 'weekly' && r.days.indexOf(weekdayOfKey(today)) >= 0)
+      || (r.freq === 'monthly' && monthlyKey(p.y, p.m, r.day) === today);
+    var key = (fits && new Date(p.y, p.m - 1, p.d, hh, mm, 0, 0).getTime() > nowMs)
+      ? today : nextRepeatDate(r, today);
+    if (!key) return '';
+    return key + 'T' + pad2(hh) + ':' + pad2(mm);
   }
 
   function hash36(s) {
@@ -1090,6 +1191,11 @@
           /* v1.8.19: 쪽지 반응은 사용자별로 따로 합친다.
              두 기기가 거의 동시에 서로 다른 반응을 달면 항목 전체는 최신 하나만 남아
              한쪽 반응이 사라졌다. 사용자별 시각(t)으로 고르면 둘 다 남는다. */
+          // v1.8.89: '둘 다' 할 일의 사람별 완료도 사람별로 합친다(두 폰이 거의 동시에 체크해도 둘 다 남게).
+          if (sec === 'shopping' && win.owner === BOTH && (prev.doneBy || item.doneBy)) {
+            var db = mergeDoneBy(prev.doneBy, item.doneBy);
+            if (hasDoneBy(db)) { win.doneBy = db; win.done = bothDone(db, win.done); }
+          }
           if (sec === 'notes') {
             var rx = mergeReactions(prev.reactions, item.reactions);
             if (hasReactions(rx)) win.reactions = rx;
@@ -1320,8 +1426,9 @@
   }
 
   /* ---------- 카운트/표시 도우미 ---------- */
-  function remainingCount(list) {
-    return (list || []).filter(function (x) { return !x.deleted && !x.done; }).length;
+  /* user를 주면 그 사람 기준(v1.8.89: 내가 끝낸 '둘 다' 할 일은 빼고 센다) */
+  function remainingCount(list, user) {
+    return (list || []).filter(function (x) { return x && !x.deleted && !(user ? doneFor(x, user) : x.done); }).length;
   }
   function doneCount(list) {
     return (list || []).filter(function (x) { return !x.deleted && x.done; }).length;
@@ -1372,7 +1479,7 @@
       if (!x || x.deleted) return false;
       if (f === 'all') return true;
       if (f === 'anyone') return x.owner === '아무나';
-      return x.owner === me;
+      return x.owner === me || x.owner === BOTH; // v1.8.89: '둘 다'는 내 담당이기도 하다
     });
   }
 
@@ -1459,7 +1566,7 @@
     var o = opt || {};
     var t = todayStr || todayKey();
     return {
-      shopping: remainingCount(b.shopping),
+      shopping: remainingCount(b.shopping, o.user),
       plans: (b.plans || []).filter(function (x) { return x && !x.deleted && !x.done; }).length,
       ann: anniversariesWithin(b.anniversaries, t, o.annDays || 30).length,
       notes: unreadNotes(b.notes, o.notesSeenAt || 0, o.user).length
@@ -1474,7 +1581,7 @@
     var np = nearestPlan(b.plans, t);
     var na = nearestAnniversary(b.anniversaries, t);
     return {
-      shopping: remainingCount(b.shopping),
+      shopping: remainingCount(b.shopping, o.user),
       plan: np ? { title: np.title, days: np.days, label: np.label, when: np.when } : null,
       ann: na ? { title: na.title, days: na.days, label: na.label, date: na.date } : null
     };
@@ -1528,7 +1635,7 @@
         lunar: !!x.lunar, leap: !!x.leap, solar: d.targetKey
       });
     });
-    return { shopping: remainingCount(b.shopping), plans: plans, anns: anns };
+    return { shopping: remainingCount(b.shopping, (opt || {}).user), plans: plans, anns: anns };
   }
 
   /* 상단 배지의 흐르는 글자 계획 (v1.8.36)
@@ -1544,8 +1651,18 @@
     var hold = (o.hold === undefined || o.hold === null) ? 1000 : Math.max(0, Math.round(num(o.hold)));
     var vw = Math.max(0, Math.round(num(viewW)));
     var tw = Math.max(0, Math.round(num(textW)));
-    if (vw < 1 || tw <= vw + 1) {
+    if (vw < 1 || tw < 1) {
       return { scroll: false, enter: 0, hold: hold, out: 0, total: move + hold, gap: 0 };
+    }
+    /* v1.8.87: 배지 안에 다 들어가는 짧은 글자도 흐른다(배지를 넓힌 뒤 대부분 짧아져 멈춰 보였다).
+       긴 글자와 비슷한 빠르기(약 60px/초)로 들어오고, 남는 시간만큼 왼쪽 끝에서 더 오래 멈춘다
+       → 한 항목 시간(이동+정지)은 긴 글자와 같다. */
+    if (tw <= vw + 1) {
+      var mv = Math.min(move, Math.max(600, Math.round((vw + tw) / 0.06)));
+      var en = Math.max(1, Math.round(mv * vw / (vw + tw)));
+      var ou = Math.max(1, Math.round(mv * tw / (vw + tw)));
+      var hd = hold + (move - (en + ou));
+      return { scroll: true, fit: true, enter: en, hold: hd, out: ou, total: en + hd + ou, gap: vw };
     }
     var enter = Math.round(move * vw / (vw + tw));
     if (enter < 1) enter = 1;
@@ -1661,6 +1778,12 @@
     DATA_VERSION: DATA_VERSION,
     USERS: USERS,
     OWNERS: OWNERS,
+    BOTH: BOTH,
+    normDoneBy: normDoneBy,
+    mergeDoneBy: mergeDoneBy,
+    doneFor: doneFor,
+    bothProgress: bothProgress,
+    toggleDoneBy: toggleDoneBy,
     TOMBSTONE_DAYS: TOMBSTONE_DAYS,
     DAY: DAY,
     pad2: pad2,
@@ -1732,6 +1855,7 @@
     formatRepeatLabel: formatRepeatLabel,
     nextRepeatDate: nextRepeatDate,
     nextRepeatRemindAt: nextRepeatRemindAt,
+    repeatRemindDefault: repeatRemindDefault,
     repeatChildId: repeatChildId,
     spawnNextRepeatTodo: spawnNextRepeatTodo,
     sameRepeatSeries: sameRepeatSeries,

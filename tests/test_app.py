@@ -2094,11 +2094,14 @@ js(c4, "(function () { var proto = document.getElementById('sumPlans').construct
         "  if (cls.indexOf('sum-text') >= 0) return { width: 40 };"
         "  return { width: 84 }; }; })()")
 js(c4, "CoupleBoardApp._debug.summaryRot.restart('plans')")
-rec('v1.8.36: 짧은 글자는 흐르지 않음(scroll:false)',
-    js(c4, "CoupleBoardApp._debug.summaryRot.plan('plans').scroll") is False)
-rec('v1.8.36: 짧은 글자는 단계 없이 그대로',
-    js(c4, "CoupleBoardApp._debug.summaryRot.phase('plans')") == '')
-rec('v1.8.36: 짧은 글자는 6초 뒤 다음 항목', js(c4, "globalThis.__Q__[0].ms") == 6000)
+rec('v1.8.87: 짧은 글자도 흐름(scroll:true, fit:true)',
+    js(c4, "CoupleBoardApp._debug.summaryRot.plan('plans').scroll") is True and
+    js(c4, "CoupleBoardApp._debug.summaryRot.plan('plans').fit") is True)
+rec('v1.8.87: 짧은 글자도 오른쪽에서 들어옴(sum-enter)',
+    js(c4, "CoupleBoardApp._debug.summaryRot.phase('plans')") == 'sum-enter')
+rec('v1.8.87: 1개뿐인 짧은 글자도 순환이 켜짐',
+    js(c4, "CoupleBoardApp._debug.summaryRot.needed()") is True and js(c4, "CoupleBoardApp._debug.summaryRot.on()") is True)
+rec('v1.8.87: 짧은 글자 한 바퀴도 6초', js(c4, "CoupleBoardApp._debug.summaryRot.plan('plans').total") == 6000)
 
 # 모션 줄이기(prefers-reduced-motion)에서는 단계 없이 항목만 바뀐다
 js(c4, "(function () { var proto = document.getElementById('sumPlans').constructor.prototype;"
@@ -3061,6 +3064,54 @@ rec('v1.8.80 UTF-8 바이트(한글 3바이트)', js(c76, "CoupleBoardApp._debug
 rec('v1.8.82 허용 목록은 관리자 문구 전에는 모름', js(c76, "JSON.stringify(CoupleBoardApp._debug.admin.state().allowed)") == 'null')
 rec('v1.8.81 관리자 칸 기본 숨김·문구 없음', js(c76, "JSON.stringify([CoupleBoardApp._debug.admin.state().shown, CoupleBoardApp._debug.admin.state().hasKey])") == '[false,false]')
 
+
+# --- v1.8.88: 반복 할 일 알림 기본 날짜(추가 폼) ---
+js(c76, "CoupleBoardApp._debug.setTab('shopping');")
+js(c76, "document.querySelector('#shopRepeat [data-repeat=\"monthly\"]').click();")
+js(c76, "(function(){ var s = document.getElementById('shopRepeatDay'); s.value = '28'; s.dispatchEvent({ type: 'change' }); })()")
+js(c76, "document.getElementById('shopRemind').value = ''; document.getElementById('shopRemind').dispatchEvent({ type: 'focus' });")
+_want88 = js(c76, "CoupleBoardCore.repeatRemindDefault({freq:'monthly',day:28},'',Date.now())")
+rec('v1.8.88 반복이 있으면 알림 칸을 누를 때 규칙에 맞는 날 09:00을 채움', js(c76, "document.getElementById('shopRemind').value") == _want88 and _want88.endswith('T09:00'), _want88)
+rec('v1.8.88 미리 채우면 빼기 버튼이 보임', js(c76, "document.getElementById('shopRemindClear').hidden") is False)
+js(c76, "(function(){ var s = document.getElementById('shopRepeatDay'); s.value = '27'; s.dispatchEvent({ type: 'change' }); })()")
+_want88b = js(c76, "CoupleBoardCore.repeatRemindDefault({freq:'monthly',day:27},'',Date.now())")
+rec('v1.8.88 반복 날짜를 바꾸면 미리 채운 알림 날짜도 따라감', js(c76, "document.getElementById('shopRemind').value") == _want88b, _want88b)
+js(c76, "document.getElementById('shopRemindClear').click();")
+rec('v1.8.88 빼기를 누르면 알림이 비고 버튼이 숨음', js(c76, "[document.getElementById('shopRemind').value, document.getElementById('shopRemindClear').hidden].join('|')") == '|true')
+js(c76, "document.querySelector('#shopRepeat [data-repeat=\"none\"]').click(); document.getElementById('shopRemind').dispatchEvent({ type: 'focus' });")
+rec('v1.8.88 반복이 없으면 알림 칸을 비워 둠(기본 달력은 오늘)', js(c76, "document.getElementById('shopRemind').value") == '')
+
+# --- v1.8.89: 담당 '둘 다' — 사람별 완료 ---
+c76.eval("document.querySelector('#userSwitch [data-user=\"모고도리\"]').click()")
+js(c76, "CoupleBoardApp._debug.setTab('shopping');")
+js(c76, "CoupleBoardApp._debug.setBoard({ shopping: [{ id: 'bb1', name: '비타민', owner: '둘 다', remindAt: '2099-01-01T00:00:00.000Z', remindTo: '모두', createdAt: 1, updatedAt: 1 }], plans: [], anniversaries: [], notes: [], versions: { '도리': 'v1.8.88' } });")
+js(c76, "[].filter.call(document.querySelectorAll('#shopOwner [data-owner]'), function (b) { return b.getAttribute('data-owner') === '둘 다'; })[0].click();")
+rec("v1.8.89 상대가 옛 버전이면 '둘 다'를 고를 수 없음", js(c76, "[].filter.call(document.querySelectorAll('#shopOwner [data-owner]'), function (b) { return b.getAttribute('data-owner') === '둘 다'; })[0].getAttribute('aria-pressed')") == 'false')
+js(c76, "(function(){ var b = CoupleBoardApp._debug.board(); b.versions = { '도리': 'v1.8.89' }; CoupleBoardApp._debug.setBoard(b); })()")
+js(c76, "[].filter.call(document.querySelectorAll('#shopOwner [data-owner]'), function (b) { return b.getAttribute('data-owner') === '둘 다'; })[0].click();")
+rec("v1.8.89 상대가 v1.8.89 이상이면 '둘 다' 선택됨", js(c76, "[].filter.call(document.querySelectorAll('#shopOwner [data-owner]'), function (b) { return b.getAttribute('data-owner') === '둘 다'; })[0].getAttribute('aria-pressed')") == 'true')
+js(c76, "document.querySelector('#shopOwner [data-owner=\"아무나\"]').click();")
+js(c76, "CoupleBoardApp._debug.both.toggle('bb1');")
+_it = json.loads(js(c76, "JSON.stringify(CoupleBoardApp._debug.board().shopping[0])"))
+rec('v1.8.89 모고도리만 완료: 전체는 아직 미완료, 모고도리 기록만', _it['done'] is False and _it['doneBy']['모고도리']['d'] is True and '도리' not in _it['doneBy'], json.dumps(_it, ensure_ascii=False))
+rec('v1.8.89 모고도리 폰: 내 완료 목록에 있음', js(c76, "!!document.querySelector('#shopDoneList [data-item=\"bb1\"]') && !document.querySelector('#shopList [data-item=\"bb1\"]')") is True)
+rec('v1.8.89 모고도리 폰: 완료 칩 ✅ 모고도리 · 도리 아직', js(c76, "(function(){ var e = document.querySelector('#shopDoneList [data-item=\"bb1\"]'); var a = e.querySelector('[data-both=\"모고도리\"]'), b = e.querySelector('[data-both=\"도리\"]'); return !!a && a.textContent.indexOf('✅ 모고도리') === 0 && !!b && b.textContent === '도리 아직'; })()") is True)
+rec('v1.8.89 모고도리 기준 남은 할 일 0', js(c76, "CoupleBoardApp._debug.counts().shopping") == 0)
+c76.eval("document.querySelector('#userSwitch [data-user=\"도리\"]').click()")
+js(c76, "CoupleBoardApp._debug.setTab('shopping');")
+rec('v1.8.89 도리 폰: 아직 할 일 목록에 체크 안 된 채로', js(c76, "(function(){ var e = document.querySelector('#shopList [data-item=\"bb1\"]'); return !!e && e.querySelector('.check').getAttribute('aria-pressed') === 'false' && !!e.querySelector('[data-both=\"모고도리\"]'); })()") is True)
+rec('v1.8.89 도리 기준 남은 할 일 1', js(c76, "CoupleBoardApp._debug.counts().shopping") == 1)
+js(c76, "CoupleBoardApp._debug.both.toggle('bb1');")
+_it = json.loads(js(c76, "JSON.stringify(CoupleBoardApp._debug.board().shopping[0])"))
+rec('v1.8.89 도리도 완료하면 전체 완료', _it['done'] is True and _it['doneBy']['도리']['d'] is True and _it['doneBy']['모고도리']['d'] is True)
+rec('v1.8.89 둘 다 끝내면 두 사람 완료 칩', js(c76, "(function(){ var e = document.querySelector('#shopDoneList [data-item=\"bb1\"]'); return !!e && e.querySelectorAll('.both-done').length === 2; })()") is True)
+js(c76, "CoupleBoardApp._debug.both.toggle('bb1');")
+_it = json.loads(js(c76, "JSON.stringify(CoupleBoardApp._debug.board().shopping[0])"))
+rec('v1.8.89 도리가 취소하면 도리 것만 풀림(모고도리 완료는 그대로)', _it['done'] is False and _it['doneBy']['도리']['d'] is False and _it['doneBy']['모고도리']['d'] is True)
+rec("v1.8.89 '내 담당' 필터에 '둘 다' 포함", js(c76, "CoupleBoardCore.filterShopping([{ id: 'x', owner: '둘 다' }, { id: 'y', owner: '모고도리' }], 'mine', '도리').length") == 1)
+
+# --- v1.8.90: 데이트 지도는 전체 화면 시트(점검은 app_tests.js phase7e~7h) ---
+rec('v1.8.90 지도 시트는 처음에 닫혀 있음', js(c76, "document.getElementById('planMapWrap').hidden") is True)
 
 fails = [r for r in results if not r['ok']]
 native = json.loads(ctx.eval('JSON.stringify(globalThis.__NATIVE_CONFIRM__)'))

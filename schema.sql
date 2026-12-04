@@ -620,6 +620,8 @@ grant execute on function public.dory_get_archived_notes(text, bigint, int) to a
 --    todo_reminder_log 에 아직 기록이 없는 것(이미 보냈거나 너무 늦어 기록만 한 것은 제외).
 --  · service_role 전용입니다(앱 anon 키로는 부를 수 없음).
 --  · 아직 실행하지 않았으면 send-due-reminders 가 예전 방식(보드 전체 읽기)으로 동작합니다.
+--  · v1.8.89: 담당 '둘 다' 할 일은 사람별 완료(doneBy)를 보고, 이미 끝낸 사람은 빼고 보냅니다.
+--    (이 함수만 다시 실행하면 됩니다 — 모양이 같아 create or replace 로 바뀝니다)
 
 create or replace function public.dory_try_timestamptz(p text)
 returns timestamptz
@@ -647,14 +649,22 @@ as $fn$
          left(coalesce(x->>'name', ''), 80),
          left(coalesce(x->>'memo', ''), 120),
          t.ts,
-         left(coalesce(nullif(x->>'remindTo', ''), '모두'), 20)
+         -- v1.8.89: '둘 다' 할 일에서 한 사람이 이미 끝냈으면 남은 사람에게만 보낸다.
+         case when w.rt = '모두' and w.m_done then '도리'
+              when w.rt = '모두' and w.d_done then '모고도리'
+              else w.rt end
     from public.couple_board cb
     cross join lateral jsonb_array_elements(
       case when jsonb_typeof(cb.data->'shopping') = 'array' then cb.data->'shopping' else '[]'::jsonb end) x
     cross join lateral (select public.dory_try_timestamptz(x->>'remindAt') as ts) t
+    cross join lateral (
+      select left(coalesce(nullif(x->>'remindTo', ''), '모두'), 20) as rt,
+             coalesce(x->>'owner' = '둘 다' and x #>> '{doneBy,모고도리,d}' = 'true', false) as m_done,
+             coalesce(x->>'owner' = '둘 다' and x #>> '{doneBy,도리,d}' = 'true', false) as d_done) w
    where jsonb_typeof(x) = 'object'
      and coalesce(x->>'deleted', '') in ('', 'false', '0')
      and coalesce(x->>'done', '') in ('', 'false', '0')
+     and not ((w.rt = '모고도리' and w.m_done) or (w.rt = '도리' and w.d_done))  -- 받을 사람이 이미 끝냄
      and t.ts is not null
      and t.ts <= p_now
      and not exists (

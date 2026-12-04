@@ -296,7 +296,8 @@ for _id, _label in [
     ('planMap', '지도 캔버스'),
     ('planMapCard', '지도 카드'),
 ]:
-    ok(f'id="{_id}"' in plan_html, f'카카오맵: {_label} ({_id}) — 주말 탭 안')
+    # v1.8.90: 지도는 전체 화면 시트(본문 바로 아래) — 버튼만 데이트 탭 안
+    ok(f'id="{_id}"' in (plan_html if _id == 'planMapToggle' else html), f'카카오맵: {_label} ({_id})')
 ok('placeholder="장소 검색 (예: 성수 카페)"' in html, '카카오맵: 장소 검색 placeholder')
 ok('<svg class="i" aria-hidden="true" focusable="false"><use href="#i-map"/></svg>지도</button>' in html, '카카오맵: 지도 버튼 문구(v1.8.65: 반반 배치라 짧게, v1.8.76: 아이콘)')
 ok('aria-controls="planMapWrap"' in html, '카카오맵: 지도 토글 aria-controls')
@@ -315,15 +316,15 @@ ok('maps.services.Places' in app or 'services.Places()' in app, '카카오맵: P
 ok('keywordSearch' in app, '카카오맵: keywordSearch 사용')
 ok('MAP_SEARCH_SIZE = 6' in app, '카카오맵: 검색 결과 수 제한(5~8)')
 ok('new kakao.maps.Marker' in app, '카카오맵: 마커 표시')
-ok('new kakao.maps.InfoWindow' in app, '카카오맵: 인포윈도우')
+ok('new kakao.maps.CustomOverlay' in app and 'new kakao.maps.InfoWindow' not in app, 'v1.8.90 카카오맵: 핀은 사용자 정의 오버레이(말풍선 없음)')
 ok('new kakao.maps.LatLngBounds' in app and 'setBounds' in app, '카카오맵: 마커에 맞춰 지도 범위 자동 조정')
 ok('new kakao.maps.Map(' in app, '카카오맵: 지도 생성')
 ok('오프라인 상태에서는 지도 검색을 사용할 수 없어요' in app, '카카오맵: 오프라인 안내 문구')
 ok('navigator.onLine === false' in app and 'function isOffline' in app, '카카오맵: 오프라인 감지')
-ok('function esc(' in app and 'esc(entry.place.name)' in app, '카카오맵: 인포윈도우 HTML 이스케이프')
+ok('innerHTML' not in app.split('function mapCardFor')[1].split('function renderMapCards')[0], 'v1.8.90 카카오맵: 지도 카드는 DOM으로 만듦(HTML 문자열 없음)')
 ok('📍 ' in app and '지도에서 보기' in app, '카카오맵: 목록 카드의 📍 주소 · 지도에서 보기')
 ok('다녀온 곳' in app and '갈 곳' in app, '카카오맵: 마커 미리보기 상태 표기')
-ok('카카오맵에서 보기' in app, '카카오맵: 장소 링크')
+ok("text: '카카오맵'" in app and 'map.kakao.com/link/to/' in app, 'v1.8.90 카카오맵: 카드의 카카오맵·길찾기 링크')
 ok('normPlace' in app and 'normPlace' in core and 'placeLink' in core, '카카오맵: core의 place 정규화 사용')
 ok('it.place = pl' in core, '카카오맵: 주말 항목에만 place 정규화')
 ok('Math.round(n * 1000000) / 1000000' in core, '카카오맵: 좌표 소수 6자리 고정')
@@ -407,7 +408,7 @@ ok('link-btn' not in app and 'link-btn' not in css, 'v1.7.1: 카드의 수동 �
 ok('id="planPhoto"' in plan_form and 'id="planPhotoBtn"' in plan_form, 'v1.7.1: 계획 폼의 사진 버튼은 유지(폼 안)')
 ok("it.link" not in app, 'v1.7.1: 카드 렌더링이 link를 참조하지 않음')
 ok('C.placeLink(' in app and '카카오맵' in app and "className: 'chip place map-link'" in app, 'v1.7.1: 장소 지도 보기·카카오맵 링크 유지(v1.8.65: 📍 칩이 지도 버튼)')
-ok('map-info-link' in app and '지도에서 보기' in app, 'v1.7.1: 말풍선 카카오맵 링크·지도에서 보기 유지')
+ok('지도에서 보기' in app, 'v1.7.1: 📍 지도에서 보기 유지(v1.8.90: 말풍선 대신 아래 카드)')
 ok('it.place = pl' in core and 'placeLink' in core, 'v1.7.1: core의 place/placeLink 유지')
 ok('it.link = safeLink(raw.link)' in core, 'v1.7.1: core는 기존 link 데이터 정규화 유지(호환)')
 ok('link: safe' not in app and 'link: safeLink' not in app and "link: ''" not in app, 'v1.7.1: 새 계획은 link를 저장하지 않음')

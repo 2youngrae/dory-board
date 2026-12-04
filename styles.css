@@ -291,6 +291,7 @@ a { color: var(--accent); }
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
+  text-align: left; /* v1.8.87: 배지는 <button>이라 글자가 가운데로 갔다 → 짧은 글자도 왼쪽 끝에서 멈추고 끝까지 빠져나가게 */
 }
 .sum-chip .sum-text {
   display: inline-block;
@@ -561,6 +562,16 @@ main {
 }
 .chip.owner-모고도리 { background: #e8f0ff; color: #3c62a8; border-color: transparent; }
 .chip.owner-도리 { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+/* v1.8.89: '둘 다' 할 일 — 담당 칩과 사람별 완료 칩(✅ 모고도리 20:05 · 도리 아직) */
+.chip.owner-both { background: #f1e8ff; color: #7a4cc2; border-color: transparent; }
+.chip.both-done { background: #e6f6ec; color: #2f8a55; border-color: transparent; }
+.chip.both-wait { background: transparent; color: var(--muted); border-style: dashed; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .chip.owner-both { background: #2f2445; color: #c6a8f0; }
+  :root:not([data-theme="light"]) .chip.both-done { background: #1d3527; color: #8fd3a8; }
+}
+:root[data-theme="dark"] .chip.owner-both { background: #2f2445; color: #c6a8f0; }
+:root[data-theme="dark"] .chip.both-done { background: #1d3527; color: #8fd3a8; }
 .chip.owner-아무나 { background: var(--surface-2); color: var(--muted); }
 .chip.ok { background: var(--ok-soft); color: var(--ok); border-color: transparent; }
 /* 예약 알림 칩(v1.8): ⏰ 11/29 21:00 · 모고도리 */
@@ -584,6 +595,8 @@ main {
 .remind-row { display: flex; align-items: center; gap: 8px; }
 .remind-row .remind-label { flex: 0 0 auto; }
 .remind-row input[type="datetime-local"] { flex: 1 1 auto; min-width: 0; }
+.remind-row .remind-clear { flex: 0 0 auto; } /* v1.8.88: 미리 채운 알림 빼기 */
+.remind-row .remind-clear[hidden] { display: none; }
 .remind-label { font-size: 12px; font-weight: 700; color: var(--muted); white-space: nowrap; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .chip.owner-모고도리 { background: #22304a; color: #9db9ea; }
@@ -2001,62 +2014,115 @@ body.chat-typing main { padding-bottom: calc(var(--sab) + 8px); }
 }
 .place-chip-clear:active { color: var(--danger); background: var(--surface-2); }
 
-/* ---------- 데이트 지도 ---------- */
-.map-panel { margin: 0 0 10px; }
-.map-wrap { margin-top: 8px; }
+/* ---------- 데이트 지도 (v1.8.90: 전체 화면 시트) ----------
+   지도가 화면 전체, 위에 닫기·필터, 아래에 옆으로 넘기는 카드 줄. 탭바(30)·수정 시트(41) 위, 토스트(60) 아래. */
+.chip.place { display: inline-block; max-width: 62%; overflow: hidden; text-overflow: ellipsis; }
+.map-sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: var(--bg);
+  overscroll-behavior: contain;
+  animation: map-sheet-in .24s cubic-bezier(.3, .9, .3, 1);
+}
+.map-sheet[hidden] { display: none; }
+@keyframes map-sheet-in { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+.map-canvas { position: absolute; inset: 0; background: var(--surface-2); }
+.map-top {
+  position: absolute; left: 0; right: 0; top: 0; z-index: 3;
+  padding: calc(10px + var(--sat)) 14px 14px;
+  background: linear-gradient(var(--bg) 72%, transparent);
+  pointer-events: none;
+}
+.map-top > * { pointer-events: auto; }
+.map-top-row { display: flex; align-items: center; gap: 10px; }
+.map-top-row h2 { font-size: 18px; font-weight: 800; margin: 0; }
+.map-close { width: 38px; height: 38px; border-radius: 50%; background: var(--surface); border: 1px solid var(--line); font-size: 17px; }
+.map-count { margin-left: auto; font-size: 12px; color: var(--muted); }
+.map-filter { margin: 10px 0 0; }
 .map-status {
-  margin: 0 0 8px;
+  margin: 10px 0 0;
   padding: 12px;
   border: 1px dashed var(--line);
   border-radius: 12px;
-  background: var(--surface-2);
+  background: var(--surface);
   color: var(--muted);
   font-size: 12.5px;
   line-height: 1.55;
 }
-.map-canvas {
-  width: 100%;
-  height: 260px;
-  border: 1px solid var(--line);
-  border-radius: 14px;
-  overflow: hidden;
-  background: var(--surface-2);
+.map-locate {
+  position: absolute; right: 14px; z-index: 3;
+  bottom: calc(196px + var(--sab));
+  width: 42px; height: 42px; border-radius: 50%;
+  border: 0; background: #fff; color: #2c2226; font-size: 19px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, .18);
 }
-.map-card { margin-top: 8px; }
-.map-card-body {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+/* 핀(카카오 사용자 정의 오버레이) — 지도 위라 밝은 색 고정 */
+.map-pin {
+  display: flex; flex-direction: column; align-items: center;
+  border: 0; background: none; padding: 0; cursor: pointer;
+  font: inherit; -webkit-tap-highlight-color: transparent;
+}
+.map-pin b {
+  display: grid; place-items: center;
+  width: 30px; height: 30px;
+  border-radius: 50% 50% 50% 0; transform: rotate(-45deg);
+  background: #e8556d; border: 2px solid #fff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .25);
+  transition: width .18s var(--spring, ease), height .18s var(--spring, ease), background .18s;
+}
+.map-pin b i { transform: rotate(45deg); font-style: normal; color: #fff; font-size: 13px; font-weight: 800; }
+.map-pin.done b { background: #a9a0a3; }
+.map-pin em {
+  margin-top: 4px; font-style: normal; font-size: 11px; font-weight: 700; color: #2c2226;
+  background: rgba(255, 255, 255, .94); padding: 2px 6px; border-radius: 6px; white-space: nowrap;
+  max-width: 120px; overflow: hidden; text-overflow: ellipsis;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .12);
+}
+.map-pin.done em { color: #8d7f84; }
+.map-pin.sel b { width: 40px; height: 40px; background: #d63c58; }
+.map-pin.done.sel b { background: #8d7f84; }
+.map-pin.sel b i { font-size: 16px; }
+.map-me {
+  width: 16px; height: 16px; border-radius: 50%;
+  background: #3b82f6; border: 3px solid #fff;
+  box-shadow: 0 0 0 6px rgba(59, 130, 246, .22);
+}
+/* 아래 카드 줄: 옆으로 넘기기(한 장씩 멈춤) */
+.map-cards {
+  position: absolute; left: 0; right: 0; z-index: 3;
+  bottom: calc(14px + var(--sab));
+  display: flex; gap: 10px;
+  padding: 6px 16px 8px;
+  overflow-x: auto; overflow-y: hidden;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+}
+.map-cards::-webkit-scrollbar { display: none; }
+.map-cards[hidden] { display: none; }
+.map-card {
+  flex: 0 0 calc(100% - 52px); max-width: 340px;
+  scroll-snap-align: start; scroll-margin-left: 16px;
   background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  padding: 10px 12px;
-  box-shadow: var(--shadow);
+  border: 2px solid transparent;
+  border-radius: 16px;
+  padding: 12px 14px;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .16);
   font-size: 12.5px;
+  min-width: 0;
 }
-.map-card-name { font-weight: 700; }
-.map-card-addr { color: var(--muted); overflow-wrap: anywhere; }
-.map-card-body .btn { margin-left: auto; }
-.chip.place { display: inline-block; max-width: 62%; overflow: hidden; text-overflow: ellipsis; }
-
-/* 카카오맵 인포윈도우 안의 카드(지도 위에 얹히므로 밝은 색 고정) */
-.map-info {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  padding: 9px 11px;
-  min-width: 170px;
-  max-width: 240px;
-  font-size: 12px;
-  line-height: 1.4;
-  color: #2c2226;
-  background: #ffffff;
-}
-.map-info-name { font-size: 13px; font-weight: 800; }
-.map-info-addr { color: #8d7f84; font-size: 11.5px; overflow-wrap: anywhere; }
-.map-info-state { font-size: 11px; font-weight: 700; color: #2f9e6f; }
-.map-info-link { font-size: 11.5px; font-weight: 700; color: #e8556d; text-decoration: none; }
+.map-card.sel { border-color: var(--accent-2); }
+.map-card.empty { flex-basis: calc(100% - 32px); }
+.map-card-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.map-card-name { font-size: 15px; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.map-card .chip.gray { background: var(--surface-2); color: var(--muted); border-color: transparent; }
+.map-card-place { margin-top: 6px; color: var(--muted); display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.map-card-place .i { flex: 0 0 auto; width: 14px; height: 14px; }
+.map-card-meta { margin-top: 6px; display: flex; gap: 6px; flex-wrap: wrap; }
+.map-card-meta span { background: var(--surface-2); padding: 3px 8px; border-radius: 8px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.map-card-btns { margin-top: 10px; display: flex; gap: 6px; }
+.map-card-btns .btn { flex: 1 1 0; justify-content: center; text-align: center; text-decoration: none; }
 
 /* ---------- 설치 배너 ---------- */
 .install-banner {

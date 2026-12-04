@@ -209,11 +209,23 @@ async function sendOne(sub: Sub, payload: string): Promise<{ id: string; status:
 type BoardItem = {
   id?: string; name?: string; memo?: string; done?: boolean; deleted?: boolean;
   remindAt?: string; remindTo?: string;
+  owner?: string; doneBy?: Record<string, { d?: boolean; t?: number }>;
 };
 type Due = {
   room: string; todo_id: string; title: string; memo: string;
   remind_at: string; remind_ms: number; target_user: string;
 };
+
+/* v1.8.89: 담당 '둘 다' 할 일에서 알림 받을 사람. 받을 사람이 모두 끝냈으면 ''(보내지 않음). */
+function bothTarget(raw: BoardItem): string {
+  const rt = String(raw.remindTo || '모두').slice(0, 20) || '모두';
+  if (raw.owner !== '둘 다') return rt;
+  const by = (raw.doneBy && typeof raw.doneBy === 'object') ? raw.doneBy : {};
+  const mDone = by['모고도리']?.d === true, dDone = by['도리']?.d === true;
+  if (rt === '모두') return mDone && dDone ? '' : mDone ? '도리' : dDone ? '모고도리' : '모두';
+  if ((rt === '모고도리' && mDone) || (rt === '도리' && dDone)) return '';
+  return rt;
+}
 
 function serviceHeaders(extra?: Record<string, string>): Record<string, string> {
   const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
@@ -316,6 +328,9 @@ async function collectDueFromBoards(): Promise<Scan> {
     for (const raw of list as BoardItem[]) {
       if (!raw || typeof raw !== 'object') continue;
       if (raw.deleted || raw.done) continue;
+      // v1.8.89: '둘 다' 할 일은 이미 끝낸 사람을 빼고 보낸다(SQL dory_due_reminders 와 같은 규칙).
+      const target = bothTarget(raw);
+      if (!target) continue;
       const at = String(raw.remindAt || '').trim();
       if (!at) continue;
       const ms = Date.parse(at);
@@ -331,7 +346,7 @@ async function collectDueFromBoards(): Promise<Scan> {
         remind_at: new Date(ms).toISOString(),
         remind_ms: ms,
         // 알림 제목에 그대로 들어가므로 길이를 막아 둔다( payload가 커지지 않게).
-        target_user: String(raw.remindTo || '모두').slice(0, 20),
+        target_user: target,
       });
     }
   }

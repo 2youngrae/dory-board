@@ -480,7 +480,8 @@ var MP_LONG = CoupleBoardCore.sumMarqueePlan(84, 240, { move: 5000, hold: 1000 }
 var MP_ZERO = CoupleBoardCore.sumMarqueePlan(0, 240, { move: 5000, hold: 1000 });
 var MP_EDGE = CoupleBoardCore.sumMarqueePlan(84, 85, { move: 5000, hold: 1000 });
 """)
-check('marquee: 다 들어가면 흐르지 않음', run("MP_FIT.scroll"), False)
+check('v1.8.87 marquee: 다 들어가는 짧은 글자도 흐른다', run("MP_FIT.scroll + '|' + MP_FIT.fit"), 'true|true')
+check('v1.8.87 marquee: 짧은 글자는 빨리 들어와(약 60px/초) 오래 멈춤', run("[MP_FIT.enter + MP_FIT.out, MP_FIT.hold].join(',')"), '2400,3600')
 check('marquee: 다 들어가면 다음 항목까지 이동+정지', run("MP_FIT.total"), 6000)
 check('marquee: 넘치면 흐른다', run("MP_LONG.scroll"), True)
 check('marquee: 들어오는 시간 = 이동×보이는 폭/전체 폭',
@@ -491,7 +492,7 @@ check('marquee: 왼쪽 끝 정지 1초', run("MP_LONG.hold"), 1000)
 check('marquee: 한 바퀴 약 6초(이동 5초 + 정지 1초)', run("MP_LONG.total"), 6000)
 check('marquee: 들어오기 시작 거리 = 보이는 폭', run("MP_LONG.gap"), 84)
 check('marquee: 폭을 못 재면 흐르지 않음', run("MP_ZERO.scroll"), False)
-check('marquee: 1px 차이는 흐르지 않음(떨림 방지)', run("MP_EDGE.scroll"), False)
+check('v1.8.87 marquee: 1px 차이는 짧은 글자처럼(빨리 들어와 오래 멈춤)', run("MP_EDGE.scroll + '|' + MP_EDGE.fit"), 'true|true')
 check('marquee: 이동 시간 기본 5초·정지 1초', run("CoupleBoardCore.sumMarqueePlan(80, 400).total"), 6000)
 
 # --- v1.8.10: datetime-local(초 없는 값) 해석 + 날짜 키 정규화 ---
@@ -1125,6 +1126,49 @@ check('음력 미리보기: 반복 아님은 그 해', run("JSON.stringify(Coupl
 check('음력 미리보기: 날짜가 비면 null', run("CoupleBoardCore.lunarPreview('',true,false,'2026-12-02')"), None)
 check('음력: 화면 글자', run("CoupleBoardCore.lunarLabel('2025-06-01',true)"), '윤6.1')
 
+
+# ---- v1.8.88: 반복 할 일 알림 기본 날짜 ----
+# 2026-12-07(월) 10:00, 2026-12-11(금) 08:00·10:00 (한국 시각)
+_MON = "new Date(2026,11,7,10,0).getTime()"
+_FRI8 = "new Date(2026,11,11,8,0).getTime()"
+_FRI10 = "new Date(2026,11,11,10,0).getTime()"
+check('알림 기본: 월요일에 매주 금 → 이번 주 금 09:00', run("CoupleBoardCore.repeatRemindDefault({freq:'weekly',days:[5]},'',%s)" % _MON), '2026-12-11T09:00')
+check('알림 기본: 금요일 8시 → 오늘 09:00', run("CoupleBoardCore.repeatRemindDefault({freq:'weekly',days:[5]},'',%s)" % _FRI8), '2026-12-11T09:00')
+check('알림 기본: 금요일 10시 → 다음 주 금', run("CoupleBoardCore.repeatRemindDefault({freq:'weekly',days:[5]},'',%s)" % _FRI10), '2026-12-18T09:00')
+check('알림 기본: 시각을 주면 그 시각으로(오늘 안 지났으면 오늘)', run("CoupleBoardCore.repeatRemindDefault({freq:'weekly',days:[5]},'21:30',%s)" % _FRI10), '2026-12-11T21:30')
+check('알림 기본: 매주 화·금이면 더 가까운 화', run("CoupleBoardCore.repeatRemindDefault({freq:'weekly',days:[2,5]},'',%s)" % _MON), '2026-12-08T09:00')
+check('알림 기본: 매달 15일 → 이번 달 15일', run("CoupleBoardCore.repeatRemindDefault({freq:'monthly',day:15},'',%s)" % _MON), '2026-12-15T09:00')
+check('알림 기본: 매달 3일이 지났으면 다음 달', run("CoupleBoardCore.repeatRemindDefault({freq:'monthly',day:3},'',%s)" % _MON), '2027-01-03T09:00')
+check('알림 기본: 매달 31일 → 2월은 말일', run("CoupleBoardCore.repeatRemindDefault({freq:'monthly',day:31},'',new Date(2027,1,3).getTime())"), '2027-02-28T09:00')
+check('알림 기본: 매일 10시 → 내일 09:00', run("CoupleBoardCore.repeatRemindDefault({freq:'daily'},'',%s)" % _MON), '2026-12-08T09:00')
+check('알림 기본: 반복 없으면 빈 값', run("CoupleBoardCore.repeatRemindDefault(null,'',%s)" % _MON), '')
+
+# ---- v1.8.89: 담당 '둘 다' — 사람별 완료 ----
+_B = "{ id: 'v1', name: '비타민', owner: '둘 다', createdAt: 1, updatedAt: %d, doneBy: %s }"
+check("둘 다: 담당 목록에 있음", run("CoupleBoardCore.OWNERS.indexOf('둘 다') >= 0"), True)
+check("둘 다: 한 사람만 끝내면 전체 미완료", run("CoupleBoardCore.normalizeBoard({ shopping: [" + _B % (10, "{ '모고도리': { d: true, t: 10 } }") + "] }).shopping[0].done"), False)
+check("둘 다: 두 사람 다 끝내면 전체 완료", run("CoupleBoardCore.normalizeBoard({ shopping: [" + _B % (10, "{ '모고도리': { d: true, t: 10 }, '도리': { d: true, t: 11 } }") + "] }).shopping[0].done"), True)
+check("둘 다: 동시에 따로 완료해도 병합하면 둘 다 남아 전체 완료",
+      run("(function(){ var a = { shopping: [" + _B % (20, "{ '모고도리': { d: true, t: 20 } }") + "] }, b = { shopping: [" + _B % (21, "{ '도리': { d: true, t: 21 } }") + "] };"
+          " var m = CoupleBoardCore.mergeBoards(a, b, 1000).shopping[0]; return m.done + '|' + m.doneBy['모고도리'].d + '|' + m.doneBy['도리'].d; })()"), 'true|true|true')
+check("둘 다: 늦게 한 취소가 예전 완료를 이김(되살아나지 않음)",
+      run("(function(){ var a = { shopping: [" + _B % (20, "{ '도리': { d: true, t: 20 } }") + "] }, b = { shopping: [" + _B % (30, "{ '도리': { d: false, t: 30 } }") + "] };"
+          " return CoupleBoardCore.mergeBoards(b, a, 1000).shopping[0].doneBy['도리'].d; })()"), False)
+check("둘 다: 다른 담당으로 바꾸면 사람별 기록은 버림",
+      run("'doneBy' in CoupleBoardCore.normalizeBoard({ shopping: [{ id: 'v2', name: 'x', owner: '도리', doneBy: { '도리': { d: true, t: 5 } }, createdAt: 1, updatedAt: 1 }] }).shopping[0]"), False)
+check("둘 다: doneFor는 사람 기준",
+      run("(function(){ var it = CoupleBoardCore.normalizeBoard({ shopping: [" + _B % (10, "{ '모고도리': { d: true, t: 10 } }") + "] }).shopping[0];"
+          " return CoupleBoardCore.doneFor(it, '모고도리') + '|' + CoupleBoardCore.doneFor(it, '도리'); })()"), 'true|false')
+check("둘 다: 사람 기준 남은 개수",
+      run("(function(){ var b = { shopping: [" + _B % (10, "{ '모고도리': { d: true, t: 10 } }") + "] };"
+          " return CoupleBoardCore.tabCounts(b, '2026-12-04', { user: '모고도리' }).shopping + '|' + CoupleBoardCore.tabCounts(b, '2026-12-04', { user: '도리' }).shopping; })()"), '0|1')
+check("둘 다: 예전 방식으로 완료된 항목을 한 사람이 취소하면 상대 완료는 남김",
+      run("(function(){ var r = CoupleBoardCore.toggleDoneBy({ id: 'v3', owner: '둘 다', done: true, updatedAt: 50 }, '도리', 60);"
+          " return r.done + '|' + r.doneBy['모고도리'].d + '|' + r.doneBy['도리'].d; })()"), 'false|true|false')
+check("둘 다: 반복 다음 회차에는 사람별 기록을 넘기지 않음",
+      run("(function(){ var c = CoupleBoardCore.spawnNextRepeatTodo({ id: 'v4', name: '비타민', owner: '둘 다', repeat: { freq: 'daily' }, done: true,"
+          " doneBy: { '모고도리': { d: true, t: 5 }, '도리': { d: true, t: 6 } }, createdAt: 1, updatedAt: 6 }, Date.now());"
+          " return c.owner + '|' + ('doneBy' in c) + '|' + c.done; })()"), '둘 다|false|false')
 
 print()
 print(f"{len(fails)} failure(s)")

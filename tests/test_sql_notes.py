@@ -270,6 +270,25 @@ try:
 except ImportError:
     print('quickjs 없음 — 합치기 비교 건너뜀')
 
+# --- v1.8.89: 담당 '둘 다' 할 일의 예약 알림은 이미 끝낸 사람을 빼고 보낸다 ---
+_past = '2026-01-01T00:00:00.000Z'
+def _todo(i, **kw):
+    t = {'id': i, 'name': '비타민 ' + i, 'remindAt': _past, 'createdAt': NOW, 'updatedAt': NOW}
+    t.update(kw)
+    return t
+due_board = {'shopping': [
+    _todo('b1', owner='둘 다', remindTo='모두', doneBy={'모고도리': {'d': True, 't': NOW}}),
+    _todo('b2', owner='둘 다', remindTo='도리', doneBy={'도리': {'d': True, 't': NOW}}),
+    _todo('b3', owner='둘 다', remindTo='모두'),
+    _todo('b4', owner='아무나', remindTo='모두'),
+    _todo('b5', owner='둘 다', remindTo='모두', done=True, doneBy={'모고도리': {'d': True, 't': NOW}, '도리': {'d': True, 't': NOW}}),
+    _todo('b6', owner='둘 다', remindTo='모두', doneBy={'도리': {'d': False, 't': NOW}, '모고도리': {'d': True, 't': NOW}}),
+    _todo('b7', owner='둘 다', remindTo='모고도리', doneBy={'도리': {'d': True, 't': NOW}}),
+], 'plans': [], 'anniversaries': [], 'notes': []}
+run(f"insert into couple_board(room, data) values ('due-room', {J(due_board)}) on conflict (room) do update set data = excluded.data;")
+due = run("select todo_id || '=' || target_user from dory_due_reminders(now(), 100) where room = 'due-room' order by todo_id;").split('\n')
+ok(due == ['b1=도리', 'b3=모두', 'b4=모두', 'b6=도리', 'b7=모고도리'], "v1.8.89 '둘 다' 알림: 끝낸 사람 빼고 남은 사람에게만 " + ','.join(due))
+
 fails = [n for c, n in results if not c]
 print(f'\n{len(results)} checks, {len(fails)} failure(s)')
 sys.exit(1 if fails else 0)
