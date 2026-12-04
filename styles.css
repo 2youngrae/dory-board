@@ -2502,3 +2502,63 @@ textarea.one-line,
 .admin-room-tag.ok { color: var(--muted); }
 .admin-room-tag.blocked { color: var(--danger); }
 .admin-room[data-blocked="true"] { opacity: .85; border-style: dashed; }
+
+/* ---------- v1.8.85: 통통 튀는 움직임 ----------
+   스프링 곡선(끝에서 살짝 넘쳤다 돌아옴)으로 바꾼다. 움직임 줄이기(prefers-reduced-motion)면
+   위쪽 전역 규칙이 모든 animation·transition을 끈다. */
+:root { --spring: cubic-bezier(.3, 1.45, .5, 1); --spring-soft: cubic-bezier(.3, 1.25, .5, 1); }
+
+/* 탭 화면: 옆에서 들어와 살짝 지나쳤다가 제자리로 */
+.view[data-enter="next"] { animation: view-next-b .38s var(--spring-soft); }
+.view[data-enter="prev"] { animation: view-prev-b .38s var(--spring-soft); }
+@keyframes view-next-b { from { opacity: 0; transform: translateX(26px) scale(.985); } 40% { opacity: 1; } to { opacity: 1; transform: none; } }
+@keyframes view-prev-b { from { opacity: 0; transform: translateX(-26px) scale(.985); } 40% { opacity: 1; } to { opacity: 1; transform: none; } }
+.tabbar button:active .ico { transform: scale(.84); }
+.tabbar button .ico { transition: background .2s, transform .28s var(--spring); }
+
+/* 버튼·배지 누르면 쫀득하게 눌렸다 튀어 오름 */
+.btn { transition: background .15s, border-color .15s, color .15s, transform .26s var(--spring); }
+.btn:active { transform: scale(.94); transition-duration: .08s; }
+.chat-composer .btn.send:active { transform: scale(.86) rotate(-6deg); }
+.sum-chip { transition: transform .3s var(--spring); }
+.sum-chip:active { transform: scale(.9); transition-duration: .08s; }
+/* 상단 배지 글자: 오른쪽에서 들어와 왼쪽 끝에서 '통' 멈춘다 */
+.sum-chip .sum-text.sum-enter { animation-timing-function: cubic-bezier(.25, 1.12, .55, 1); }
+
+/* 체크: 더 크게 튀고 살짝 돈다 */
+.just-toggled .check[aria-pressed="true"] { animation: check-pop-b .5s var(--spring); }
+@keyframes check-pop-b {
+  0% { transform: scale(.5) rotate(-20deg); }
+  55% { transform: scale(1.3) rotate(8deg); }
+  100% { transform: none; }
+}
+/* 완료할 때 터지는 하트·별 조각(app.js popBurst) */
+.pop-burst { position: fixed; z-index: 95; width: 0; height: 0; pointer-events: none; }
+.pop-bit {
+  position: absolute; left: 0; top: 0;
+  font-size: 12px; line-height: 1; font-weight: 800;
+  color: var(--accent);
+  transform: translate(-50%, -50%) scale(.2);
+  opacity: 0;
+}
+.pop-bit[data-i="1"] { color: var(--warn); font-size: 10px; }
+.pop-bit[data-i="2"] { color: var(--ok); font-size: 9px; }
+
+/* 채팅: 말풍선이 작게 시작해 톡 부풀었다 자리 잡음(내 것은 오른쪽 아래, 상대는 왼쪽 아래에서) */
+.msg.msg-in { animation: msg-pop .42s var(--spring); }
+@keyframes msg-pop {
+  0% { opacity: 0; transform: translateY(14px) scale(.6); }
+  45% { opacity: 1; }
+  100% { opacity: 1; transform: none; }
+}
+.react-chip { transition: transform .26s var(--spring); }
+.react-chip:active { transform: scale(.85); transition-duration: .08s; }
+.react-pick { transition: transform .26s var(--spring); }
+.react-pick:active { transform: scale(.8); transition-duration: .08s; }
+
+/* 확인 창·메뉴도 통 튀며 열림 */
+.confirm-card { animation: confirm-pop-b .36s var(--spring-soft) both; }
+@keyframes confirm-pop-b { from { opacity: 0; transform: scale(.82) translateY(10px); } 40% { opacity: 1; } to { opacity: 1; transform: none; } }
+.msg-menu { animation: menu-pop-b .28s var(--spring); }
+.photo-menu:not([hidden]) { animation: menu-pop-b .26s var(--spring); }
+@keyframes menu-pop-b { from { opacity: 0; transform: scale(.8); } 50% { opacity: 1; } to { opacity: 1; transform: none; } }

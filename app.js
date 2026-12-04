@@ -22,7 +22,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.8.84';
+  var APP_VERSION = 'v1.8.85';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -3522,7 +3522,9 @@
       count++;
     });
     enters.forEach(function (el) {
-      el.animate([{ opacity: 0, transform: 'translateY(-8px) scale(.98)' }, { opacity: 1, transform: 'none' }], { duration: 260, easing: ease });
+      // v1.8.85: 새 항목은 위에서 톡 떨어져 살짝 튀며 자리 잡는다
+      el.animate([{ opacity: 0, transform: 'translateY(-14px) scale(.9)' }, { opacity: 1, transform: 'translateY(2px) scale(1.02)', offset: 0.6 }, { opacity: 1, transform: 'none' }],
+        { duration: 420, easing: 'cubic-bezier(.3, 1.3, .5, 1)' });
       count++;
     });
     var boxRect = box.getBoundingClientRect();
@@ -3566,6 +3568,59 @@
     el.classList.add(cls);
     setTimeout(function () { el.classList.remove(cls); }, ms || 600);
   }
+
+  /* ---- v1.8.85: 통통 튀는 움직임 ----
+     작은 하트·별 조각이 요소 가운데에서 톡 터진다(할 일·데이트 완료).
+     목록이 다시 그려져도 남도록 body에 고정 위치로 붙였다가 0.7초 뒤 지운다. 움직임 줄이기면 하지 않는다. */
+  var POP_BITS = ['♥', '✦', '♥', '•', '♥', '✦'];
+  function popBurst(el) {
+    if (!el || !motionOK() || typeof el.getBoundingClientRect !== 'function' || !document.body) return false;
+    var r = el.getBoundingClientRect();
+    if (!r.width && !r.height) return false;
+    var box = document.createElement('div');
+    box.className = 'pop-burst';
+    box.setAttribute('aria-hidden', 'true');
+    box.style.left = (r.left + r.width / 2) + 'px';
+    box.style.top = (r.top + r.height / 2) + 'px';
+    document.body.appendChild(box);
+    var n = POP_BITS.length;
+    for (var i = 0; i < n; i++) {
+      var bit = document.createElement('span');
+      bit.className = 'pop-bit';
+      bit.setAttribute('data-i', String(i % 3));
+      bit.textContent = POP_BITS[i];
+      box.appendChild(bit);
+      var ang = (Math.PI * 2 * i) / n - Math.PI / 2 + (i % 2 ? 0.25 : -0.1);
+      var dist = 20 + (i % 3) * 6;
+      var x = Math.cos(ang) * dist, y = Math.sin(ang) * dist;
+      if (typeof bit.animate === 'function') {
+        bit.animate([
+          { transform: 'translate(-50%, -50%) scale(.2)', opacity: 0 },
+          { transform: 'translate(calc(-50% + ' + (x * 0.7) + 'px), calc(-50% + ' + (y * 0.7) + 'px)) scale(1.15)', opacity: 1, offset: 0.45 },
+          { transform: 'translate(calc(-50% + ' + x + 'px), calc(-50% + ' + (y + 6) + 'px)) scale(.6)', opacity: 0 }
+        ], { duration: 560, easing: 'cubic-bezier(.2, .8, .3, 1)', fill: 'forwards' });
+      }
+    }
+    setTimeout(function () { if (box.parentNode) box.parentNode.removeChild(box); }, 700);
+    return true;
+  }
+  /* 목록에서 그 항목의 체크 동그라미를 찾는다(id를 선택자에 넣지 않고 속성으로 비교). */
+  function itemCheckEl(id) {
+    var els = document.querySelectorAll ? document.querySelectorAll('[data-item]') : [];
+    for (var i = 0; i < els.length; i++) {
+      if (els[i].getAttribute('data-item') === String(id) && !els[i].classList.contains('list-ghost')) {
+        return (els[i].querySelector && els[i].querySelector('.check')) || els[i];
+      }
+    }
+    return null;
+  }
+  /* 요소를 통! 하고 튀긴다(Web Animations). 지원하지 않거나 움직임 줄이기면 아무것도 안 한다. */
+  function boing(el, frames, ms) {
+    if (!el || !motionOK() || typeof el.animate !== 'function') return false;
+    try { el.animate(frames, { duration: ms || 420, easing: 'cubic-bezier(.3, 1.5, .5, 1)' }); return true; } catch (e) { return false; }
+  }
+  var BOING_POP = [{ transform: 'scale(.55)' }, { transform: 'scale(1.22)', offset: 0.55 }, { transform: 'scale(1)' }];
+  var BOING_HOP = [{ transform: 'translateY(0) scale(1)' }, { transform: 'translateY(-3px) scale(1.05)', offset: 0.4 }, { transform: 'translateY(0) scale(1)' }];
 
   function setPressed(selector, attr, value) {
     Array.prototype.forEach.call(document.querySelectorAll(selector), function (b) {
@@ -3794,9 +3849,11 @@
       return false;
     }
     var key = sec + '|' + (item.id || '') + '|' + (item.title || '') + '|' + (item.label || '');
+    var wasShown = !el.hidden && !!el.getAttribute('data-sum-key');
     el.hidden = false;
     if (el.getAttribute('data-sum-key') === key) return false; // 같은 항목 → 그대로
     el.setAttribute('data-sum-key', key);
+    if (wasShown) setTimeout(function () { boing(el.querySelector && el.querySelector('.sum-icon'), BOING_POP, 480); }, 0); // v1.8.85: 다음 항목이면 아이콘이 통
     el.textContent = '';
     var ic = document.createElement('span');
     ic.className = 'sum-icon';
@@ -4064,6 +4121,7 @@
     it.done = !it.done;
     it.updatedAt = Date.now();
     markToggled(id); // v1.8.76: 체크 움직임
+    if (it.done) popBurst(itemCheckEl(id)); // v1.8.85: 완료하면 하트가 톡
     // v1.8.22: 반복 항목을 완료하면 같은 내용의 다음 회차를 미완료로 만든다.
     if (!wasDone && it.done) spawnRepeatNext(it, it.updatedAt);
     commit();
@@ -4232,6 +4290,7 @@
     it.done = !it.done;
     it.updatedAt = Date.now();
     markToggled(id); // v1.8.76
+    if (it.done) popBurst(itemCheckEl(id)); // v1.8.85
     commit();
   }
 
@@ -5042,6 +5101,19 @@
     paintNoteCount();
     if (!chatKeepScroll) scrollChatToEnd();
     return true;
+  }
+
+  /* v1.8.85: 방금 달린 반응 칩을 통 튀긴다. */
+  function popReactChip(id, emoji) {
+    var wraps = document.querySelectorAll ? document.querySelectorAll('.msg-react') : [];
+    for (var i = 0; i < wraps.length; i++) {
+      if (wraps[i].getAttribute('data-react-for') !== String(id)) continue;
+      var chips = wraps[i].querySelectorAll('.react-chip');
+      for (var j = 0; j < chips.length; j++) {
+        if (chips[j].getAttribute('data-emoji') === emoji) return boing(chips[j], BOING_POP, 460);
+      }
+    }
+    return false;
   }
 
   /* v1.8.76: 새로 붙는 말풍선에 '올라오며 나타나기'를 건다(CSS .msg-in, 움직임 줄이기면 CSS가 끈다). */
@@ -6169,6 +6241,7 @@
     rtBroadcast('react', { user: cfg.user, id: id, reactions: reactions, updatedAt: nowRe, sentAt: Date.now() });
     // v1.8.28: 반응은 상대가 바로 보아야 하는 변경 — 900ms를 기다리지 않고 바로 올린다.
     paintNoteReactions(next);
+    if (after) popReactChip(id, after); // v1.8.85
     commit({ immediate: true, light: true });
     if (after && after !== before) notifyReaction(next, after);
     return true;
@@ -9249,6 +9322,8 @@
     /* v1.8.32: 그 쪽지의 반응 칸만 다시 그린다(목록·네 탭 다시 그리기 없음).
        반응만 바뀌었으므로 대화 위치는 그대로 둔다. */
     if (!paintNoteReactions(next)) renderNotes();
+    var peerRx = C.reactionOf(next, String(data.user || ''));
+    if (peerRx && peerRx !== C.reactionOf(it, String(data.user || ''))) popReactChip(id, peerRx); // v1.8.85
     if (ui.reactOpen === id) afterPickerRender(id);
     renderBadges();
     perfRecvShown(perfRecv); // v1.8.32: D(수신 → 화면 표시)
@@ -10329,6 +10404,10 @@
     }
     Array.prototype.forEach.call(document.querySelectorAll('[data-tab]'), function (b) {
       var on = b.getAttribute('data-tab') === tab;
+      // v1.8.85: 새로 고른 탭의 아이콘이 통! 튄다(같은 탭을 다시 누르면 그대로)
+      if (on && prevTab !== tab && !b.classList.contains('active') && b.parentNode && b.parentNode.classList && b.parentNode.classList.contains('tabbar')) {
+        boing(b.querySelector && b.querySelector('.ico'), [{ transform: 'scale(.7) translateY(2px)' }, { transform: 'scale(1.18) translateY(-3px)', offset: 0.5 }, { transform: 'none' }], 460);
+      }
       b.classList.toggle('active', on);
       if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
       // v1.8.34: 탭패널의 활성 표시도 함께 맞춘다(설정 포함 모든 탭).
@@ -11846,6 +11925,8 @@
       syncState: function () { return sync.state; },
       /* v1.8.12: 동기화 점증 확인(updated_at만 보기) 점검용 */
       // v1.8.79: 채팅 따로 주고받기
+      // v1.8.85: 통통 튀는 움직임
+      motion: { burst: popBurst, boing: boing, react: popReactChip, ok: motionOK },
       // v1.8.81: 관리자
       admin: {
         state: function () { return { shown: admin.shown, hasKey: !!admin.key, rooms: admin.rooms.length, viewRoom: admin.viewRoom, allowed: admin.allowed ? admin.allowed.slice() : null }; },

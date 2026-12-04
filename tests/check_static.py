@@ -3217,6 +3217,10 @@ ok("JSON.stringify(boardForServer())" in app, 'v1.8.80 app: 보드 크기는 서
 ok('id="adminSection" hidden' in html and 'id="adminView"' in html, 'v1.8.81 html: 관리자 칸은 숨겨진 채로 시작')
 ok('var ADMIN_TAPS = 7;' in app and "p_confirm: room" in app, 'v1.8.81 app: 내 버전 7번 누르기·지울 때 방 이름 확인')
 ok('create table if not exists public.dory_admin' in sql and 'grant execute on function public.dory_admin_auth' not in sql, 'v1.8.81 sql: 관리자 문구는 해시로만, 인증 함수는 직접 못 부름')
+# v1.8.85: 통통 튀는 움직임
+ok('function popBurst(' in app and 'if (it.done) popBurst(itemCheckEl(id));' in app and 'popReactChip(id, after)' in app, 'v1.8.85 app: 완료 하트 터짐·반응 칩 튀기기')
+ok('--spring: cubic-bezier(.3, 1.45, .5, 1)' in css and '.pop-burst' in css and '@keyframes msg-pop' in css, 'v1.8.85 css: 스프링 곡선·하트 조각·말풍선 팝')
+ok('* { animation: none !important; transition: none !important; }' in css and 'if (!el || !motionOK()' in app, 'v1.8.85: 움직임 줄이기면 모두 끔')
 # v1.8.82: 허용한 방만 쓰기
 _up82 = (ROOT / 'supabase/functions/upload-photo/index.ts').read_text()
 ok(all(f'create trigger trg_dory_room_guard before insert or update on public.{t}' in sql for t in
