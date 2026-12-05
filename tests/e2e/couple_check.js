@@ -1,5 +1,6 @@
 const { chromium } = require('playwright'); const http = require('http'), fs = require('fs'), path = require('path');
 // 도트 캐릭터 점검(v1.9.6): 머리줄·빈 채팅 무대, 걷기·손잡기·반응·누르기, 가려지면 멈춤, 동작 줄이기.
+// v1.9.12: 세밀한 도트(27×34칸)·둘이 알아서 주고받는 말(말풍선 하나씩, 말하는 캐릭터를 따라감).
 // node tests/e2e/couple_check.js <저장소> <스크린샷 경로 앞부분>
 const ROOT = process.argv[2], OUT = process.argv[3];
 const srv = http.createServer((q, r) => { const u = q.url.split('?')[0]; const p = path.join(ROOT, decodeURIComponent(u)) + (u.endsWith('/') ? 'index.html' : '');
@@ -33,12 +34,37 @@ const res = []; const ok = (c, n, x) => { res.push(c); console.log((c ? 'ok   ' 
     // v1.9.8: 늘 상대 쪽을 본다(걷는 중에도) — 여러 순간을 찍어 보고, 그림의 눈 위치도 확인
     const looks = await A.pg.evaluate(() => { const s = CoupleBoardApp._debug.couple.top(); const out = []; for (let i = 0; i < 150; i++) { s.step(0.1); const st = s.state(); const [m, d] = st.chars; const near = Math.abs(d.x - m.x) <= 3; out.push(near || m.look === Math.sign(d.x - m.x), near || d.look === Math.sign(m.x - d.x), m.pose === 'walk' || d.pose === 'walk'); } return out; });
     ok(looks.filter((v, i) => i % 3 !== 2).every(Boolean) && looks.filter((v, i) => i % 3 === 2).some(Boolean), scheme + ' 걷는 중에도 늘 상대 쪽을 봄');
-    const eyes = await A.pg.evaluate(() => { const col = (who, look) => { const g = DoryCouple.paint(who, { pose: 'walk', frame: 1, look }); for (let x = 0; x < 16; x++) for (let y = 0; y < 20; y++) if (g[y][x] === '#2b2030') return x; return -1; }; return ['모고도리', '도리'].map(w => [col(w, -1), col(w, 0), col(w, 1)]); });
+    const eyes = await A.pg.evaluate(() => { const col = (who, look) => { const g = DoryCouple.paint(who, { pose: 'walk', frame: 1, look }); for (let x = 0; x < DoryCouple.GW; x++) for (let y = 0; y < DoryCouple.GH; y++) if (g[y][x] === DoryCouple.LOOK[who].e) return x; return -1; }; return ['모고도리', '도리'].map(w => [col(w, -1), col(w, 0), col(w, 1)]); });
     ok(eyes.every(([l, f, r]) => l < f && f < r), scheme + ' 그림: 왼쪽/앞/오른쪽 볼 때 눈 위치가 다름', JSON.stringify(eyes));
+    // v1.9.12: 둘이 알아서 이야기 — 번갈아 말하고, 말풍선은 한 번에 하나, 말하는 캐릭터 곁에 무대 안에
+    const tk = await A.pg.evaluate(() => {
+      const s = CoupleBoardApp._debug.couple.top(); const seen = []; let two = 0, outside = 0, far = 0, moved = 0, last = null;
+      for (let i = 0; i < 900; i++) {
+        s.step(0.05); const st = s.state(); const sp = st.chars.filter(c => c.say).concat(st.pet.say ? [Object.assign({ who: 'pet' }, st.pet)] : []);
+        if (sp.length > 1) two++;
+        sp.forEach(c => {
+          if (!seen.length || seen[seen.length - 1].say !== c.say || seen[seen.length - 1].who !== c.who) seen.push({ who: c.who, say: c.say });
+          const b = c.bub; if (!b) return;
+          if (b.x < -st.size.bl || b.y < -st.size.bt || b.x + b.w > st.size.cw + st.size.br + 0.5 || b.y + b.h > st.size.ch + 0.5) outside++;
+          const w = c.who === 'pet' ? 24 * st.size.q : st.size.w, cx = c.x + w / 2, bx = b.x + b.w / 2;
+          if (Math.abs(cx - bx) > b.w / 2 + w) far++;
+          if (last && last.who === c.who && last.say === c.say && last.cx !== cx && last.bx !== bx) moved++;
+          last = { who: c.who, say: c.say, cx, bx };
+        });
+      }
+      return { seen, two, outside, far, moved };
+    });
+    const pair = tk.seen.some((a, i) => i > 0 && a.who !== 'pet' && tk.seen[i - 1].who !== 'pet' && a.who !== tk.seen[i - 1].who);
+    ok(tk.seen.length >= 2 && pair, scheme + ' 걸어 다니며 둘이 번갈아 이야기', JSON.stringify(tk.seen));
+    ok(tk.two === 0 && tk.outside === 0 && tk.far === 0, scheme + ' 말풍선은 하나씩, 말하는 캐릭터 곁에, 무대 안에', JSON.stringify(tk));
+    const fol = await A.pg.evaluate(() => { const s = CoupleBoardApp._debug.couple.top(); s.talk(['오늘 뭐 먹을까?', '떡볶이!'], 0); s.step(0.1); const out = []; for (let i = 0; i < 12; i++) { const st = s.state(); const c = st.chars.find(k => k.say === '오늘 뭐 먹을까?'); if (c && c.bub) out.push([c.x, c.bub.x]); s.step(0.1); } return out; });
+    ok(fol.length >= 5 && (new Set(fol.map(v => v[0])).size === 1 || fol.every((v, i) => !i || Math.sign(v[0] - fol[i - 1][0]) === Math.sign(v[1] - fol[i - 1][1]) || v[1] === fol[i - 1][1])), scheme + ' 말풍선이 말하는 캐릭터를 따라 움직임', JSON.stringify(fol));
+    const cut = await A.pg.evaluate(() => { const s = CoupleBoardApp._debug.couple.top(); s.talk(['산책 갈래?', '좋아!'], 0); s.step(0.1); s.react('tap', '모고도리'); const a = s.state(); s.step(3); const b = s.state(); return { talk: a.talk, says: a.chars.map(c => c.say), later: b.chars.map(c => c.say) }; });
+    ok(cut.talk === 0 && cut.says[1] === '' && !cut.later.includes('좋아!'), scheme + ' 누르면 하던 이야기를 접고 반응 말풍선만', JSON.stringify(cut));
     // v1.9.8: 고슴도치 펫 — 주인을 따라다니고, 서 있으면 주인 쪽을 보고, 누르면 몸을 말고 폴짝
-    const follow = await A.pg.evaluate(() => { const s = CoupleBoardApp._debug.couple.top(); let walked = false, near = 0, n = 0; for (let i = 0; i < 200; i++) { s.step(0.1); const st = s.state(); if (st.pet.pose === 'walk') walked = true; const o = st.chars.find(c => c.who === st.pet.owner); n++; if (Math.abs((o.x + 16) - (st.pet.x + 14)) < 60) near++; } return { walked, ratio: near / n }; });
+    const follow = await A.pg.evaluate(() => { const s = CoupleBoardApp._debug.couple.top(); let walked = false, near = 0, n = 0; for (let i = 0; i < 200; i++) { s.step(0.1); const st = s.state(); if (st.pet.pose === 'walk') walked = true; const o = st.chars.find(c => c.who === st.pet.owner); n++; if (Math.abs((o.x + st.size.w / 2) - (st.pet.x + 12 * st.size.q)) < 60) near++; } return { walked, ratio: near / n }; });
     ok(follow.walked && follow.ratio > 0.6, scheme + ' 고슴도치가 주인을 졸졸 따라다님', JSON.stringify(follow));
-    const pt = await A.pg.evaluate(() => { const s = CoupleBoardApp._debug.couple.top(); s.step(1.5); const p = s.state().pet; const r = document.querySelector('#coupleTop canvas').getBoundingClientRect(); return { x: r.left + p.x + 14, y: r.bottom - 8 }; });
+    const pt = await A.pg.evaluate(() => { const s = CoupleBoardApp._debug.couple.top(); s.step(1.5); const p = s.state().pet; const r = document.querySelector('#coupleTop canvas').getBoundingClientRect(); return { x: r.left + p.x + 12 * s.state().size.q, y: r.bottom - 8 }; });
     await A.pg.touchscreen.tap(pt.x, pt.y); await sleep(60);
     const pp = await A.pg.evaluate(() => CoupleBoardApp._debug.couple.top().state().pet);
     ok(pp.pose === 'ball' && pp.jump > 0 && pp.say, scheme + ' 고슴도치를 누르면 몸 말고 폴짝 + 한마디', JSON.stringify(pp));
@@ -46,8 +72,11 @@ const res = []; const ok = (c, n, x) => { res.push(c); console.log((c ? 'ok   ' 
     // 손잡기
     const held = await A.pg.evaluate(() => { const s = CoupleBoardApp._debug.couple.top(); s.meet(); for (let i = 0; i < 200; i++) { s.step(0.1); if (s.state().mode === 'hold') return s.state(); } return s.state(); });
     ok(held.mode === 'hold' && held.chars.every(c => c.pose === 'hold') && held.hearts >= 1, scheme + ' 가운데서 만나 손잡고 하트', JSON.stringify(held));
+    // 손잡을 때 내민 손(피부색 칸)이 실제로 맞닿는지: 둘 사이 간격(칸)만큼 옮겨 겹쳐 봄
+    const touch = await A.pg.evaluate((held) => { const gap = Math.round((held.chars[1].x - held.chars[0].x) / held.size.q); const a = DoryCouple.paint('모고도리', { pose: 'hold', holdSide: 1, look: 1 }), d = DoryCouple.paint('도리', { pose: 'hold', holdSide: -1, look: -1 }); const sk = DoryCouple.LOOK['모고도리'].s; let n = 0; for (let y = 17; y < DoryCouple.GH; y++) for (let x = 0; x < DoryCouple.GW; x++) { const X = x - gap; if (a[y][x] === sk && X >= 0 && (d[y][X] === sk || (d[y][X + 1] === sk) || (X > 0 && d[y][X - 1] === sk))) n++; } return { gap, n }; }, held);
+    ok(touch.n > 0 && Math.abs(touch.gap - 20) <= 1, scheme + ' 손잡을 때 두 손이 맞닿음', JSON.stringify(touch));
     const petHold = await A.pg.evaluate(() => { const s = CoupleBoardApp._debug.couple.top(); s.step(2); return s.state(); });
-    ok(petHold.mode !== 'hold' || (petHold.pet.pose === 'happy' && Math.abs(petHold.pet.x + 14 - (petHold.chars[0].x + petHold.chars[1].x + 32) / 2) < 12), scheme + ' 손잡으면 고슴도치가 둘 사이 발치로', JSON.stringify(petHold.pet));
+    ok(petHold.mode !== 'hold' || (petHold.pet.pose === 'happy' && Math.abs(petHold.pet.x + 12 * petHold.size.q - (petHold.chars[0].x + petHold.chars[1].x + petHold.size.w) / 2) < 12), scheme + ' 손잡으면 고슴도치가 둘 사이 발치로', JSON.stringify(petHold.pet));
     await A.pg.screenshot({ path: OUT + '-' + scheme + '-top.png', clip: { x: 0, y: 0, width: 390, height: 90 } });
     // 할 일 완료 → 폴짝
     await A.pg.click('#view-shopping button.check');
@@ -56,7 +85,7 @@ const res = []; const ok = (c, n, x) => { res.push(c); console.log((c ? 'ok   ' 
     ok(dn.jump > 0 || ['해냈다!', '끝!', '잘했지?', '최고야!'].includes(dn.say), scheme + ' 할 일 완료 → 모고도리 폴짝', JSON.stringify(dn));
     // 누르기
     await sleep(1800);
-    const dori = await A.pg.evaluate(() => { const s = CoupleBoardApp._debug.couple.top(); const c = s.state().chars[1]; const r = document.querySelector('#coupleTop canvas').getBoundingClientRect(); return { x: r.left + c.x + 16, y: r.top + r.height - 34 }; }); // 머리 쪽(발치는 고슴도치 자리)
+    const dori = await A.pg.evaluate(() => { const s = CoupleBoardApp._debug.couple.top(); const c = s.state().chars[1]; const r = document.querySelector('#coupleTop canvas').getBoundingClientRect(); const st = s.state().size; return { x: r.left + c.x + st.w / 2, y: r.bottom - st.h * 0.85 }; }); // 머리 쪽(발치는 고슴도치 자리)
     await A.pg.touchscreen.tap(dori.x, dori.y); await sleep(80);
     const tp = await A.pg.evaluate(() => CoupleBoardApp._debug.couple.top().state().chars[1]);
     ok(tp.say && tp.jump > 0, scheme + ' 도리를 누르면 폴짝 + 한마디', JSON.stringify(tp));

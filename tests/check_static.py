@@ -845,6 +845,10 @@ ok("node2.classList.add('no-anim')" in app and 'function putBeforeTyping(box, no
 ok('.msg.typing.ty-anim { overflow: hidden; min-height: 0; flex: none;' in _css and '.msg.typing.no-anim { animation: none; }' in _css, 'v1.9.10 styles: 접힐 수 있게 min-height 0')
 # v1.9.11: 안드로이드 '뒤로 가기'로 키보드만 내렸을 때 탭바 복귀
 ok('function keyboardClosedWhileTyping()' in app and 'if (keyboardClosedWhileTyping()) return;' in app, 'v1.9.11 app: 키보드 닫힘 감지 → 입력칸 놓고 탭바 복귀')
+# v1.9.12: 사람 도트도 세밀하게·둘이 알아서 주고받는 말(말풍선은 겹친 캔버스, 말하는 캐릭터를 따라감)
+ok('var GW = 27, GH = 34;' in _cjs and 'var HOLD_GAP = 20;' in _cjs and 'MW = GW * Q; MH = GH * Q;' in _cjs, 'v1.9.12 couple.js: 사람 27×34칸·같은 작은 칸·손잡기 간격')
+ok('function updateTalk(dt)' in _cjs and 'var TALKS = [' in _cjs and 'talkQ = []; state.talkT = rnd(6, 10);' in _cjs, 'v1.9.12 couple.js: 둘이 주고받는 말·누르면 이야기 접기')
+ok("bcan.className = 'couple-bubbles';" in _cjs and '.couple-stage canvas.couple-bubbles { position: absolute; pointer-events: none;' in _css and "bleed: { l: 64, r: 10 }" in app, 'v1.9.12: 말풍선 캔버스(터치 통과·머리줄은 왼쪽으로 넘쳐 그림)')
 
 ok('create table if not exists public.push_photos' in sql, 'v1.8.9 schema: push_photos 표')
 ok('alter table public.push_photos enable row level security' in sql, 'v1.8.9 schema: push_photos RLS')

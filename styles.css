@@ -3127,6 +3127,8 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, *::-webkit-scrollbar { display
 .couple-stage { position: relative; flex: none; pointer-events: none; }
 .couple-stage canvas { display: block; pointer-events: auto; image-rendering: pixelated; image-rendering: crisp-edges; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
 .couple-stage-top { width: clamp(108px, 33vw, 190px); height: 52px; margin: -6px 0 -4px; }
+/* v1.9.12: 말풍선만 그리는 겹친 캔버스 — 무대 밖(왼쪽)으로 조금 넘쳐도 되고, 터치는 아래로 통과 */
+.couple-stage canvas.couple-bubbles { position: absolute; pointer-events: none; z-index: 1; }
 .couple-stage-chat { width: min(100%, 300px); height: 120px; margin: 0 auto 10px; }
 .empty .couple-stage-chat { display: block; }
 

@@ -22,7 +22,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.9.11';
+  var APP_VERSION = 'v1.9.12';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -12174,7 +12174,8 @@
   function coupleMountTop() {
     var el = $id('coupleTop');
     if (!el || cp.top || !root.DoryCouple) return;
-    try { cp.top = root.DoryCouple.mount(el, { scale: 2, me: cfg.user }); } catch (e) { cp.top = null; }
+    // v1.9.12: 머리 위 자리가 없어 말풍선은 무대 왼쪽으로 조금 넘쳐 그린다(bleed)
+    try { cp.top = root.DoryCouple.mount(el, { scale: 2, me: cfg.user, bleed: { l: 64, r: 10 } }); } catch (e) { cp.top = null; }
   }
   function coupleChatNode() {
     if (!root.DoryCouple || !root.document) return null;
