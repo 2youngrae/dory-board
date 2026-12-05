@@ -839,6 +839,10 @@ ok('function lookAt(c)' in _cjs and 'look: lookAt(c)' in _cjs and _cjs.count('sc
 ok('function paintPet(o)' in _cjs and 'function updatePet(dt, speed)' in _cjs and "api.react('tap', 'pet')" in _cjs, 'v1.9.8 couple.js: 고슴도치 펫(따라다님·누르기)')
 # v1.9.9: 고슴도치 세밀한 도트(사람보다 작은 칸, 기기 화소 정수)
 ok('var PW = 24, PH = 17;' in _cjs and 'QD = Math.max(1, Math.round(S * dpr * 0.6)); Q = QD / dpr;' in _cjs, 'v1.9.9 couple.js: 고슴도치 24×17칸·기기 화소 정수 칸')
+# v1.9.10: 상대 '입력 중' 말풍선 때문에 채팅이 떨리던 것
+ok('RT_TYPING_OFF_GRACE = 800' in app and 'function typingGrow(node, pin)' in app and 'function typingShrink(node)' in app, 'v1.9.10 app: 입력 그침 유예·자라고 접힘')
+ok("node2.classList.add('no-anim')" in app and 'function putBeforeTyping(box, node)' in app, 'v1.9.10 app: 다시 그릴 때 깜빡임 없음·새 말풍선은 입력 중 앞에')
+ok('.msg.typing.ty-anim { overflow: hidden; min-height: 0; flex: none;' in _css and '.msg.typing.no-anim { animation: none; }' in _css, 'v1.9.10 styles: 접힐 수 있게 min-height 0')
 
 ok('create table if not exists public.push_photos' in sql, 'v1.8.9 schema: push_photos 표')
 ok('alter table public.push_photos enable row level security' in sql, 'v1.8.9 schema: push_photos RLS')
@@ -1978,7 +1982,7 @@ for _needle, _label in [
     ("rt.typing.timer = setTimeout(function () {", "'입력 중' 유휴 타이머"),
     ("function rtOnPeerTyping(data) {", '상대 typing 처리'),
     ("function renderTypingBubble() {", '입력중 말풍선 그리기'),
-    ("box.appendChild(typingNode(rt.peer.user || OTHER[cfg.user] || ''));", '목록 맨 끝에 붙임'),
+    ("box.appendChild(node2);", '목록 맨 끝에 붙임'),
     ("(data && data.user) || ''", '보낸 사람 확인'),
     ("function peerNoteCount() {", '새 쪽지 도착 판단'),
     ("renderTypingBubble();", 'renderNotes에서 말풍선 유지'),

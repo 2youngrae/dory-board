@@ -22,7 +22,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.9.9';
+  var APP_VERSION = 'v1.9.10';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -5935,6 +5935,14 @@
 
   /* 채팅 탭에서 목록 끝에 말풍선 1개만 붙인다(붙였으면 true).
      목록의 말풍선은 한 번만 훑어(중복·마지막 날짜 확인) DOM 탐색을 줄인다. */
+  /* v1.9.10: 새 말풍선은 '입력 중' 말풍선(있으면) 앞에 붙인다 */
+  function putBeforeTyping(box, node) {
+    if (!node) return;
+    var ty = typingNodeNow();
+    if (ty && ty.parentNode === box && box.insertBefore) box.insertBefore(node, ty);
+    else box.appendChild(node);
+  }
+
   function appendNoteNode(it) {
     var box = $id('noteList');
     if (!box || !box.appendChild || !it) return false;
@@ -5947,8 +5955,9 @@
       if (nodes[i].getAttribute('data-note-id') === String(it.id)) return false; // 이미 있는 쪽지
     }
     if (!isNewestNote(it)) return false;                         // 순서를 지켜야 하면 전체 다시 그리기
-    if (chatDayKey(it.createdAt) !== lastDayKeyOf(nodes)) box.appendChild(chatDayNode(it));
-    box.appendChild(msgEnter(noteItemNode(it))); // v1.8.76
+    // v1.9.10: '입력 중' 말풍선이 떠 있으면 그 앞에 넣는다(늘 맨 끝은 '입력 중')
+    putBeforeTyping(box, chatDayKey(it.createdAt) !== lastDayKeyOf(nodes) ? chatDayNode(it) : null);
+    putBeforeTyping(box, msgEnter(noteItemNode(it))); // v1.8.76
     paintNoteCount();
     if (!chatKeepScroll) scrollChatToEnd();
     return true;
@@ -6351,8 +6360,9 @@
     }
     var it = pendingSendItem(entry);
     if (!isNewestNote(it)) return false;              // 순서를 지켜야 하면 전체 다시 그리기
-    if (chatDayKey(it.createdAt) !== lastDayKeyOf(nodes)) box.appendChild(chatDayNode(it));
-    box.appendChild(msgEnter(noteItemNode(it))); // v1.8.76
+    // v1.9.10: '입력 중' 말풍선이 떠 있으면 그 앞에 넣는다(늘 맨 끝은 '입력 중')
+    putBeforeTyping(box, chatDayKey(it.createdAt) !== lastDayKeyOf(nodes) ? chatDayNode(it) : null);
+    putBeforeTyping(box, msgEnter(noteItemNode(it))); // v1.8.76
     paintNoteCount();
     if (!chatKeepScroll) scrollChatToEnd();
     return true;
@@ -9872,6 +9882,7 @@
   var RT_TYPING_THROTTLE = 1200; // '입력 중' 신호를 보내는 최소 간격
   var RT_TYPING_IDLE = 3000;     // 이만큼 입력이 없으면 '입력 그침'을 보낸다
   var RT_TYPING_SHOW = 3500;     // 받은 '입력 중' 말풍선을 유지하는 시간
+  var RT_TYPING_OFF_GRACE = 800; // v1.9.10: '입력 그침'을 받고 말풍선을 접기까지 기다리는 시간
 
   var rt = {
     sock: null, state: 'off',        // off | connecting | joined
@@ -9879,7 +9890,7 @@
     joinPending: false,              // v1.8.32: phx_join을 보내고 응답을 기다리는 중
     hb: 0, retry: 0, retryTimer: 0, lastError: '',
     typing: { on: false, last: 0, timer: 0 },        // 내가 보내는 '입력 중'
-    peer: { on: false, user: '', timer: 0, notes: 0 }, // 받은 '입력 중' 말풍선
+    peer: { on: false, user: '', timer: 0, notes: 0, drawn: false }, // 받은 '입력 중' 말풍선(drawn: v1.9.10 이미 한 번 나타남)
     // v1.8.24: Phoenix Presence — 같은 채널에 붙어 있는 기기들의 상태(키 → metas 배열)
     presence: { map: {}, on: false, tracked: false, user: '' },
     queue: [],     // v1.8.56: 연결이 없을 때 보내려던 신호(다시 붙으면 보낸다)
@@ -10677,7 +10688,55 @@
   function typingNodeNow() {
     var box = $id('noteList');
     if (!box || !box.querySelector) return null;
-    return box.querySelector('.msg.typing');
+    // 접히며 사라지는 중인 것(data-leaving)은 빼고
+    var ns = box.querySelectorAll ? box.querySelectorAll('.msg.typing') : [];
+    for (var i = 0; i < ns.length; i++) if (!ns[i].getAttribute('data-leaving')) return ns[i];
+    return null;
+  }
+
+  /* v1.9.10: '입력 중' 말풍선이 생기고 없어질 때 대화가 61px씩 툭 튀거나(아이폰은 튕기며 떨림)
+     다시 그릴 때마다 깜빡이던 것을 없앤다.
+       · 생길 때: 높이 0 → 제 높이로 0.2초 동안 자라고, 끝을 보고 있었으면 그동안 매 프레임 끝에 붙여 둔다.
+       · 없어질 때('입력 그침'·시간 끝): 0.2초 동안 접히며 사라진다. 진짜 쪽지가 오면 그 자리에서 바로 바꾼다.
+       · 목록을 통째로 다시 그려도(동기화 등) 이미 떠 있던 말풍선은 움직임 없이 그대로 붙인다. */
+  var TYPING_ANIM_MS = 200;
+  var typingPin = { until: 0, raf: 0 };
+  function typingPinEnd(ms) {
+    typingPin.until = Date.now() + ms;
+    var raf = root.requestAnimationFrame;
+    if (typingPin.raf || typeof raf !== 'function') return;
+    var step = function () {
+      typingPin.raf = 0;
+      scrollChatToEnd();
+      if (Date.now() < typingPin.until) typingPin.raf = raf(step);
+    };
+    typingPin.raf = raf(step);
+  }
+  function typingGrow(node, pin) {
+    if (!node || !node.style || !motionOK() || typeof node.offsetHeight !== 'number') return false;
+    var h = node.offsetHeight;
+    if (!(h > 0)) return false;
+    node.classList.add('ty-anim');
+    node.style.height = '0px'; node.style.marginTop = '-8px'; node.style.opacity = '0';
+    void node.offsetHeight; // 시작 모습을 먼저 확정
+    node.style.height = h + 'px'; node.style.marginTop = ''; node.style.opacity = '';
+    setTimeout(function () { node.classList.remove('ty-anim'); node.style.height = ''; }, TYPING_ANIM_MS + 40);
+    if (pin) typingPinEnd(TYPING_ANIM_MS + 60);
+    return true;
+  }
+  function typingShrink(node) {
+    if (!node || !node.parentNode) return false;
+    if (!node.style || !motionOK() || typeof node.offsetHeight !== 'number' || !(node.offsetHeight > 0)) {
+      node.parentNode.removeChild(node);
+      return true;
+    }
+    node.setAttribute('data-leaving', '1');
+    node.style.height = node.offsetHeight + 'px';
+    node.classList.add('ty-anim');
+    void node.offsetHeight;
+    node.style.height = '0px'; node.style.marginTop = '-8px'; node.style.opacity = '0';
+    setTimeout(function () { if (node.parentNode) node.parentNode.removeChild(node); }, TYPING_ANIM_MS + 40);
+    return true;
   }
 
   /* 지금 상태에 맞춰 목록 맨 끝(날짜·말풍선 흐름의 끝)에 입력중 말풍선을 붙이거나 지운다.
@@ -10697,8 +10756,12 @@
       if (who && who.textContent !== rt.peer.user) who.textContent = rt.peer.user;
       return false;
     }
-    box.appendChild(typingNode(rt.peer.user || OTHER[cfg.user] || ''));
-    return true;
+    var fresh = !rt.peer.drawn;
+    var node2 = typingNode(rt.peer.user || OTHER[cfg.user] || '');
+    if (!fresh) node2.classList.add('no-anim'); // 이미 떠 있던 말풍선을 다시 붙이는 것 — 깜빡이지 않게
+    box.appendChild(node2);
+    rt.peer.drawn = true;
+    return fresh ? node2 : false;
   }
 
   function rtShowPeerTyping(who) {
@@ -10711,20 +10774,29 @@
     if (rt.peer.timer) clearTimeout(rt.peer.timer);
     rt.peer.timer = setTimeout(function () {
       rt.peer.timer = 0;
-      rtHidePeerTyping();
+      rtHidePeerTyping(true);
     }, RT_TYPING_SHOW);
-    if (renderTypingBubble() && atEnd) scrollChatToEnd(); // 맨 아래를 보고 있었으면 따라 내려간다
+    var added = renderTypingBubble();
+    if (added && atEnd) { typingGrow(added, true); scrollChatToEnd(); } // 맨 아래를 보고 있었으면 자라는 동안 따라 내려간다
+    else if (added) typingGrow(added, false);
     return true;
   }
 
-  function rtHidePeerTyping() {
+  /* soft: '입력 그침'·시간 끝 → 접히며 사라짐. 그 밖(진짜 쪽지 도착·연결 끊김) → 바로 지움(쪽지와 같은 프레임에 바뀜) */
+  function rtHidePeerTyping(soft) {
     if (rt.peer.timer) { clearTimeout(rt.peer.timer); rt.peer.timer = 0; }
     var was = rt.peer.on;
     rt.peer.on = false;
     rt.peer.user = '';
     rt.peer.notes = 0;
-    var node = typingNodeNow();
-    if (node && node.parentNode) node.parentNode.removeChild(node);
+    rt.peer.drawn = false;
+    var box = $id('noteList');
+    var nodes = box && box.querySelectorAll ? box.querySelectorAll('.msg.typing') : [];
+    for (var i = 0; i < nodes.length; i++) {
+      var node = nodes[i];
+      if (soft === true && !node.getAttribute('data-leaving')) typingShrink(node);
+      else if (node.parentNode) node.parentNode.removeChild(node);
+    }
     return was;
   }
 
@@ -10741,7 +10813,11 @@
       if (!data.readAt) rtOnPeerRead({ user: who, at: Math.max(0, Date.now() - 1000) });
       rtShowPeerTyping(who); return true;
     }
-    rtHidePeerTyping();
+    // v1.9.10: 바로 지우지 않고 0.8초 뒤에 접는다(그사이 다시 '입력 중'이 오면 그대로 — 떴다 꺼졌다 반복 방지)
+    if (rt.peer.on) {
+      if (rt.peer.timer) clearTimeout(rt.peer.timer);
+      rt.peer.timer = setTimeout(function () { rt.peer.timer = 0; rtHidePeerTyping(true); }, RT_TYPING_OFF_GRACE);
+    }
     return true;
   }
 
@@ -14530,6 +14606,7 @@
           on: function () { return !!rt.peer.on; },
           user: function () { return rt.peer.user; },
           showMs: function () { return rt.peer.timer ? RT_TYPING_SHOW : 0; },
+          graceMs: function () { return RT_TYPING_OFF_GRACE; }, // v1.9.10: '입력 그침' 뒤 접기까지
           text: function () { var n = typingNodeNow(); return n ? n.textContent : ''; },
           who: function () {
             var n = typingNodeNow();

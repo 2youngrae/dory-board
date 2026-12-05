@@ -320,6 +320,7 @@ assert ctx.eval("CoupleBoardApp._debug.realtime.peer.text().replace(/\\s/g,'') =
 assert ctx.eval("CoupleBoardApp._debug.realtime.peer.isLast() === true"), 'v1.8.23: 목록 맨 끝에 붙지 않음'
 assert ctx.eval("""CoupleBoardApp._debug.realtime.raw(JSON.stringify({ topic: 't', event: 'broadcast',
   payload: { type: 'broadcast', event: 'typing', payload: { user: '도리', typing: false } } }))""") is True, 'v1.8.23: typing:false 수신'
+ctx.eval("__timers.forEach(function (f) { f(); }); __timers.length = 0;")  # v1.9.10: 0.8초 유예 뒤 접힘
 assert ctx.eval("CoupleBoardApp._debug.realtime.peer.on() === false"), 'v1.8.23: typing:false에도 말풍선이 남음'
 assert ctx.eval("document.getElementById('noteList').querySelectorAll('.msg.typing').length === 0"), 'v1.8.23: 말풍선 DOM이 남음'
 print('v1.8.23 realtime typing bubble ok')

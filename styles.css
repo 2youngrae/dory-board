@@ -3129,3 +3129,8 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, *::-webkit-scrollbar { display
 .couple-stage-top { width: clamp(108px, 33vw, 190px); height: 52px; margin: -6px 0 -4px; }
 .couple-stage-chat { width: min(100%, 300px); height: 120px; margin: 0 auto 10px; }
 .empty .couple-stage-chat { display: block; }
+
+/* v1.9.10: '입력 중' 말풍선이 생기고 접힐 때 높이를 부드럽게(대화가 툭 튀지 않게), 다시 그릴 땐 움직임 없이.
+   목록(.chat)이 세로 flex라 min-height: 0을 줘야 내용보다 낮게(0까지) 접힌다. */
+.msg.typing.ty-anim { overflow: hidden; min-height: 0; flex: none; transition: height .2s ease, margin-top .2s ease, opacity .2s ease; animation: none; }
+.msg.typing.no-anim { animation: none; }

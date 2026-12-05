@@ -6698,6 +6698,8 @@ function runPhase41() {
   Date.now = realNow;
   app().realtime.peerTyping({ user: other, typing: false });
   eq('v1.8.41 입력 그침: 읽음 시각은 그대로', app().chat.readAt(other), fixed - 1000);
+  eq('v1.9.10 입력 그침: 0.8초 유예 동안은 그대로', app().realtime.peer.on() && app().realtime.peer.graceMs() === 800, true);
+  app().realtime.peer.hide(true); // 유예가 끝난 때와 같음
   eq('v1.8.41 입력 그침: … 말풍선 사라짐', app().realtime.peer.on(), false);
 
   // ③ readAt을 실어 보내는 구버전/신버전 혼합 — 실린 값이 더 크면 그 값

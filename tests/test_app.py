@@ -716,6 +716,7 @@ collect('JSON.stringify(runPhase191())', c191)
 # v1.9.4: 미니게임(기록·상대 점수·🎮 점·시트). 게임 놀이 자체는 tests/e2e/game_check.js
 c194 = boot_with_tests()
 collect('JSON.stringify(runPhase194())', c194)
+# v1.9.10: 상대 '입력 중' 말풍선 떨림 없애기(입력 그침 0.8초 유예·부드럽게 자라고 접힘·다시 그릴 때 깜빡임 없음).
 # v1.9.9: 고슴도치를 세밀한 도트로 다시 그림(tests/e2e/couple_check.js).
 # v1.9.8: 도트 캐릭터가 늘 상대 쪽을 봄·고슴도치 펫(tests/e2e/couple_check.js).
 # v1.9.7: 머리줄 할 일 배지 없앰(계획·기념일 배지만).
@@ -1289,6 +1290,13 @@ rec('v1.8.23 상대 typing: 말풍선도 지움', js(c, "CoupleBoardApp._debug.r
 feed(c, {'type': 'broadcast', 'event': 'typing', 'payload': {'user': '도리', 'typing': True}})
 rec('v1.8.23 상대 typing: 다시 뜸', js(c, "CoupleBoardApp._debug.realtime.peer.on()") is True)
 feed(c, {'type': 'broadcast', 'event': 'typing', 'payload': {'user': '도리', 'typing': False}})
+# v1.9.10: '입력 그침'은 0.8초 기다렸다 접는다(잠깐 멈췄다 다시 쓰면 떴다 꺼졌다 하지 않게)
+rec('v1.9.10 상대 typing:false → 0.8초 동안은 그대로', js(c, "CoupleBoardApp._debug.realtime.peer.on()") is True)
+feed(c, {'type': 'broadcast', 'event': 'typing', 'payload': {'user': '도리', 'typing': True}})
+rec('v1.9.10 그사이 다시 입력 중 → 말풍선 하나 그대로', js(c, "CoupleBoardApp._debug.realtime.peer.dots()") == 3 and
+    js(c, "document.getElementById('noteList').querySelectorAll('.msg.typing').length") == 1)
+feed(c, {'type': 'broadcast', 'event': 'typing', 'payload': {'user': '도리', 'typing': False}})
+rec('v1.9.10 0.8초 타이머 실행', fire_timer(c, 800) is True)
 rec('v1.8.23 상대 typing:false → 사라짐', js(c, "CoupleBoardApp._debug.realtime.peer.on()") is False)
 rec('v1.8.23 상대 typing:false → 말풍선 지움', js(c, "CoupleBoardApp._debug.realtime.peer.dots()") == 0)
 
@@ -2664,6 +2672,7 @@ rec('v1.8.41 readAt 없는 구버전 입력 중: 방금 보낸 쪽지는 그대�
 rec('v1.8.41 입력 중: \'…\' 말풍선은 그대로', js(c41, "CoupleBoardApp._debug.realtime.peer.on()") is True)
 js(c41, "Date.now = globalThis.__realNow41;")
 feed(c41, {'type': 'broadcast', 'event': 'typing', 'payload': {'user': '도리', 'typing': False}})
+fire_timer(c41, 800)  # v1.9.10: 0.8초 뒤 접힘
 rec('v1.8.41 입력 그침: 읽음 시각은 그대로',
     js(c41, "CoupleBoardApp._debug.chat.readAt('도리')") == T41 + 99000)
 rec('v1.8.41 입력 그침: 말풍선도 사라짐', js(c41, "CoupleBoardApp._debug.realtime.peer.on()") is False)
