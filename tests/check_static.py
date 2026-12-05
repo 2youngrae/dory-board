@@ -356,11 +356,11 @@ ok('장소 검색' in form_html and 'place-first' in form_html, 'v1.7: 장소 �
 
 # ---- (3) 하단 탭 배지 + 상단 요약 배너 ----
 for _id, _label in [
-    ('summaryBanner', '요약 배너'), ('sumShopping', '장보기 요약'),
+    ('summaryBanner', '요약 배너'),
     ('sumPlans', '계획 요약'), ('sumAnn', '기념일 요약'),
 ]:
     ok(f'id="{_id}"' in html, f'v1.7: {_label} ({_id})')
-for _s in ('shopping', 'plans', 'ann'):
+for _s in ('plans', 'ann'):  # v1.9.7: 할 일(shopping) 칩은 뺐다
     ok(f'data-sum="{_s}"' in html, f'v1.7: 요약 칩 탭 이동({_s})')
 for _id in ('tabBadgeShopping', 'tabBadgePlans', 'tabBadgeAnn', 'tabBadgeNotes'):
     ok(f'id="{_id}"' in html, f'v1.7: 탭 배지 ({_id})')
@@ -434,7 +434,7 @@ ok('집안일·할 일' in html, 'v1.8: 앱 설명(meta description) 할 일 문
 ok('집안일·할 일' in man.get('description', ''), 'v1.8: manifest 설명 할 일 문맥')
 ok(man['shortcuts'][0].get('name') == '할 일', 'v1.8: manifest 바로가기 이름 할 일', man['shortcuts'][0].get('name'))
 ok("head.textContent = '수정';" in app and "className: 'edit-delete', text: '삭제'" in app, 'v1.8 → v1.8.98: 수정 시트 제목·삭제 버튼은 항목 이름 없이 수정·삭제')
-ok("'할 일 ' + s.shopping + '개'" in app, 'v1.8: 요약 칩 할 일 N개')
+ok("'할 일 ' + s.shopping + '개'" not in app, 'v1.8 → v1.9.7: 요약 칩 할 일 N개는 뺐다')
 ok('할 일이 없어요' in app, 'v1.8: 빈 상태 문구')
 ok("todos: 'shopping'" in core and 'TAB_ALIASES' in core, 'v1.8: #tab=todos → 첫 탭 호환')
 
@@ -823,6 +823,17 @@ ok('.msg-loc-map { position: absolute; left: 0; top: 0; pointer-events: none;' i
 ok('function preview(id, canvas, opts)' in _gjs and 'function makeFx(R)' in _gjs and 'function drawReady(' in _gjs, 'v1.9.5 games.js: 카드 그림·효과·시작 화면')
 ok("root.DoryGames.preview(g.id, art)" in app and "className: 'game-over-card'" in app, 'v1.9.5 app: 게임 카드 그림·끝 카드')
 
+# v1.9.6: 우리 둘 도트 캐릭터
+_cjs = (ROOT/'couple.js').read_text()
+ok(f'<script src="couple.js?v={CACHE}"></script>' in html and html.index('couple.js?v=') < html.index('app.js?v='), 'v1.9.6 index.html: couple.js를 app.js보다 먼저')
+ok(f"'./couple.js?v={CACHE}'," in (ROOT/'sw.js').read_text(), 'v1.9.6 sw.js: couple.js 미리 받기')
+ok('id="coupleTop"' in html and 'root.DoryCouple = ' in _cjs, 'v1.9.6 머리줄 무대·DoryCouple')
+ok('prefers-reduced-motion' in _cjs and 'IntersectionObserver' in _cjs and "addEventListener('visibilitychange'" in _cjs, 'v1.9.6 couple.js: 동작 줄이기·안 보이면 멈춤')
+for _bad in ('innerHTML', 'eval(', 'new Function(', 'localStorage', 'fetch('):
+    ok(_bad not in _cjs, f'v1.9.6 couple.js: {_bad} 없음')
+ok("coupleReact('done', cfg.user)" in app and "coupleReact('chat'" in app and 'LS_COUPLE_ANN' in app, 'v1.9.6 app: 완료·채팅·기념일 반응')
+# v1.9.7: 머리줄 할 일 배지 없앰
+ok('id="sumShopping"' not in html and "$id('sumShopping')" not in app, 'v1.9.7: 할 일 배지 없음(계획·기념일만)')
 
 ok('create table if not exists public.push_photos' in sql, 'v1.8.9 schema: push_photos 표')
 ok('alter table public.push_photos enable row level security' in sql, 'v1.8.9 schema: push_photos RLS')
@@ -2249,7 +2260,7 @@ ok('margin: 0' in _sub27 and 'min-height: 17px' in _sub27,
 ok('width: 32px' in _img27 and 'height: 32px' in _img27, 'v1.8.27 CSS: 아이콘 32px', _img27)
 ok('.sr-only {' in css and 'clip: rect(0 0 0 0)' in _rule('.sr-only'),
    'v1.8.27 CSS: 화면 낭독기용 .sr-only 유지')
-ok('if (s.shopping > 0)' in app and 'bar.hidden = parts === 0;' in app,
+ok('bar.hidden = parts === 0;' in app,
    'v1.8.27 app: 요약 배지 계산·모두 숨김이면 배너도 숨김(그대로)')
 
 
@@ -2722,8 +2733,8 @@ ok('phase: function (sec)' in app and 'plan: sumPlanOf' in app and 'restart: fun
 
 _i36 = css.index('.sum-chip[data-sum="plans"],\n.sum-chip[data-sum="ann"] {')
 _chip36 = css[_i36:css.index('}', css.index('{', _i36)) + 1]
-ok('flex: 1 1 0' in _chip36 and 'min-width: 116px' in _chip36 and 'overflow: hidden' in _chip36,
-   'v1.8.83 CSS: 데이트·기념일 배지는 남은 줄을 나눠 채움(최소 116px)', _chip36)
+ok('flex: 1 1 0' in _chip36 and 'min-width: 78px' in _chip36 and 'overflow: hidden' in _chip36,
+   'v1.8.83/v1.9.7 CSS: 데이트·기념일 배지는 남은 줄을 나눠 채움(최소 78px)', _chip36)
 ok('max-width: 220px' in _chip36, 'v1.8.83 CSS: 폭은 내용 길이가 아니라 줄 폭으로 정해짐(최대 220px)')
 _view36 = _rule('.sum-chip .sum-view')
 ok('overflow: hidden' in _view36 and 'flex: 1 1 auto' in _view36 and 'min-width: 0' in _view36,

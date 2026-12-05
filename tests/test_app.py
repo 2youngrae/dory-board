@@ -716,6 +716,8 @@ collect('JSON.stringify(runPhase191())', c191)
 # v1.9.4: 미니게임(기록·상대 점수·🎮 점·시트). 게임 놀이 자체는 tests/e2e/game_check.js
 c194 = boot_with_tests()
 collect('JSON.stringify(runPhase194())', c194)
+# v1.9.7: 머리줄 할 일 배지 없앰(계획·기념일 배지만).
+# v1.9.6: 도트 캐릭터(couple.js)는 tests/e2e/couple_check.js와 check_static에서 본다.
 # v1.9.5: 위치 카드 지도 그림(카카오)·미니게임 그림은 tests/e2e(chat_location_check·game_check)와 check_static에서 본다.
 
 # 첫 화면 스크립트(깜박임 방지)가 index.html에 있고 같은 저장 키를 쓴다
@@ -1556,14 +1558,13 @@ rec('v1.8.27: 날짜가 채워짐',
     js(c, "document.getElementById('headerDate').textContent"))
 rec('v1.8.27: 할 일·기념일이 있으면 배너 보임',
     js(c, "document.getElementById('summaryBanner').hidden") is False)
-rec('v1.8.27: 할 일 배지 문구',
-    js(c, "document.getElementById('sumShopping').textContent") == '할 일 1개',
-    js(c, "document.getElementById('sumShopping').textContent"))
+rec('v1.9.7: 할 일 배지는 없음',
+    js(c, "document.getElementById('sumShopping') === null") is True)
 rec('v1.8.27: 기념일 배지 문구',
     '우젤귀 도리 생일' in js(c, "document.getElementById('sumAnn').textContent"),
     js(c, "document.getElementById('sumAnn').textContent"))
 rec('v1.8.27: 배지 줄을 눌러도 그 화면으로(aria-label 유지)',
-    js(c, "document.getElementById('sumShopping').getAttribute('aria-label')") == '할 일 화면 열기')
+    js(c, "document.getElementById('sumAnn').getAttribute('aria-label')") == '기념일 화면 열기')
 rec('v1.8.27: 아이콘은 32px',
     js(c, "document.querySelector('.brand img').getAttribute('width')") == '32',
     js(c, "document.querySelector('.brand img').getAttribute('width')"))
@@ -1948,8 +1949,8 @@ rec('v1.8.36: 이동 5초·정지 1초(한 항목 6초)',
     js(c, "CoupleBoardApp._debug.summaryRot.ms") == 5000 and
     js(c, "CoupleBoardApp._debug.summaryRot.holdMs") == 1000 and
     js(c, "CoupleBoardApp._debug.summaryRot.itemMs") == 6000)
-rec('v1.8.36: 배너는 그대로 한 줄(칩 3개)',
-    js(c, "document.querySelectorAll('#summaryBanner .sum-chip').length") == 3)
+rec('v1.8.36/v1.9.7: 배너는 그대로 한 줄(칩 2개: 계획·기념일)',
+    js(c, "document.querySelectorAll('#summaryBanner .sum-chip').length") == 2)
 rec('v1.8.36: 배지 aria-label 유지',
     js(c, "document.getElementById('sumPlans').getAttribute('aria-label')") == '데이트 화면 열기')
 

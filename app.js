@@ -22,7 +22,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.9.5';
+  var APP_VERSION = 'v1.9.7';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -4499,22 +4499,7 @@
     sumRot.idx.plans = planList.length ? sumRot.idx.plans % planList.length : 0;
     sumRot.idx.ann = annList.length ? sumRot.idx.ann % annList.length : 0;
 
-    var shop = $id('sumShopping');
-    if (shop) {
-      if (s.shopping > 0) {
-        shop.textContent = '';
-        var shopIc = document.createElement('span');
-        shopIc.className = 'sum-icon';
-        shopIc.appendChild(iconSvg('list-checks'));
-        shop.appendChild(shopIc);
-        shop.appendChild(document.createTextNode('할 일 ' + s.shopping + '개'));
-        shop.hidden = false;
-        parts++;
-      } else {
-        shop.hidden = true;
-      }
-      shop.setAttribute('aria-label', '할 일 화면 열기');
-    }
+    // v1.9.7: 할 일 배지는 뺐다(할 일 수는 아래 탭 배지에 있음). 머리줄 오른쪽은 도트 캐릭터 자리.
 
     var planDrawn = false;
     var plan = $id('sumPlans');
@@ -4815,6 +4800,7 @@
     it.updatedAt = nowT;
     markToggled(id); // v1.8.76: 체크 움직임
     if (mineDone) popBurst(itemCheckEl(id)); // v1.8.85: 완료하면 하트가 톡
+    if (mineDone) coupleReact('done', cfg.user); // v1.9.6: 도트 캐릭터 폴짝
     if (it.owner === C.BOTH && mineDone && !it.done) toast('✅ 내 몫 완료 · ' + OTHER[cfg.user] + '님은 아직이에요');
     // v1.8.22: 반복 항목을 완료하면 같은 내용의 다음 회차를 미완료로 만든다.
     // v1.8.86: 한 반복 할 일은 미완료 1개·완료 1개만 남긴다. 완료를 취소하면 만들었던 다음 회차를 거둬들인다.
@@ -5031,6 +5017,7 @@
     it.updatedAt = Date.now();
     markToggled(id); // v1.8.76
     if (it.done) popBurst(itemCheckEl(id)); // v1.8.85
+    if (it.done) coupleReact('done', cfg.user); // v1.9.6
     commit();
   }
 
@@ -5865,6 +5852,8 @@
       box.appendChild(q
         ? emptyBox('검색 결과가 없어요', '“' + q + '”에 맞는 채팅이 없어요.')
         : emptyBox('아직 채팅이 없어요', '짧은 한마디를 남겨 보세요.'));
+      // v1.9.6: 빈 채팅 화면에 우리 둘 도트 캐릭터
+      if (!q) { var cpn = coupleChatNode(); var eb = box.lastChild; if (cpn && eb) { eb.insertBefore(cpn, eb.firstChild); coupleMountChat(); } }
       // v1.8.23: 쪽지가 하나도 없어도 상대가 쓰는 중이면 맨 아래에 입력중 말풍선을 보여 준다.
       if (!q) renderTypingBubble();
       return;
@@ -10554,6 +10543,7 @@
     var perfRecv = perfRecvStart(data); // v1.8.32: C(수신 시각) — 상대가 실어 보낸 sentAt과 비교
     rtHidePeerTyping(); // 새 쪽지가 왔으니 '...' 말풍선은 지운다
     upsertNoteLocal(item);
+    if (!existing) coupleReact('chat', String(data.user || '')); // v1.9.6: 상대 캐릭터가 손 흔들기
     saveDataSoon();  // v1.8.32: 저장은 화면을 그린 다음 차례로(647KB 문자열화가 표시를 막지 않게)
     /* v1.8.41: 상대가 이 쪽지를 써서 보냈다 = 적어도 이 쪽지를 쓰기 전까지는 채팅을 읽고 보낸 것이다.
        상대 폰이 예전 버전이라 'read' 브로드캐스트(readAt)가 오지 않아도, 새 쪽지 하나만 도착하면
@@ -12072,6 +12062,43 @@
     }
     start();
     return true;
+  }
+
+  /* ================= 우리 둘 도트 캐릭터 (v1.9.6) =================
+     couple.js(window.DoryCouple)의 작은 무대를 두 군데 띄운다.
+       · 맨 위 머리줄 오른쪽(#coupleTop) — 늘 걸어 다니다 가끔 손잡기
+       · 채팅이 하나도 없을 때 빈 화면 안 — 같은 무대를 크게(한 번 만들어 두고 빈 상자에 옮겨 붙임)
+     할 일·데이트 완료, 상대 채팅, 기념일 당일(하루 한 번)에 반응한다. 서버 통신 없음. */
+  var LS_COUPLE_ANN = 'couple-board:couple-ann:v1';
+  var cp = { top: null, chatEl: null, chat: null };
+  function coupleMountTop() {
+    var el = $id('coupleTop');
+    if (!el || cp.top || !root.DoryCouple) return;
+    try { cp.top = root.DoryCouple.mount(el, { scale: 2, me: cfg.user }); } catch (e) { cp.top = null; }
+  }
+  function coupleChatNode() {
+    if (!root.DoryCouple || !root.document) return null;
+    if (!cp.chatEl) {
+      cp.chatEl = h('div', { className: 'couple-stage couple-stage-chat', attrs: { 'aria-hidden': 'true' } });
+    }
+    return cp.chatEl;
+  }
+  function coupleMountChat() {
+    if (cp.chat || !cp.chatEl || !cp.chatEl.isConnected) return;
+    try { cp.chat = root.DoryCouple.mount(cp.chatEl, { scale: 4, me: cfg.user }); } catch (e) { cp.chat = null; }
+  }
+  function coupleReact(kind, who) {
+    [cp.top, cp.chat].forEach(function (st) { if (st) { try { st.react(kind, who); } catch (e) { /* 그림은 덤 */ } } });
+  }
+  /* 오늘이 기념일이면 하루 한 번 둘이 만세 */
+  function coupleAnnCheck() {
+    if (!cp.top) return;
+    var today = C.todayKey();
+    var s = C.summaryLists(board, { today: today, user: cfg.user });
+    var hit = (s.anns || []).some(function (a) { return a.days === 0; });
+    if (!hit || readLS(LS_COUPLE_ANN) === today) return;
+    writeLS(LS_COUPLE_ANN, today);
+    setTimeout(function () { coupleReact('ann'); }, 900);
   }
 
   /* ================= 오프라인 전송 대기열 (v1.8.24) =================
@@ -13826,7 +13853,9 @@
     var gameLinkAtStart = /[#&]game=1/.test(location.hash || ''); // v1.9.4
     qaLoad();
     gmLoad();
+    coupleMountTop(); // v1.9.6
     switchTab(startTab);
+    coupleAnnCheck();
     if (anchorId) scrollToNote(anchorId);
     if (qaLinkAtStart) qaOpen();
     else if (gameLinkAtStart) gmOpen();
@@ -14406,6 +14435,12 @@
       },
       counts: function () { return C.tabCounts(board, C.todayKey(), { user: cfg.user, notesSeenAt: currentNotesSeen() }); },
       notesSeen: function () { markNotesSeen(); renderBadges(); return notesSeenAt(); },
+      couple: { // v1.9.6: 도트 캐릭터 점검 훅
+        top: function () { return cp.top; },
+        chat: function () { return cp.chat; },
+        react: coupleReact,
+        annCheck: coupleAnnCheck
+      },
       game: { // v1.9.4: 미니게임 점검 훅
         open: gmOpen, close: gmClose, isOpen: function () { return !!gm.open; }, view: function () { return gm.view; },
         play: gmPlay, list: gmList, engine: function () { return gm.eng; }, record: gmRecord, apply: function (l) { var n = gmApply(l); renderGame(); return n; },

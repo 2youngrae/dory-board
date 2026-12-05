@@ -2048,28 +2048,26 @@ function runPhase10() {
   document.querySelector('[data-tab="shopping"]').click();
 
   eq('요약: 배너 보임', byId('summaryBanner').hidden, false);
-  has('요약: 할 일 남은 수', byId('sumShopping').textContent, '할 일 1개');
+  eq('요약: 할 일 배지는 없음(v1.9.7)', byId('sumShopping'), null);
   has('요약: 계획 제목', byId('sumPlans').textContent, '남산 산책');
   has('요약: 계획 D-day', byId('sumPlans').textContent, 'D-2');
   has('요약: 기념일 이름', byId('sumAnn').textContent, '결혼기념일');
   has('요약: 기념일 D-day', byId('sumAnn').textContent, 'D-30');
-  eq('요약: 1줄 배너(칩 3개)', byId('summaryBanner').querySelectorAll('.sum-chip').length, 3);
+  eq('요약: 1줄 배너(칩 2개: 계획·기념일)', byId('summaryBanner').querySelectorAll('.sum-chip').length, 2);
 
   byId('sumPlans').click();
   eq('요약: 계획 칩 → 계획 화면', app().tab(), 'plans');
   eq('요약: 계획 화면 활성', byId('view-plans').classList.contains('active'), true);
   byId('sumAnn').click();
   eq('요약: 기념일 칩 → 기념일 화면', app().tab(), 'ann');
-  byId('sumShopping').click();
-  eq('요약: 장보기 칩 → 장보기 화면', app().tab(), 'shopping');
 
   // 날짜·계획이 없고 남은 장보기도 없으면 배너를 숨긴다
   app().setBoard({ shopping: [], plans: [], anniversaries: [], notes: [] });
   eq('요약: 빈 보드면 숨김', byId('summaryBanner').hidden, true);
 
-  // 장보기만 있으면 장보기 칩만 보인다
+  // v1.9.7: 장보기만 있으면 배지 줄을 숨긴다(할 일 배지 없음)
   app().setBoard({ shopping: [{ id: 's2', name: '계란', owner: '도리', memo: '', done: false, createdAt: 1, updatedAt: 1 }] });
-  eq('요약: 장보기만 있으면 배너 보임', byId('summaryBanner').hidden, false);
+  eq('요약: 장보기만 있으면 배너 숨김(v1.9.7)', byId('summaryBanner').hidden, true);
   eq('요약: 계획 칩 숨김', byId('sumPlans').hidden, true);
   eq('요약: 기념일 칩 숨김', byId('sumAnn').hidden, true);
 
@@ -2252,7 +2250,7 @@ function runPhase12() {
   byId('shopForm').dispatchEvent({ type: 'submit' });
   eq('배지: 추가하면 1', byId('tabBadgeShopping').textContent, '1');
   eq('배지: 추가하면 보임', byId('tabBadgeShopping').hidden, false);
-  has('요약: 추가하면 갱신', byId('sumShopping').textContent, '1');
+  eq('요약: 할 일만 있으면 배너 숨김(v1.9.7)', byId('summaryBanner').hidden, true);
 
   // 상대 새 쪽지 → 쪽지 배지, 탭을 열면 사라짐
   app().setBoard({

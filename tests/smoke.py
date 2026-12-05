@@ -57,7 +57,7 @@ print(ctx.eval("document.querySelectorAll('[data-user]').length"))
 # ---- v1.6: 카카오맵 장소 검색·지도 UI가 화면에 있고 place 정규화가 동작하는지 ----
 for _id in ('planPlaceQuery', 'planPlaceSearch', 'planPlaceNote', 'planPlaceResults',
             'planPlaceChip', 'planMapToggle', 'planMapWrap', 'planMap', 'planMapStatus', 'planMapCard',
-            'summaryBanner', 'sumShopping', 'sumPlans', 'sumAnn', 'shopFilter', 'planFilter',
+            'summaryBanner', 'sumPlans', 'sumAnn', 'shopFilter', 'planFilter',
             'shopDoneToggle', 'shopDoneList', 'tabBadgeShopping', 'tabBadgePlans', 'tabBadgeAnn', 'tabBadgeNotes',
             'shopOptToggle', 'shopOptions',
             'editSheet', 'editBody', 'editCancel', 'editBackdrop'):
@@ -82,7 +82,7 @@ CoupleBoardApp._debug.setBoard({
 });
 """)
 assert ctx.eval("document.getElementById('summaryBanner').hidden === false"), 'summary hidden'
-assert ctx.eval("document.getElementById('sumShopping').textContent.indexOf('1') >= 0")
+assert ctx.eval("document.getElementById('sumShopping') === null"), 'v1.9.7: 할 일 배지 없음'
 assert ctx.eval("document.getElementById('tabBadgeShopping').textContent === '1'")
 assert ctx.eval("document.getElementById('shopDoneWrap').hidden === true"), 'done wrap'
 assert ctx.eval("document.getElementById('shopDoneToggle').textContent.indexOf('✓ 완료 0') === 0")  # v1.8.92부터 '✓ 완료 N'
@@ -484,13 +484,11 @@ assert ctx.eval("(function(){var p=document.getElementById('summaryBanner').pare
 assert ctx.eval("document.querySelector('.brand .sub #headerDateWeather') !== null"), 'v1.8.27: 날짜·날씨 자리'
 assert ctx.eval("document.getElementById('headerDate').textContent.length > 0"), 'v1.8.27: 날짜가 비어 있음'
 assert ctx.eval("document.getElementById('summaryBanner').hidden === false"), 'v1.8.27: 배너가 숨겨짐'
-assert ctx.eval("document.getElementById('sumShopping').textContent === '할 일 1개'"), 'v1.8.27: 할 일 배지'
 assert ctx.eval("document.getElementById('sumAnn').textContent.indexOf('우젤귀 도리 생일') >= 0"), 'v1.8.27: 기념일 배지'
 assert ctx.eval("document.querySelector('.brand img').getAttribute('width') === '32'"), 'v1.8.27: 아이콘 32px'
 # 모두 숨겨지면 날짜·날씨 한 줄만 남는다
 ctx.eval("CoupleBoardApp._debug.setBoard({ shopping: [], plans: [], anniversaries: [], notes: [] })")
 assert ctx.eval("document.getElementById('summaryBanner').hidden === true"), 'v1.8.27: 빈 보드에서 배너'
-assert ctx.eval("document.getElementById('sumShopping').hidden === true"), 'v1.8.27: 빈 보드에서 할 일 칩'
 assert ctx.eval("document.getElementById('headerDate').textContent.length > 0"), 'v1.8.27: 빈 보드에서 날짜'
 print('v1.8.27 slim header ok')
 
@@ -923,7 +921,7 @@ assert ctx.eval("document.querySelector('#sumPlans .sum-text').parentNode.classN
 ctx.eval("CoupleBoardApp._debug.summaryRot.tick();")
 assert ctx.eval("CoupleBoardApp._debug.summaryRot.chipText('sumPlans') === '바다 보기'"), 'v1.8.36: 날짜 미정 데이트도 순환(v1.8.61: 제목만)'
 ctx.eval("CoupleBoardApp._debug.summaryRot.paint();")
-assert ctx.eval("document.querySelectorAll('#summaryBanner .sum-chip').length") == 3, 'v1.8.36: 칩 3개'
+assert ctx.eval("document.querySelectorAll('#summaryBanner .sum-chip').length") == 2, 'v1.9.7: 칩 2개(계획·기념일)'
 # 모두 1개면 타이머를 끈다
 ctx.eval("""(function () {
   var t = CoupleBoardCore.todayKey();

@@ -269,17 +269,17 @@ a { color: var(--accent); }
   box-shadow: var(--shadow);
 }
 .sum-chip:active { transform: scale(.98); }
-.sum-chip[data-sum="shopping"] { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
 .sum-chip[data-sum="plans"] { color: var(--ok); background: var(--ok-soft); border-color: transparent; }
 .sum-chip[data-sum="ann"] { color: var(--warn); background: var(--warn-soft); border-color: transparent; }
 .sum-chip .sum-dday { font-weight: 800; }
 /* v1.8.36: 데이트·기념일 배지 폭은 글자 길이와 무관하게 정해진다(글자가 흘러도 출렁이지 않음).
-   v1.8.83: 116px 고정 → 할 일 배지 뒤 남은 줄을 둘이 나눠 채운다(좁은 폰 최소 116px, 넓은 폰 최대 220px). */
+   v1.8.83: 116px 고정 → 할 일 배지 뒤 남은 줄을 둘이 나눠 채운다(좁은 폰 최소 116px, 넓은 폰 최대 220px).
+   v1.9.7: 할 일 배지가 빠지고 오른쪽에 도트 캐릭터가 서서, 최소 78px로 줄여 두 배지가 한 줄에 다 보이게(긴 글자는 흐른다). */
 .sum-chip[data-sum="plans"],
 .sum-chip[data-sum="ann"] {
   flex: 1 1 0;
   width: auto;
-  min-width: 116px;
+  min-width: 78px;
   max-width: 220px;
   justify-content: flex-start;
   overflow: hidden;
@@ -3121,3 +3121,11 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, *::-webkit-scrollbar { display
 @keyframes gamePop { from { transform: scale(.85) translateY(10px); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes gameFade { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .game-over, .game-over-card { animation: none; } .game-card { transition: none; } }
+
+/* ===== 우리 둘 도트 캐릭터 (v1.9.6) =====
+   맨 위 머리줄 오른쪽에 작은 무대, 빈 채팅 화면에 큰 무대. 캔버스는 couple.js가 넣는다. */
+.couple-stage { position: relative; flex: none; pointer-events: none; }
+.couple-stage canvas { display: block; pointer-events: auto; image-rendering: pixelated; image-rendering: crisp-edges; touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+.couple-stage-top { width: clamp(108px, 33vw, 190px); height: 52px; margin: -6px 0 -4px; }
+.couple-stage-chat { width: min(100%, 300px); height: 120px; margin: 0 auto 10px; }
+.empty .couple-stage-chat { display: block; }

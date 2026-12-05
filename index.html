@@ -15,7 +15,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="도리 보드">
-<link rel="stylesheet" href="styles.css?v=123">
+<link rel="stylesheet" href="styles.css?v=125">
 </head>
 <body>
 <!-- v1.8.76: 아이콘(Lucide, ISC 라이선스 — lucide.dev). 쓰는 것만 넣었다. <svg class="i"><use href="#i-이름"/></svg>로 쓴다. -->
@@ -82,14 +82,15 @@
               <span id="headerWeather" hidden></span>
             </button>
           </p>
-          <!-- 오늘 요약 배너: 누르면 해당 화면으로 이동 -->
+          <!-- 오늘 요약 배너: 누르면 해당 화면으로 이동. v1.9.7: 할 일 배지는 빼고 계획·기념일만(오른쪽에 도트 캐릭터 자리) -->
           <div class="summary-bar" id="summaryBanner" hidden>
-            <button type="button" class="sum-chip" id="sumShopping" data-sum="shopping" hidden></button>
             <button type="button" class="sum-chip" id="sumPlans" data-sum="plans" hidden></button>
             <button type="button" class="sum-chip" id="sumAnn" data-sum="ann" hidden></button>
           </div>
         </div>
       </div>
+      <!-- v1.9.6: 우리 둘 도트 캐릭터(couple.js가 캔버스를 그려 넣음) -->
+      <div class="couple-stage couple-stage-top" id="coupleTop" aria-hidden="true"></div>
     </div>
     <!-- v1.8.91: 날씨를 누르면 펼치는 시간별 예보 -->
     <div class="weather-panel" id="weatherPanel" hidden></div>
@@ -547,7 +548,7 @@
             <b>안드로이드(크롬)</b>: ⋮ → <b>앱 설치</b> · <b>홈 화면에 추가</b><br>
             <b>삼성 인터넷</b>: ≡ 메뉴 → <b>현재 페이지 추가</b> → <b>홈 화면</b>
           </p>
-          <p class="note-text">도리 보드 <span id="appVersionNote">v1.9.5</span> · 오프라인에서도 열립니다.</p>
+          <p class="note-text">도리 보드 <span id="appVersionNote">v1.9.7</span> · 오프라인에서도 열립니다.</p>
         </div>
       </div>
 
@@ -557,7 +558,7 @@
         <div class="card">
           <div class="version-line">
             <span class="version-who" id="myVersionLabel">내 버전 (모고도리):</span>
-            <span class="version-val" id="myVersionValue">v1.9.5</span>
+            <span class="version-val" id="myVersionValue">v1.9.7</span>
           </div>
           <div class="version-line">
             <span class="version-who" id="peerVersionLabel">상대 버전 (도리):</span>
@@ -744,8 +745,9 @@
   </div>
 </div>
 
-<script src="core.js?v=123"></script>
-<script src="games.js?v=123"></script>
-<script src="app.js?v=123"></script>
+<script src="core.js?v=125"></script>
+<script src="games.js?v=125"></script>
+<script src="couple.js?v=125"></script>
+<script src="app.js?v=125"></script>
 </body>
 </html>
