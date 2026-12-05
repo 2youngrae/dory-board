@@ -22,7 +22,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.8.94';
+  var APP_VERSION = 'v1.8.96';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -2234,7 +2234,7 @@
       btn.setAttribute('aria-pressed', notePicker.length ? 'true' : 'false');
       btn.setAttribute('aria-label', notePicker.length
         ? '사진 더 붙이기 (' + notePicker.length + '/' + C.NOTE_PHOTOS_MAX + ')'
-        : '사진 붙이기');
+        : '사진·위치 붙이기'); // v1.8.95: [+] 하나로 사진·위치
       /* v1.8.33: 변환 중에도 사진 버튼은 잠그지 않는다(최대 6장이 찼을 때만 아래에서 안내). */
       btn.disabled = false;
     }
@@ -2437,13 +2437,21 @@
 
   function closeNotePhotoMenu() { return setNotePhotoMenu(false); }
 
-  /* 📷 버튼: 6장이 다 찼으면 안내만 하고 메뉴를 열지 않는다. 열려 있으면 닫는다. */
+  /* [+] 버튼(v1.8.95): 메뉴(사진 촬영 · 앨범 · 내 위치)를 열고 닫는다.
+     사진 6장이 다 찼어도 위치는 보낼 수 있게 메뉴는 연다 — 사진 두 줄만 흐리게, 누르면 안내. */
+  function notePhotosFull() { return notePicker.length >= C.NOTE_PHOTOS_MAX; }
+  function notePhotosFullToast() {
+    if (!notePhotosFull()) return false;
+    toast('사진은 한 장에 ' + C.NOTE_PHOTOS_MAX + '장까지 붙일 수 있어요');
+    return true;
+  }
   function toggleNotePhotoMenu() {
     if (notePhotoMenuOpen()) return closeNotePhotoMenu();
-    if (notePicker.length >= C.NOTE_PHOTOS_MAX) {
-      toast('사진은 한 장에 ' + C.NOTE_PHOTOS_MAX + '장까지 붙일 수 있어요');
-      return false;
-    }
+    var full = notePhotosFull();
+    ['notePhotoCamBtn', 'notePhotoAlbumBtn'].forEach(function (id) {
+      var b = $id(id);
+      if (b) b.setAttribute('aria-disabled', full ? 'true' : 'false');
+    });
     return setNotePhotoMenu(true);
   }
 
@@ -2451,6 +2459,7 @@
      카메라를 못 쓰는 브라우저면 예전처럼 카메라 앱(capture=environment 입력)을 연다. */
   function startNoteCamera() {
     closeNotePhotoMenu();
+    if (notePhotosFullToast()) return false;
     if (camSupported()) return openNoteCam();
     return openCameraApp();
   }
@@ -2631,6 +2640,7 @@
   /* 🖼️ 앨범에서 선택 — 메뉴를 닫고 여러 장 고를 수 있는 입력을 연다 */
   function startNoteAlbum() {
     closeNotePhotoMenu();
+    if (notePhotosFullToast()) return false;
     var input = $id('notePhoto');
     if (input) input.click();
   }
@@ -4490,6 +4500,7 @@
     setBadge('tabBadgePlans', c.plans, 'dot');
     setBadge('tabBadgeAnn', c.ann, 'dot');
     setBadge('tabBadgeNotes', c.notes);
+    navWatchUnread(c.notes); // v1.8.96
   }
 
   /* 쪽지 탭을 보고 있는 동안에는 새 쪽지 배지를 달지 않는다(보는 순간 = 읽음). */
@@ -5219,8 +5230,110 @@
       if (typingNearEnd) scrollChatToEnd();
     } else {
       cls.remove('chat-typing');
+      navShow(); // v1.8.96: 입력을 마치면 탭바는 보이는 상태로
     }
     return on;
+  }
+
+  /* ================= v1.8.96: 스크롤하면 탭바 숨기기 =================
+     - 할 일·데이트·기념일·설정: 아래로 내리면 숨기고, 위로 살짝(10px) 올리거나 맨 위·맨 아래에 닿으면 다시 보인다.
+     - 채팅: 지난 대화를 보려고 위로 올리면 숨기고, 맨 아래(최신)로 오면 다시 보인다.
+     - 시트·지도·사진 크게 보기·카메라가 열려 있거나 입력 중이면 건드리지 않는다.
+     - 숨기고 보이는 순간 화면 높이가 바뀌어 생기는 스크롤(자리 맞춤)은 잠깐(NAV_LOCK_MS) 무시한다. */
+  var NAV_HIDE_AFTER = 24;  // 이만큼 이어서 내리면(채팅은 올리면) 숨긴다(px)
+  var NAV_SHOW_AFTER = 10;  // 이만큼 반대로 움직이면 다시 보인다(px)
+  var NAV_EDGE = 6;         // 맨 위·맨 아래로 보는 거리(px)
+  var NAV_MIN_ROOM = 120;   // 스크롤할 거리가 이보다 짧으면 숨기지 않는다(px)
+  var NAV_LOCK_MS = 320;
+  var nav = { hidden: false, last: {}, acc: 0, dir: 0, lockUntil: 0, unread: -1, recheck: 0 };
+
+  function navHidden() { return nav.hidden; }
+
+  function setNavHidden(on, now) {
+    on = !!on;
+    if (nav.hidden === on) return false;
+    var bar = document.querySelector && document.querySelector('.tabbar');
+    if (on && bar && typeof bar.offsetHeight === 'number' && bar.offsetHeight > 0 && document.documentElement && document.documentElement.style) {
+      document.documentElement.style.setProperty('--nav-h', bar.offsetHeight + 'px');
+    }
+    nav.hidden = on;
+    nav.acc = 0;
+    nav.lockUntil = (now || Date.now()) + NAV_LOCK_MS;
+    if (document.body && document.body.classList) document.body.classList.toggle('nav-hidden', on);
+    // 잠금이 풀린 뒤 한 번 더 본다: 잠금 동안 맨 위·맨 아래(채팅은 최신)에 닿았으면 다시 보이게.
+    if (on) { clearTimeout(nav.recheck); nav.recheck = setTimeout(navRecheck, NAV_LOCK_MS + 30); }
+    return true;
+  }
+  function navShow() { return setNavHidden(false); }
+
+  function navRecheck() {
+    if (!nav.hidden) return;
+    var chat = ui.tab === 'notes';
+    var el = chat ? $id('noteList') : $id('view-' + ui.tab);
+    if (!el || typeof el.scrollHeight !== 'number') return;
+    var top = Number(el.scrollTop) || 0, max = el.scrollHeight - (Number(el.clientHeight) || 0);
+    if (chat ? (max - top < CHAT_NEAR_END) : (top <= NAV_EDGE || top >= max - NAV_EDGE)) setNavHidden(false);
+  }
+
+  /* 탭바를 그대로 둬야 하는 때(창이 떠 있거나 입력 중) */
+  function navFrozen() {
+    if (chatTypingOn()) return true;
+    var sheet = $id('editSheet'), light = $id('lightbox'), map = $id('planMapWrap');
+    if (sheet && sheet.classList.contains('open')) return true;
+    if (light && light.classList.contains('open')) return true;
+    if (map && !map.hidden) return true;
+    if (locViewOpen() || locSheetOpen()) return true;
+    if (noteCamOpen()) return true;
+    return false;
+  }
+
+  /* kind: 'chat' | 'list', top: 지금 스크롤 위치, max: 끝까지 스크롤할 수 있는 거리 */
+  function navScroll(kind, top, max, now) {
+    now = now || Date.now();
+    var key = kind === 'chat' ? 'chat' : (ui.tab || 'list');
+    var prev = nav.last[key];
+    nav.last[key] = top;
+    if (prev === undefined) return nav.hidden;
+    if (navFrozen()) { if (nav.hidden && chatTypingOn()) setNavHidden(false, now); return nav.hidden; }
+    if (now < nav.lockUntil) return nav.hidden; // 높이가 바뀌며 생긴 자리 맞춤 스크롤
+    var d = top - prev;
+    if (!d) return nav.hidden;
+    var atTop = top <= NAV_EDGE, atEnd = top >= max - NAV_EDGE;
+    var dir = d > 0 ? 1 : -1;
+    if (dir !== nav.dir) { nav.dir = dir; nav.acc = 0; }
+    nav.acc += Math.abs(d);
+    if (kind === 'chat') {
+      // 채팅은 아래가 최신: 끝 근처면 보이고, 위로 올려 지난 대화를 볼 때 숨긴다.
+      if (max - top < CHAT_NEAR_END) { setNavHidden(false, now); return nav.hidden; }
+      if (!nav.hidden && dir < 0 && nav.acc >= NAV_HIDE_AFTER && max >= NAV_MIN_ROOM) setNavHidden(true, now);
+      return nav.hidden;
+    }
+    if (atTop || atEnd) { setNavHidden(false, now); return nav.hidden; }
+    if (!nav.hidden && dir > 0 && nav.acc >= NAV_HIDE_AFTER && max >= NAV_MIN_ROOM) setNavHidden(true, now);
+    else if (nav.hidden && dir < 0 && nav.acc >= NAV_SHOW_AFTER) setNavHidden(false, now);
+    return nav.hidden;
+  }
+
+  function navOnScrollEl(el, kind) {
+    if (!el || typeof el.scrollHeight !== 'number') return;
+    var max = el.scrollHeight - (Number(el.clientHeight) || 0);
+    navScroll(kind, Number(el.scrollTop) || 0, max > 0 ? max : 0);
+  }
+
+  /* 안 읽은 채팅이 새로 늘면 숨어 있던 탭바를 다시 보여 준다(배지를 놓치지 않게). */
+  function navWatchUnread(n) {
+    var cnt = Number(n) || 0;
+    if (nav.unread >= 0 && cnt > nav.unread && nav.hidden) setNavHidden(false);
+    nav.unread = cnt;
+  }
+
+  function bindNavAutoHide() {
+    Array.prototype.forEach.call(document.querySelectorAll('.view'), function (v) {
+      if (v.id === 'view-notes' || !v.addEventListener) return;
+      v.addEventListener('scroll', function () { if (v.classList.contains('active')) navOnScrollEl(v, 'list'); }, { passive: true });
+    });
+    var chat = $id('noteList');
+    if (chat && chat.addEventListener) chat.addEventListener('scroll', function () { navOnScrollEl(chat, 'chat'); }, { passive: true });
   }
 
   /* v1.8.16: 쪽지 입력칸이 textarea가 되며 한 줄에서 시작해 내용이 넘치면 늘어난다.
@@ -11299,6 +11412,7 @@
     ui.tab = tab;
     // v1.8.16: 다른 탭으로 가면 쪽지 입력 중(탭바 감춤) 상태를 바로 푼다.
     if (tab !== 'notes') setChatTyping(false);
+    navShow(); // v1.8.96: 탭을 옮기면 탭바는 다시 보인다
     if (tab !== 'notes' && noteCamOpen()) closeNoteCam(); // v1.8.66: 다른 탭이면 카메라를 끈다
     if (tab !== 'notes') resetArchiveView(); // v1.8.53: 다시 들어오면 최근 쪽지만
     var prevTab = ui.lastTab;
@@ -11850,6 +11964,7 @@
       hideNewBelow();
       scrollChatToEnd();
     });
+    bindNavAutoHide(); // v1.8.96: 스크롤하면 탭바 숨기기
     var chatBox = $id('noteList');
     if (chatBox && chatBox.addEventListener) {
       chatBox.addEventListener('scroll', function () {
@@ -12934,6 +13049,13 @@
         loadPeer: loadPeerPush,
         peer: function () { return peerPush; },
         backup: renderBackupAge
+      },
+      // v1.8.96: 스크롤하면 탭바 숨기기
+      nav: {
+        hidden: navHidden,
+        scroll: navScroll,
+        show: navShow,
+        reset: function () { nav.hidden = false; nav.last = {}; nav.acc = 0; nav.dir = 0; nav.lockUntil = 0; if (document.body) document.body.classList.remove('nav-hidden'); }
       },
       // v1.8.94: 채팅 내 위치 보내기
       loc: {

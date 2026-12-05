@@ -1140,7 +1140,7 @@ assert ctx.eval("document.getElementById('notePhotoMenu').hidden") is True, 'v1.
 ctx.eval("document.getElementById('notePhotoBtn').click();"
          " document.dispatchEvent({ type: 'keydown', key: 'Escape' });")
 assert ctx.eval("document.getElementById('notePhotoMenu').hidden") is True, 'v1.8.42: Escape → 닫힘'
-assert ctx.eval("document.querySelectorAll('#notePhotoMenu [role=\"menuitem\"]').length") == 2, 'v1.8.42: 항목 둘'
+assert ctx.eval("document.querySelectorAll('#notePhotoMenu [role=\"menuitem\"]').length") == 3, 'v1.8.42 → v1.8.95: 항목 셋(촬영·앨범·내 위치)'
 print('v1.8.42 photo menu / camera vs album pick ok')
 
 # ---- v1.8.44: 기념일 양력·음력 선택 · 매년 양력 자동 변환 ----

@@ -25,11 +25,17 @@ const res = []; const ok = (c, n, x) => { res.push(c); console.log((c ? 'ok   ' 
       ] }));
     });
     await pg.goto('http://127.0.0.1:8793/#tab=notes'); await sleep(1300);
-    ok(await pg.isVisible('#noteLocBtn'), scheme + ' 📍 버튼 보임');
+    // v1.8.95: 입력줄은 [+] 하나 → 메뉴(촬영 · 앨범 · 내 위치)
+    ok(!(await pg.isVisible('#noteLocBtn')), scheme + ' 내 위치는 처음엔 메뉴 안에 숨어 있음');
+    await pg.click('#notePhotoBtn'); await sleep(300);
+    ok(await pg.isVisible('#noteLocBtn'), scheme + ' [+] 누르면 내 위치 항목 보임');
+    ok((await pg.$$eval('#notePhotoMenu [role=menuitem]', els => els.map(e => e.textContent.trim()).join('|'))) === '사진 촬영|앨범에서 선택|내 위치 보내기', scheme + ' 메뉴 순서');
+    await pg.screenshot({ path: OUT + '-' + scheme + '-menu.png' });
     const row = await pg.evaluate(() => { const t = document.getElementById('noteText').getBoundingClientRect(); return Math.round(t.width); });
-    ok(row >= 150, scheme + ' 입력칸 너비 충분', row + 'px');
+    ok(row >= 220, scheme + ' 입력칸 너비 충분([+] 하나)', row + 'px');
     ok((await pg.$$('.msg-loc')).length === 1, scheme + ' 받은 위치는 위치 카드');
     await pg.click('#noteLocBtn'); await sleep(1200);
+    ok(!(await pg.isVisible('#notePhotoMenu')), scheme + ' 위치를 고르면 메뉴는 닫힘');
     ok(await pg.isVisible('#locSheet'), scheme + ' 확인 창 열림');
     ok((await pg.textContent('#locName')) === '성수동2가 근처', scheme + ' 동네 이름', await pg.textContent('#locName'));
     ok(!(await pg.isDisabled('#locSend')), scheme + ' 보내기 열림');

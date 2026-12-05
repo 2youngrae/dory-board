@@ -687,6 +687,10 @@ c94 = boot_with_tests()
 for _p in ('runPhase94a', 'checkPhase94a', 'checkPhase94b', 'checkPhase94c'):
     collect('JSON.stringify(' + _p + '())', c94)
 
+# v1.8.96: 스크롤하면 탭바 숨기기 (새 화면에서)
+c96 = boot_with_tests()
+collect('JSON.stringify(runPhase96())', c96)
+
 # 첫 화면 스크립트(깜박임 방지)가 index.html에 있고 같은 저장 키를 쓴다
 _first = (ROOT/'index.html').read_text()
 results.append({'name': 'v1.8.12 테마: 첫 화면 스크립트가 테마를 먼저 맞춤',
@@ -2679,8 +2683,12 @@ rec('v1.8.42 준비: 메뉴는 role=menu',
     js(c42, "document.getElementById('notePhotoMenu').getAttribute('role')") == 'menu')
 rec('v1.8.42 준비: 사진 버튼이 메뉴를 연다는 표시', aria42('aria-haspopup') == 'menu')
 rec('v1.8.42 준비: 사진 버튼 aria-expanded=false', aria42('aria-expanded') == 'false')
-rec('v1.8.42 준비: 메뉴 항목 둘(촬영·앨범)',
-    js(c42, "document.getElementById('notePhotoMenu').querySelectorAll('[role=\"menuitem\"]').length") == 2)
+rec('v1.8.42 → v1.8.95 준비: 메뉴 항목 셋(촬영·앨범·내 위치)',
+    js(c42, "document.getElementById('notePhotoMenu').querySelectorAll('[role=\"menuitem\"]').length") == 3)
+rec('v1.8.95 준비: 세 번째 항목은 내 위치 보내기',
+    js(c42, "document.getElementById('notePhotoMenu').querySelectorAll('[role=\"menuitem\"]')[2].id + '|' + document.getElementById('noteLocBtn').textContent") == 'noteLocBtn|내 위치 보내기')
+rec('v1.8.95 준비: 내 위치는 메뉴 항목, 입력줄 버튼 이름은 사진·위치',
+    js(c42, "document.getElementById('noteLocBtn').className + '|' + document.getElementById('notePhotoBtn').getAttribute('aria-label')") == 'photo-menu-item|사진·위치 붙이기')
 rec('v1.8.42 준비: 촬영 항목 글자',
     js(c42, "document.getElementById('notePhotoCamBtn').textContent") == '사진 촬영')
 rec('v1.8.42 준비: 앨범 항목 글자',
@@ -2755,17 +2763,20 @@ js(c42, "document.querySelectorAll('#notePhotoPreview .photo-remove')[0].click()
 rec('v1.8.42 촬영 사진: ×로 빼면 빈 줄로 돌아감',
     js(c42, "document.querySelectorAll('#notePhotoPreview .strip-item').length") == 0)
 
-# --- ⑦ 6장이 차 있으면 메뉴 대신 안내 토스트 ---
+# --- ⑦ 6장이 차 있으면: v1.8.95부터 메뉴는 열고(위치는 보낼 수 있게) 사진 두 줄만 흐리게, 누르면 안내 ---
 c42.eval("CoupleBoardApp._debug.pickNotePhotos([1,2,3,4,5,6].map(function (i) {"
          " return { type: 'image/jpeg', size: 1000 + i }; }));")
 rec('v1.8.42 6장: 붙인 사진 6장(v1.8.64: 그림이 없는 칸은 화면에 숨기므로 붙인 수로 셈)',
     c42.eval("CoupleBoardApp._debug.noteStrip().length") == 6)
 c42.eval("document.getElementById('toast').textContent = ''; document.getElementById('notePhotoBtn').click();")
-rec('v1.8.42 6장: 메뉴를 열지 않는다', c42.eval("document.getElementById('notePhotoMenu').hidden") is True)
-rec('v1.8.42 6장: 안내 토스트',
+rec('v1.8.95 6장: 메뉴는 열린다(위치 보내기용)', c42.eval("document.getElementById('notePhotoMenu').hidden") is False)
+rec('v1.8.95 6장: 사진 두 줄은 흐리게, 위치는 그대로',
+    c42.eval("[document.getElementById('notePhotoCamBtn').getAttribute('aria-disabled'), document.getElementById('notePhotoAlbumBtn').getAttribute('aria-disabled'), String(document.getElementById('noteLocBtn').getAttribute('aria-disabled'))].join('|')") == 'true|true|null')
+c42.eval("document.getElementById('notePhotoCamBtn').click();")
+rec('v1.8.42 6장: 촬영을 누르면 안내 토스트',
     c42.eval("document.getElementById('toast').textContent") == '사진은 한 장에 6장까지 붙일 수 있어요',
     c42.eval("document.getElementById('toast').textContent"))
-rec('v1.8.42 6장: aria-expanded는 false 그대로',
+rec('v1.8.42 6장: 누른 뒤 메뉴는 닫힘',
     c42.eval("document.getElementById('notePhotoBtn').getAttribute('aria-expanded')") == 'false')
 rec('v1.8.42 6장: 카메라 입력은 열지 않는다', c42.eval("globalThis.__CAM42") == 1)
 js(c42, "")

@@ -3012,8 +3012,8 @@ ok('aria-haspopup="menu"' in html and 'aria-expanded="false"' in html, 'v1.8.42 
 ok(bool(re.search(r'class="chat-composer">\s*(<!--[^>]*-->\s*)*<div class="photo-menu"', html)),
    'v1.8.42 index: 메뉴는 입력줄(.chat-composer) 안')
 # 동작
-ok('function toggleNotePhotoMenu()' in _app42 and 'if (notePicker.length >= C.NOTE_PHOTOS_MAX)' in _app42,
-   'v1.8.42 app: 6장이면 메뉴를 열지 않는다')
+ok('function toggleNotePhotoMenu()' in _app42 and 'return notePicker.length >= C.NOTE_PHOTOS_MAX;' in _app42 and 'if (notePhotosFullToast()) return false;' in _app42,
+   'v1.8.42 → v1.8.95 app: 6장이면 사진 촬영·앨범만 막고 안내(메뉴는 위치 때문에 연다)')
 ok("toast('사진은 한 장에 ' + C.NOTE_PHOTOS_MAX + '장까지 붙일 수 있어요')" in _app42,
    'v1.8.42 app: 6장 안내 토스트')
 ok('function startNoteCamera()' in _app42 and "var input = $id('noteCameraInput');" in _app42
@@ -3249,6 +3249,16 @@ ok('watchPosition' not in app, 'v1.8.94 app: 위치를 계속 따라가지 않�
 ok('var text = C.locNoteText(loc);' in app and 'text: text, loc: loc' in app and 'var lc = normNoteLoc(raw.loc);' in core, 'v1.8.94: loc 저장과 예전 앱용 글')
 ok("'📍 ' + who + ' · 위치를 보냈어요'" in app, 'v1.8.94 app: 위치 알림 문구')
 ok('.msg-loc-art' in css and '.loc-sheet' in css and '.loc-view-card' in css, 'v1.8.94 css: 위치 카드·확인 창·지도 카드')
+
+# v1.8.95: [+] 하나로 사진·위치
+ok('<use href="#i-plus"/>' in html and 'id="noteLocBtn" role="menuitem"' in html and 'loc-icon' not in html, 'v1.8.95 index: 입력줄은 [+] 하나, 내 위치는 메뉴 항목')
+ok(html.index('id="noteLocBtn"') > html.index('id="notePhotoAlbumBtn"') and html.index('id="noteLocBtn"') < html.index('id="notePhotoBtn"'), 'v1.8.95 index: 메뉴 순서 촬영 · 앨범 · 내 위치')
+
+# v1.8.96: 탭바 얇게 · 스크롤하면 숨기기
+ok('function navScroll(' in app and 'function bindNavAutoHide(' in app and "classList.toggle('nav-hidden', on)" in app, 'v1.8.96 app: 스크롤 방향으로 탭바 숨기기')
+ok('navShow(); // v1.8.96: 탭을 옮기면' in app and 'navWatchUnread(c.notes);' in app and 'function navRecheck(' in app, 'v1.8.96 app: 탭 이동·새 채팅 배지·맨 끝에서 다시 보임')
+ok('body.nav-hidden .tabbar { margin-bottom: calc(-1 * var(--nav-h, 56px)); transform: translateY(100%);' in css and '--tabbar-h: 54px;' in css, 'v1.8.96 css: 얇은 탭바·숨김 애니메이션')
+ok('@media (prefers-reduced-motion: reduce) { .tabbar { transition: none; } }' in css and 'body.nav-hidden main { padding-bottom: calc(var(--sab) + 10px); }' in css, 'v1.8.96 css: 움직임 줄이기·홈 막대 여백')
 
 print(f'{len(fails)} failure(s)')
 sys.exit(1 if fails else 0)

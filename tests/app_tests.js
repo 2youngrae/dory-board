@@ -7097,3 +7097,67 @@ function checkPhase94c() {
   eq('v1.8.94 위치 미리보기 글', app().board().notes.filter(function (x) { return x.id === sent.id; })[0].loc.name, '내 위치');
   return __T;
 }
+
+
+/* ================= phase96: v1.8.96 스크롤하면 탭바 숨기기 ================= */
+function runPhase96() {
+  __T = [];
+  var N = app().nav, T0 = 1e12;
+  document.querySelector('[data-tab="shopping"]').click();
+  N.reset();
+  N.scroll('list', 0, 900, T0);
+  N.scroll('list', 10, 900, T0 + 10);
+  eq('v1.8.96 목록: 조금(10px) 내려서는 그대로', N.hidden(), false);
+  N.scroll('list', 60, 900, T0 + 20);
+  eq('v1.8.96 목록: 이어서 내리면 숨김', N.hidden(), true);
+  eq('v1.8.96 목록: body.nav-hidden', document.body.classList.contains('nav-hidden'), true);
+  N.scroll('list', 40, 900, T0 + 100);
+  eq('v1.8.96 목록: 숨긴 직후 자리 맞춤 스크롤은 무시', N.hidden(), true);
+  N.scroll('list', 200, 900, T0 + 1000);
+  N.scroll('list', 195, 900, T0 + 1010);
+  eq('v1.8.96 목록: 5px 올려서는 그대로', N.hidden(), true);
+  N.scroll('list', 185, 900, T0 + 1020);
+  eq('v1.8.96 목록: 10px 넘게 올리면 다시 보임', N.hidden(), false);
+  N.scroll('list', 400, 900, T0 + 2000);
+  eq('v1.8.96 목록: 다시 내리면 숨김', N.hidden(), true);
+  N.scroll('list', 898, 900, T0 + 3000);
+  eq('v1.8.96 목록: 맨 아래에 닿으면 보임', N.hidden(), false);
+  N.reset();
+  N.scroll('list', 0, 60, T0); N.scroll('list', 50, 60, T0 + 10);
+  eq('v1.8.96 목록: 짧은 목록은 숨기지 않음', N.hidden(), false);
+  /* 탭을 옮기면 다시 보임 */
+  N.reset(); N.scroll('list', 0, 900, T0); N.scroll('list', 80, 900, T0 + 10);
+  eq('v1.8.96 탭 이동 준비: 숨김', N.hidden(), true);
+  document.querySelector('[data-tab="plans"]').click();
+  eq('v1.8.96 탭 이동: 다시 보임', N.hidden(), false);
+  /* 채팅: 위로 올려 지난 대화 볼 때 숨김, 끝에 오면 보임 */
+  document.querySelector('[data-tab="notes"]').click();
+  N.reset();
+  N.scroll('chat', 1500, 1500, T0);
+  N.scroll('chat', 1480, 1500, T0 + 10);
+  eq('v1.8.96 채팅: 끝 근처에서는 그대로', N.hidden(), false);
+  N.scroll('chat', 1300, 1500, T0 + 20);
+  eq('v1.8.96 채팅: 위로 올리면 숨김', N.hidden(), true);
+  N.scroll('chat', 1000, 1500, T0 + 1000);
+  N.scroll('chat', 1100, 1500, T0 + 1010);
+  eq('v1.8.96 채팅: 중간에서 조금 내려도 숨긴 채(읽는 중)', N.hidden(), true);
+  N.scroll('chat', 1460, 1500, T0 + 1020);
+  eq('v1.8.96 채팅: 끝(최신)으로 오면 보임', N.hidden(), false);
+  /* 입력 중이면 건드리지 않음 */
+  N.scroll('chat', 1000, 1500, T0 + 2000); N.scroll('chat', 900, 1500, T0 + 2010);
+  eq('v1.8.96 입력 준비: 숨김', N.hidden(), true);
+  byId('noteText').focus && byId('noteText').focus();
+  document.body.classList.add('chat-typing');
+  N.scroll('chat', 800, 1500, T0 + 3000);
+  eq('v1.8.96 입력 중: 숨김 풀림(키보드 쪽 감춤이 따로 있음)', N.hidden(), false);
+  document.body.classList.remove('chat-typing');
+  /* 새 채팅 배지가 늘면 다시 보임 */
+  document.querySelector('[data-tab="shopping"]').click();
+  N.reset(); N.scroll('list', 0, 900, T0); N.scroll('list', 80, 900, T0 + 10);
+  eq('v1.8.96 배지 준비: 숨김', N.hidden(), true);
+  var b = app().board(), now = Date.now();
+  b.notes = (b.notes || []).concat([{ id: 'nv96', author: '도리', text: '새 채팅', createdAt: now + 60000, updatedAt: now + 60000 }]);
+  app().setBoard(b);
+  t('v1.8.96 새 채팅 배지가 늘면 다시 보임', function () { return { ok: N.hidden() === false && byId('tabBadgeNotes').textContent !== '', info: 'hidden=' + N.hidden() + ' badge=' + byId('tabBadgeNotes').textContent }; });
+  return __T;
+}

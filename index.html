@@ -15,7 +15,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="도리 보드">
-<link rel="stylesheet" href="styles.css?v=112">
+<link rel="stylesheet" href="styles.css?v=114">
 </head>
 <body>
 <!-- v1.8.76: 아이콘(Lucide, ISC 라이선스 — lucide.dev). 쓰는 것만 넣었다. <svg class="i"><use href="#i-이름"/></svg>로 쓴다. -->
@@ -36,6 +36,7 @@
 <symbol id="i-repeat" viewBox="0 0 24 24"><path d="m17 2 4 4-4 4"/> <path d="M3 11v-1a4 4 0 0 1 4-4h14"/> <path d="m7 22-4-4 4-4"/> <path d="M21 13v1a4 4 0 0 1-4 4H3"/></symbol>
 <symbol id="i-alarm-clock" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/> <path d="M12 9v4l2 2"/> <path d="M5 3 2 6"/> <path d="m22 6-3-3"/> <path d="M6.38 18.7 4 21"/> <path d="M17.64 18.67 20 21"/></symbol>
 <symbol id="i-map-pin" viewBox="0 0 24 24"><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/> <circle cx="12" cy="10" r="3"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
 <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
 </svg>
 <script>
@@ -341,19 +342,19 @@
           </div>
         </div>
         <div class="chat-composer">
-          <!-- v1.8.42: 사진 버튼을 누르면 입력줄 위에 📷 사진 촬영 · 🖼️ 앨범에서 선택 메뉴가 뜬다 -->
-          <div class="photo-menu" id="notePhotoMenu" role="menu" aria-label="사진 붙이기" hidden>
+          <!-- v1.8.42: 사진 버튼을 누르면 입력줄 위에 📷 사진 촬영 · 🖼️ 앨범에서 선택 메뉴가 뜬다
+               v1.8.95: 버튼은 [+] 하나 — 메뉴에 📍 내 위치 보내기도 함께 -->
+          <div class="photo-menu" id="notePhotoMenu" role="menu" aria-label="붙이기" hidden>
             <button type="button" class="photo-menu-item" id="notePhotoCamBtn" role="menuitem"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-camera"/></svg>사진 촬영</button>
             <button type="button" class="photo-menu-item" id="notePhotoAlbumBtn" role="menuitem"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-images"/></svg>앨범에서 선택</button>
+            <button type="button" class="photo-menu-item" id="noteLocBtn" role="menuitem"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-map-pin"/></svg>내 위치 보내기</button>
           </div>
           <!-- v1.8.13: 쪽지는 여러 장을 한 번에 고를 수 있다(최대 6장, app.js가 제한) -->
           <input type="file" id="notePhoto" class="photo-input" accept="image/*,.heic,.heif" multiple hidden>
           <!-- v1.8.42: 카메라로 바로 찍기 — capture=environment라 뒤 카메라가 열린다
                v1.8.66: 이제는 화면 속 카메라(#noteCamSheet)가 기본이고, 카메라를 못 쓸 때만 이 입력으로 카메라 앱을 연다 -->
           <input type="file" id="noteCameraInput" class="photo-input" accept="image/*" capture="environment" hidden>
-          <button type="button" class="icon-btn photo-icon" id="notePhotoBtn" aria-pressed="false" aria-haspopup="menu" aria-expanded="false" aria-label="사진 붙이기"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-camera"/></svg></button>
-          <!-- v1.8.94: 내 위치 보내기(누를 때 한 번만 위치 확인 → 보내기 전 확인 창) -->
-          <button type="button" class="icon-btn photo-icon loc-icon" id="noteLocBtn" aria-haspopup="dialog" aria-label="내 위치 보내기"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-map-pin"/></svg></button>
+          <button type="button" class="icon-btn photo-icon" id="notePhotoBtn" aria-pressed="false" aria-haspopup="menu" aria-expanded="false" aria-label="사진·위치 붙이기"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-plus"/></svg></button>
           <!-- v1.8.16: input → textarea(한 줄에서 시작해 두 줄까지 늘어남 · Enter는 전송) -->
           <textarea id="noteText" rows="1" maxlength="300" autocomplete="off" data-lpignore="true" data-1p-ignore="true" enterkeyhint="send" aria-label="메시지" placeholder="메시지 입력…"></textarea>
           <button class="btn primary send" type="submit">전송</button>
@@ -533,7 +534,7 @@
             <b>안드로이드(크롬)</b>: ⋮ → <b>앱 설치</b> · <b>홈 화면에 추가</b><br>
             <b>삼성 인터넷</b>: ≡ 메뉴 → <b>현재 페이지 추가</b> → <b>홈 화면</b>
           </p>
-          <p class="note-text">도리 보드 <span id="appVersionNote">v1.8.94</span> · 오프라인에서도 열립니다.</p>
+          <p class="note-text">도리 보드 <span id="appVersionNote">v1.8.96</span> · 오프라인에서도 열립니다.</p>
         </div>
       </div>
 
@@ -543,7 +544,7 @@
         <div class="card">
           <div class="version-line">
             <span class="version-who" id="myVersionLabel">내 버전 (모고도리):</span>
-            <span class="version-val" id="myVersionValue">v1.8.94</span>
+            <span class="version-val" id="myVersionValue">v1.8.96</span>
           </div>
           <div class="version-line">
             <span class="version-who" id="peerVersionLabel">상대 버전 (도리):</span>
@@ -701,7 +702,7 @@
   </div>
 </div>
 
-<script src="core.js?v=112"></script>
-<script src="app.js?v=112"></script>
+<script src="core.js?v=114"></script>
+<script src="app.js?v=114"></script>
 </body>
 </html>
