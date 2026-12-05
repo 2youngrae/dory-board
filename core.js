@@ -2392,6 +2392,74 @@
   /* 답 글 정리: 앞뒤 공백, 500자 */
   function normQaAnswer(v) { return str(v, 500).trim(); }
 
+  /* ---------- v1.9.4: 미니게임 겨루기 ----------
+     게임 놀이 자체는 games.js, 여기는 점수로 '누가 이겼나'를 세는 순수 함수만.
+     rows 모양: rows[날짜][사람][게임] = { s: 점수, u: 서버 시각 } — 그날 그 게임의 최고 점수. */
+  var GAMES = [
+    { id: 'jump', name: '도리 점프', icon: '🦔', unit: '개', desc: '탭하면 폴짝! 굴러오는 밤송이를 넘어요' },
+    { id: 'stack', name: '탑 쌓기', icon: '🧱', unit: '층', desc: '움직이는 블록을 딱 맞춰 떨어뜨려요' },
+    { id: 'tap', name: '하트 타이밍', icon: '💗', unit: '번', desc: '하트가 칸 안에 들어올 때 탭! 세 번 놓치면 끝' }
+  ];
+  function gameInfo(id) {
+    for (var i = 0; i < GAMES.length; i++) if (GAMES[i].id === id) return GAMES[i];
+    return null;
+  }
+  /* 점수 정리: 0 이상 정수, 100만 이하 */
+  function normGameScore(v) {
+    var n = Math.floor(Number(v));
+    if (!isFinite(n) || n < 0) return 0;
+    return Math.min(n, 1000000);
+  }
+  function gameScoreOf(rows, day, user, game) {
+    var r = rows && rows[day] && rows[day][user] && rows[day][user][game];
+    return r && typeof r.s === 'number' ? r.s : null;
+  }
+  /* 그날 결과: 둘 다 한 게임만 비교(한 사람만 했으면 아직 승부 없음). 같은 점수는 무승부.
+     게임을 더 많이 이긴 사람이 그날의 승자(같으면 무승부, 비교한 게임이 없으면 null). */
+  function gameDayResult(rows, day) {
+    var out = { games: {}, wins: {}, winner: null, played: 0 };
+    out.wins[USERS[0]] = 0; out.wins[USERS[1]] = 0;
+    GAMES.forEach(function (g) {
+      var a = gameScoreOf(rows, day, USERS[0], g.id), b = gameScoreOf(rows, day, USERS[1], g.id);
+      var win = null;
+      if (a !== null && b !== null) {
+        out.played++;
+        win = a > b ? USERS[0] : (b > a ? USERS[1] : '무');
+        if (win !== '무') out.wins[win]++;
+      }
+      var row = {}; row[USERS[0]] = a; row[USERS[1]] = b; row.win = win;
+      out.games[g.id] = row;
+    });
+    if (out.played) {
+      var x = out.wins[USERS[0]], y = out.wins[USERS[1]];
+      out.winner = x > y ? USERS[0] : (y > x ? USERS[1] : '무');
+    }
+    return out;
+  }
+  /* 지금까지 전적: 오늘 전(끝난 날)만 센다. 오늘은 아직 바뀔 수 있으니 따로 보여 준다. */
+  function gameTally(rows, todayStr) {
+    var t = parseDateKey(todayStr) ? todayStr : todayKey();
+    var out = { '무': 0, days: 0 };
+    out[USERS[0]] = 0; out[USERS[1]] = 0;
+    Object.keys(rows || {}).forEach(function (day) {
+      if (!parseDateKey(day) || day >= t) return;
+      var r = gameDayResult(rows, day);
+      if (!r.winner) return;
+      out[r.winner]++;
+      out.days++;
+    });
+    return out;
+  }
+  /* 한 사람의 그 게임 역대 최고 점수(없으면 0) */
+  function gameBest(rows, user, game) {
+    var best = 0;
+    Object.keys(rows || {}).forEach(function (day) {
+      var s = gameScoreOf(rows, day, user, game);
+      if (s !== null && s > best) best = s;
+    });
+    return best;
+  }
+
   /* ---------- v1.8.93: 설정 '상태 한눈에' 도움 함수 ---------- */
   /* 동기화 오류를 사람 말로. 브라우저마다 다른 네트워크 오류 글자(Failed to fetch · Load failed ·
      NetworkError …)는 '연결하지 못했어요'로 모은다. 이미 한국어면 그대로. */
@@ -2657,6 +2725,8 @@
     dailyQuestion: dailyQuestion,
     qaQuestionText: qaQuestionText,
     qaStreak: qaStreak,
+    GAMES: GAMES, gameInfo: gameInfo, normGameScore: normGameScore, gameScoreOf: gameScoreOf,
+    gameDayResult: gameDayResult, gameTally: gameTally, gameBest: gameBest,
     normQaAnswer: normQaAnswer,
     normNoteLoc: normNoteLoc,
     locMapLink: locMapLink,

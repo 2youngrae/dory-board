@@ -710,6 +710,14 @@ collect('JSON.stringify(runPhase190b())', c190b)
 c191 = boot_with_tests()
 collect('JSON.stringify(runPhase191())', c191)
 
+# v1.9.2: 스크롤바 숨기기는 CSS만 바꿔 check_static(styles 규칙)에서 본다.
+# v1.9.3: 채팅 입력칸 이름(search_chat_msg)은 아이폰 사파리용이라 check_static에서 본다.
+
+# v1.9.4: 미니게임(기록·상대 점수·🎮 점·시트). 게임 놀이 자체는 tests/e2e/game_check.js
+c194 = boot_with_tests()
+collect('JSON.stringify(runPhase194())', c194)
+# v1.9.5: 위치 카드 지도 그림(카카오)·미니게임 그림은 tests/e2e(chat_location_check·game_check)와 check_static에서 본다.
+
 # 첫 화면 스크립트(깜박임 방지)가 index.html에 있고 같은 저장 키를 쓴다
 _first = (ROOT/'index.html').read_text()
 results.append({'name': 'v1.8.12 테마: 첫 화면 스크립트가 테마를 먼저 맞춤',

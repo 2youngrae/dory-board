@@ -7340,3 +7340,36 @@ function runPhase191() {
   eq('v1.9.1 초기화', JSON.stringify(A.rows()), '{}');
   return __T;
 }
+
+/* v1.9.4: 미니게임 — 동기화 없이 기록·상대 점수 받기·🎮 점·시트(게임 놀이는 tests/e2e/game_check.js) */
+function runPhase194() {
+  __T = [];
+  var G = app().game, day = CoupleBoardCore.todayKey();
+  G.reset();
+  eq('v1.9.4 기록: 첫 판은 기록', G.record('jump', 5), true);
+  eq('v1.9.4 기록: 더 낮으면 안 바뀜', G.record('jump', 3), false);
+  eq('v1.9.4 기록: 더 높으면 바뀜', G.record('jump', 8), true);
+  eq('v1.9.4 기록: 오늘 내 점수', G.rows()[day]['모고도리'].jump.s, 8);
+  eq('v1.9.4 기록: 동기화가 없으면 보낼 것으로 들고 있음', G.pending()[day + '|jump'].s, 8);
+  eq('v1.9.4 점: 상대 기록 없으면 없음', byId('noteGameBtn').classList.contains('has-dot'), false);
+  G.apply([{ day: day, user_name: '도리', game: 'jump', score: 12, updated_at: '2026-12-05T01:00:00+00:00' }]);
+  eq('v1.9.4 점: 상대가 앞서면 🎮에 점', byId('noteGameBtn').classList.contains('has-dot'), true);
+  G.apply([{ day: day, user_name: '도리', game: 'jump', score: 4, updated_at: '2026-12-05T02:00:00+00:00' }]);
+  eq('v1.9.4 받기: 늦게 온 낮은 점수가 높은 점수를 덮지 않음', G.rows()[day]['도리'].jump.s, 12);
+  G.apply([{ day: day, user_name: '도리', game: 'zzz', score: 4, updated_at: 'x' }, { day: day, user_name: '누구', game: 'jump', score: 4 }]);
+  eq('v1.9.4 받기: 모르는 게임·사람은 버림', Object.keys(G.rows()[day]['도리']).join(','), 'jump');
+  document.querySelector('[data-tab="notes"]').click();
+  byId('noteGameBtn').click();
+  eq('v1.9.4 시트: 열림', G.isOpen(), true);
+  eq('v1.9.4 시트: 오늘의 대결 0 : 1', byId('gameVs').textContent, '0 : 1');
+  t('v1.9.4 시트: 동기화 안내', function () { var x = byId('gameBody').textContent; return { ok: x.indexOf('동기화를 켜면') >= 0, info: x.slice(0, 120) }; });
+  G.record('jump', 20);
+  G.list();
+  eq('v1.9.4 시트: 역전하면 1 : 0', byId('gameVs').textContent, '1 : 0');
+  eq('v1.9.4 점: 앞서면 점 없어짐', byId('noteGameBtn').classList.contains('has-dot'), false);
+  byId('gameClose').click();
+  eq('v1.9.4 시트: 닫힘', G.isOpen(), false);
+  G.reset();
+  eq('v1.9.4 초기화', JSON.stringify(G.rows()) + JSON.stringify(G.pending()), '{}{}');
+  return __T;
+}

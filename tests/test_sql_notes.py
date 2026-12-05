@@ -352,6 +352,33 @@ run(f"insert into couple_board(room, data) values ('qa-room', '{{}}'::jsonb) on 
 run("delete from couple_board where room = 'qa-room';")
 ok(run("select count(*) from couple_answers where room = 'qa-room';") == '0', 'v1.9.1 답: 방을 지우면 답도 지움')
 
+# --- v1.9.4: 미니게임 점수(그날 최고 점수만, 바뀐 것만 받기) ---
+TD = "(now() at time zone 'Asia/Seoul')::date"
+run("delete from couple_scores where room in ('gm-room','gm-other');")
+g1 = run(f"select user_name || '=' || score from dory_score_save('gm-room', {TD}, '도리', 'jump', 12);", role='anon')
+ok(g1 == '도리=12', f'v1.9.4 점수: 저장하면 그 게임 행을 돌려줌 ({g1})')
+g2 = run(f"select string_agg(user_name || '=' || score, ',' order by user_name) from dory_score_save('gm-room', {TD}, '모고도리', 'jump', 30);", role='anon')
+ok(g2 == '도리=12,모고도리=30', f'v1.9.4 점수: 그날 그 게임 두 사람 점수를 같이 받음 ({g2})')
+stamp = run("select max(updated_at) from couple_scores where room = 'gm-room';")
+g3 = run(f"select score from dory_score_save('gm-room', {TD}, '모고도리', 'jump', 20) where user_name = '모고도리';", role='anon')
+ok(g3 == '30', f'v1.9.4 점수: 낮은 점수는 덮지 않음 ({g3})')
+ok(run(f"select count(*) from dory_scores_since('gm-room', '{stamp}');", role='anon') == '0', 'v1.9.4 점수: 낮은 점수는 바뀐 행이 아님')
+run(f"select dory_score_save('gm-room', {TD}, '모고도리', 'jump', 31);", role='anon')
+ok(run(f"select user_name || '=' || score from dory_scores_since('gm-room', '{stamp}');", role='anon') == '모고도리=31', 'v1.9.4 점수: 높은 점수는 바뀐 행으로 받음')
+run(f"select dory_score_save('gm-room', {TD}, '도리', 'stack', 5);", role='anon')
+ok(run("select count(*) from dory_scores_since('gm-room', null);", role='anon') == '3', 'v1.9.4 점수: 게임마다 따로')
+ok(run(f"select count(*) from dory_score_save('gm-room', {TD} - 1, '도리', 'tap', 3);", role='anon') == '1', 'v1.9.4 점수: 어제(자정 무렵)는 받음')
+for bad, why in [(f"'gm-room', {TD}, '누구', 'jump', 1", '사람'), (f"'gm-room', {TD}, '도리', 'Jump!', 1", '게임 이름'),
+                 (f"'gm-room', {TD}, '도리', 'jump', -1", '음수'), (f"'gm-room', {TD}, '도리', 'jump', 1000001", '너무 큰 점수'),
+                 (f"'gm-room', {TD} - 2, '도리', 'jump', 1", '지난 날'), (f"'gm-room', {TD} + 2, '도리', 'jump', 1", '먼 미래'),
+                 (f"'', {TD}, '도리', 'jump', 1", '빈 방')]:
+    ok(run(f"select dory_score_save({bad});", role='anon', check=False).startswith('ERR:'), f'v1.9.4 점수: 거절 — {why}')
+ok(run("select count(*) from dory_scores_since('gm-other', null);", role='anon') == '0', 'v1.9.4 점수: 다른 방 점수는 안 보임')
+ok(run("select count(*) from couple_scores", role='anon', check=False).startswith('ERR:'), 'v1.9.4 점수: 앱(anon)은 표를 직접 못 읽음')
+run("insert into couple_board(room, data) values ('gm-room', '{}'::jsonb) on conflict (room) do nothing;")
+run("delete from couple_board where room = 'gm-room';")
+ok(run("select count(*) from couple_scores where room = 'gm-room';") == '0', 'v1.9.4 점수: 방을 지우면 점수도 지움')
+
 # --- v1.8.93: 사람별 알림 등록 상태(기기 수·마지막 확인). 주소·키는 돌려주지 않는다 ---
 run("delete from push_subscriptions where room in ('ps-room','ps-other');")
 run("select dory_upsert_push_sub('ps-room','모고도리','https://push.example/a','k1','a1');", role='anon')

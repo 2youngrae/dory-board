@@ -1254,6 +1254,16 @@ check('오늘의 질문: 연속 일수(둘 다 답한 날만)', run("(function()
 check('오늘의 질문: 답 정리(앞뒤 공백·500자)', run("CoupleBoardCore.normQaAnswer('  가  ') + '|' + CoupleBoardCore.normQaAnswer('x'.repeat(600)).length"), '가|500')
 check('오늘의 질문: 종교 관련 낱말 없음', run("(function(){ var C = CoupleBoardCore; var t = C.QA_LIST.map(function (q) { return q[1]; }); Object.keys(C.QA_SPECIAL).forEach(function (k) { t.push(C.QA_SPECIAL[k]); }); var re = /크리스마스|성탄|석가|부처|교회|성당|절에|기도|하느님|하나님|신앙|종교|전생|천국|지옥/; return t.filter(function (x) { return re.test(x); }).join(' / '); })()"), '')
 
+# ---- v1.9.4: 미니게임 겨루기 ----
+_gr = "{ '2026-12-03': { '모고도리': { jump: { s: 5 }, stack: { s: 3 } }, '도리': { jump: { s: 7 }, stack: { s: 3 } } }, '2026-12-04': { '모고도리': { jump: { s: 9 }, tap: { s: 4 } }, '도리': { jump: { s: 2 }, tap: { s: 1 } } }, '2026-12-05': { '모고도리': { jump: { s: 1 } }, '도리': { jump: { s: 50 } } } }"
+check('미니게임: 게임 세 개', run("CoupleBoardCore.GAMES.map(function (g) { return g.id; }).join(',')"), 'jump,stack,tap')
+check('미니게임: 점수 정리', run("[CoupleBoardCore.normGameScore('12.9'), CoupleBoardCore.normGameScore(-3), CoupleBoardCore.normGameScore('x'), CoupleBoardCore.normGameScore(5e9)].join(',')"), '12,0,0,1000000')
+check('미니게임: 그날 결과(이긴 게임 수·무승부 게임)', run("(function(){ var r = CoupleBoardCore.gameDayResult(" + _gr + ", '2026-12-03'); return r.wins['모고도리'] + ':' + r.wins['도리'] + '|' + r.games.stack.win + '|' + r.winner + '|' + r.played; })()"), '0:1|무|도리|2')
+check('미니게임: 한 사람만 한 게임은 승부 없음', run("(function(){ var r = CoupleBoardCore.gameDayResult({ '2026-12-05': { '도리': { tap: { s: 9 } } } }, '2026-12-05'); return String(r.winner) + '|' + r.played + '|' + r.games.tap['모고도리']; })()"), 'null|0|null')
+check('미니게임: 이긴 게임 수가 같으면 무승부', run("CoupleBoardCore.gameDayResult({ d: 1, '2026-12-05': { '모고도리': { jump: { s: 3 }, tap: { s: 1 } }, '도리': { jump: { s: 1 }, tap: { s: 3 } } } }, '2026-12-05').winner"), '무')
+check('미니게임: 전적은 오늘 전 날만', run("JSON.stringify(CoupleBoardCore.gameTally(" + _gr + ", '2026-12-05'))"), '{"무":0,"days":2,"모고도리":1,"도리":1}')
+check('미니게임: 역대 최고', run("CoupleBoardCore.gameBest(" + _gr + ", '모고도리', 'jump') + ',' + CoupleBoardCore.gameBest(" + _gr + ", '도리', 'stack') + ',' + CoupleBoardCore.gameBest({}, '도리', 'tap')"), '9,3,0')
+
 print()
 print(f"{len(fails)} failure(s)")
 sys.exit(1 if fails else 0)

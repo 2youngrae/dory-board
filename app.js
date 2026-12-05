@@ -22,7 +22,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.9.1';
+  var APP_VERSION = 'v1.9.5';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -3710,15 +3710,58 @@
     return item;
   }
 
-  /* 말풍선 안 위치 카드(📍 무늬 · 이름 · 주소 · 지도에서 보기 / 길찾기) */
+  /* v1.9.5: 위치 카드에 진짜 지도 그림(카카오 정적 지도). 화면에 보일 때만 SDK를 불러 그린다.
+     그림은 카카오 서버에서 오고(우리 Supabase 전송량과 무관), 같은 위치는 브라우저가 캐시한다.
+     SDK를 못 불러오면(오프라인·차단) 예전 무늬 + 📍 그대로. 실패 뒤 1분은 다시 시도하지 않는다. */
+  var locThumb = { io: null, failAt: 0 };
+  function paintLocThumb(el) {
+    if (!el || el.getAttribute('data-map') === '1') return;
+    var lat = Number(el.getAttribute('data-lat')), lng = Number(el.getAttribute('data-lng'));
+    if (!isFinite(lat) || !isFinite(lng)) return;
+    if (locThumb.failAt && Date.now() - locThumb.failAt < 60000) return;
+    el.setAttribute('data-map', '1');
+    loadKakaoSDK().then(function (kakao) {
+      if (!kakao.maps.StaticMap || !el.isConnected) { el.setAttribute('data-map', ''); return; }
+      var box = h('div', { className: 'msg-loc-map', attrs: { 'aria-hidden': 'true' } });
+      // 폰 화면(2배 이상)에서 흐리지 않게: 두 배 크기 그림을 한 단계 가까운 축척(level 2)으로 받아 카드 크기로 줄인다(보이는 범위는 level 3과 같음)
+      var w = Math.max(120, el.clientWidth || 232), ht = Math.max(80, el.clientHeight || 120);
+      var hi = (root.devicePixelRatio || 1) >= 1.5;
+      box.style.width = (hi ? w * 2 : w) + 'px';
+      box.style.height = (hi ? ht * 2 : ht) + 'px';
+      el.insertBefore(box, el.firstChild);
+      try {
+        new kakao.maps.StaticMap(box, { center: new kakao.maps.LatLng(lat, lng), level: hi ? 2 : 3 });
+        box.style.width = ''; box.style.height = '';
+        box.classList.add('fit');
+        el.classList.add('has-map');
+      } catch (e) { box.remove(); el.setAttribute('data-map', ''); }
+    }, function () { locThumb.failAt = Date.now(); el.setAttribute('data-map', ''); });
+  }
+  function watchLocThumb(el) {
+    if (!root.IntersectionObserver) { setTimeout(function () { paintLocThumb(el); }, 0); return; }
+    if (!locThumb.io) {
+      locThumb.io = new root.IntersectionObserver(function (entries) {
+        entries.forEach(function (en) {
+          if (!en.isIntersecting) return;
+          locThumb.io.unobserve(en.target);
+          paintLocThumb(en.target);
+        });
+      }, { rootMargin: '200px 0px' });
+    }
+    locThumb.io.observe(el);
+  }
+
+  /* 말풍선 안 위치 카드(지도 그림 · 이름 · 주소 · 지도에서 보기 / 길찾기) */
   function locBubbleCard(it) {
     var l = it.loc;
+    var art = h('button', {
+      className: 'msg-loc-art',
+      attrs: { type: 'button', 'aria-label': l.name + ' 지도에서 보기', 'data-lat': String(l.lat), 'data-lng': String(l.lng) },
+      on: { click: function () { openLocView(it); } }
+    }, [h('span', { className: 'msg-loc-pin', text: '📍', attrs: { 'aria-hidden': 'true' } })]);
+    watchLocThumb(art);
     return h('div', { className: 'msg-loc' }, [
-      h('button', {
-        className: 'msg-loc-art',
-        attrs: { type: 'button', 'aria-label': l.name + ' 지도에서 보기' },
-        on: { click: function () { openLocView(it); } }
-      }, [h('span', { className: 'msg-loc-pin', text: '📍', attrs: { 'aria-hidden': 'true' } })]),
+      art,
       h('div', { className: 'msg-loc-body' }, [
         h('div', { className: 'msg-loc-name', text: l.name }),
         l.addr ? h('div', { className: 'msg-loc-addr', text: l.addr }) : null,
@@ -4003,6 +4046,7 @@
     renderAnn();
     renderNotes();
     renderQaBar(); // v1.9.1: 채팅 탭 '오늘의 질문' 띠
+    renderGameBtn(); // v1.9.4: 채팅 머리 🎮 버튼의 점
     renderSummary();
     renderBadges();
     renderSyncStatus();
@@ -10417,6 +10461,7 @@
     if (name === 'chat') return rtOnPeerChat(data);
     // v1.9.1: 상대가 오늘의 질문에 답했다(또는 하트) — 바뀐 답만 받는다
     if (name === 'qa') return rtOnPeerQa(data);
+    if (name === 'game') return rtOnPeerGame(data); // v1.9.4: 미니게임 점수
     return false;
   }
 
@@ -11160,6 +11205,7 @@
   function onPushReceived(url) {
     if (!syncConfigured()) return Promise.resolve(false);
     if (/[#&]qa=1/.test(String(url || ''))) qaFetch(true); // v1.9.1: 오늘의 질문 알림
+    if (/[#&]game=1/.test(String(url || ''))) gmFetch(true); // v1.9.4: 미니게임 알림
     return syncNow({ silent: true, force: true }).then(function (v) {
       // 쪽지 탭을 보고 있었다면 새로 온 쪽지까지 읽음으로 맞춘다.
       markChatReadIfVisible();
@@ -11565,7 +11611,7 @@
         if (st.you && st.you.a === null) card.appendChild(h('p', { className: 'qa-hint', text: '내 답을 쓰면 ' + partner + '의 답이 열려요' }));
         var ta = h('textarea', {
           className: 'qa-input',
-          attrs: { id: 'qaInput', rows: 3, maxlength: 500, placeholder: '내 답 쓰기…', 'aria-label': '내 답', value: qa.drafts[day] || '' },
+          attrs: { id: 'qaInput', name: 'search_qa_answer', autocomplete: 'off', rows: 3, maxlength: 500, placeholder: '내 답 쓰기…', 'aria-label': '내 답', value: qa.drafts[day] || '' },
           on: { input: function () { qa.drafts[day] = this.value; } }
         });
         var row = h('div', { className: 'qa-actions' }, [
@@ -11689,6 +11735,342 @@
   function rtOnPeerQa(data) {
     if (String((data && data.user) || '') === cfg.user) return false;
     qaFetch(true);
+    return true;
+  }
+
+  /* ================= 미니게임 (v1.9.4) =================
+     채팅 탭 머리의 🎮 버튼 → 미니게임 시트. 게임 놀이는 games.js(DoryGames), 승패 세기는 core(gameDayResult·gameTally).
+     점수는 couple_scores(schema.sql 19절)에 '방·날짜·사람·게임'마다 그날 최고 점수 한 줄만 둔다.
+       · 그날 내 기록을 넘을 때만 서버에 보낸다(판마다 보내지 않음). 못 보내면 폰에 들고 있다가(LS_GAME pending) 다음에 보낸다.
+       · 받기: 마지막으로 받은 시각 이후 바뀐 줄만(dory_scores_since). 시트를 열 때·채팅 탭·화면 복귀(20초 간격)·상대 신호('game').
+       · 내가 그 게임에서 상대를 앞지르면 상대 폰에 알림(하루·게임마다 태그 하나라 쌓이지 않음). */
+  var LS_GAME = 'couple-board:game:v1';
+  var GM_FETCH_GAP_MS = 20000;
+  var gm = { room: '', since: '', rows: {}, pending: {}, busy: false, flushing: false, lastFetch: 0, open: false,
+    view: 'list', eng: null, err: '', last: null };
+
+  function gmLoad() {
+    var raw = readLS(LS_GAME), d = null;
+    try { d = raw ? JSON.parse(raw) : null; } catch (e) { d = null; }
+    gm.room = d && typeof d.room === 'string' ? d.room : '';
+    gm.since = d && typeof d.since === 'string' ? d.since : '';
+    gm.rows = d && d.rows && typeof d.rows === 'object' ? d.rows : {};
+    gm.pending = d && d.pending && typeof d.pending === 'object' ? d.pending : {};
+    gmCheckRoom();
+  }
+  function gmStore() {
+    try { writeLS(LS_GAME, JSON.stringify({ room: gm.room, since: gm.since, rows: gm.rows, pending: gm.pending })); } catch (e) { /* 다음에 다시 받는다 */ }
+  }
+  /* 방을 바꾸면 예전 방 점수는 버린다. 동기화를 끈 채 이 폰에서만 한 기록(방 '')은 방이 생기면 올려 보낸다. */
+  function gmCheckRoom() {
+    var room = syncConfigured() ? roomCode() : '';
+    if (gm.room === room) return;
+    var keepLocal = gm.room === '' ? gm.pending : {};
+    gm.room = room; gm.since = ''; gm.rows = {}; gm.lastFetch = 0; gm.pending = keepLocal;
+    gmStore();
+  }
+  function gmPartner() { return cfg.user === '도리' ? '모고도리' : '도리'; }
+  function gmScore(day, user, game) { return C.gameScoreOf(gm.rows, day, user, game); }
+  function gmSet(day, user, game, s, u) {
+    var d = gm.rows[day] || (gm.rows[day] = {});
+    var p = d[user] || (d[user] = {});
+    var prev = p[game];
+    // 점수는 그날 올라가기만 한다: 늦게 도착한 예전 값이 더 높은 값을 덮지 않게
+    if (prev && typeof prev.s === 'number' && prev.s > s) { if (u) prev.u = u; return false; }
+    p[game] = { s: s, u: u || (prev && prev.u) || '' };
+    return true;
+  }
+  function gmApply(list) {
+    var n = 0;
+    (Array.isArray(list) ? list : []).forEach(function (r) {
+      if (!r || !r.day || (r.user_name !== '모고도리' && r.user_name !== '도리') || !C.gameInfo(r.game)) return;
+      var day = String(r.day).slice(0, 10);
+      gmSet(day, r.user_name, r.game, C.normGameScore(r.score), String(r.updated_at || ''));
+      if (r.updated_at && (!gm.since || String(r.updated_at) > gm.since)) gm.since = String(r.updated_at);
+      n++;
+    });
+    if (n) gmStore();
+    return n;
+  }
+  function gmSinceArg() {
+    if (!gm.since) return null;
+    var t = Date.parse(gm.since);
+    return isFinite(t) ? new Date(t - 1000).toISOString() : null;
+  }
+  function gmFetch(force) {
+    if (!syncConfigured()) return Promise.resolve(false);
+    gmCheckRoom();
+    if (gm.busy) return Promise.resolve(false);
+    if (!force && Date.now() - gm.lastFetch < GM_FETCH_GAP_MS) return Promise.resolve(false);
+    gm.busy = true;
+    gm.lastFetch = Date.now();
+    var room = roomCode();
+    return rpcCall('dory_scores_since', { p_room: room, p_since: gmSinceArg() }, 12000).then(function (res) {
+      gm.busy = false;
+      if (room !== roomCode()) return false;
+      if (!res.ok) { gm.err = qaServerMissing(res) ? 'server' : 'net'; renderGame(); return false; }
+      gm.err = '';
+      gmApply(res.data);
+      renderGame();
+      gmFlush();
+      return true;
+    }, function () { gm.busy = false; gm.err = 'net'; renderGame(); return false; });
+  }
+  /* 한 판이 끝났을 때: 그날 내 기록을 넘었으면 적고 보낸다. 돌려주는 값: 새 기록인가 */
+  function gmRecord(game, score) {
+    var day = C.todayKey(), me = cfg.user;
+    score = C.normGameScore(score);
+    var prev = gmScore(day, me, game), you = gmScore(day, gmPartner(), game);
+    if (prev !== null && score <= prev) return false;
+    gmSet(day, me, game, score, '');
+    // 앞지른 순간이면(상대 기록이 있고, 전에는 못 넘었는데 이제 넘음) 상대에게 알릴 것
+    var lead = you !== null && (prev === null || prev <= you) && score > you;
+    var key = day + '|' + game, old = gm.pending[key];
+    gm.pending[key] = { s: Math.max(score, old ? old.s : 0), lead: !!(lead || (old && old.lead)) };
+    gmStore();
+    renderGameBtn();
+    gmFlush();
+    return true;
+  }
+  function gmFlush() {
+    if (!syncConfigured() || gm.flushing) return Promise.resolve(false);
+    gmCheckRoom();
+    var keys = Object.keys(gm.pending);
+    if (!keys.length) return Promise.resolve(true);
+    gm.flushing = true;
+    var room = roomCode();
+    function next(i) {
+      if (i >= keys.length) { gm.flushing = false; gmStore(); renderGame(); return Promise.resolve(true); }
+      var key = keys[i], p = gm.pending[key], parts = key.split('|');
+      if (!p || !C.gameInfo(parts[1]) || !C.parseDateKey(parts[0])) { delete gm.pending[key]; return next(i + 1); }
+      return rpcCall('dory_score_save', { p_room: room, p_day: parts[0], p_user: cfg.user, p_game: parts[1], p_score: p.s }, 12000).then(function (res) {
+        if (room !== roomCode()) { gm.flushing = false; return false; }
+        if (!res.ok) {
+          var msg = String((res.data && res.data.message) || '');
+          // 지난 날(서버가 받지 않음)·깨진 값은 버리고, 그 밖(서버 준비 전·연결)은 다음에 다시
+          if (msg.indexOf('dory: day') >= 0 || msg.indexOf('dory: score') >= 0 || msg.indexOf('dory: game') >= 0) { delete gm.pending[key]; return next(i + 1); }
+          if (qaServerMissing(res)) gm.err = 'server';
+          gm.flushing = false; gmStore(); renderGame();
+          return false;
+        }
+        gmApply(res.data);
+        delete gm.pending[key];
+        rtBroadcast('game', { user: cfg.user, day: parts[0], game: parts[1] });
+        if (p.lead && parts[0] === C.todayKey()) gmNotify(parts[1], p.s);
+        return next(i + 1);
+      }, function () { gm.flushing = false; gmStore(); return false; });
+    }
+    return next(0);
+  }
+  function gmNotify(game, score) {
+    var g = C.gameInfo(game), day = C.todayKey();
+    var you = gmScore(day, gmPartner(), game);
+    if (!g || you === null || score <= you) return;
+    postNotifyRoom({
+      room: roomCode(),
+      exclude_endpoint: (push.sub && push.sub.endpoint) || '',
+      title: '🎮 ' + cfg.user + ' · ' + g.name + ' ' + score + g.unit + '로 앞섰어요',
+      body: gmPartner() + ' ' + you + g.unit + ' — 다시 도전해 보세요',
+      tag: 'dory-game-' + day + '-' + game,
+      url: './#tab=notes&game=1'
+    });
+  }
+  function rtOnPeerGame(data) {
+    if (String((data && data.user) || '') === cfg.user) return false;
+    gmFetch(true);
+    return true;
+  }
+
+  /* ---- 채팅 머리의 🎮 버튼: 오늘 상대가 나보다 앞선 게임이 있으면 점 ---- */
+  function renderGameBtn() {
+    var btn = $id('noteGameBtn');
+    if (!btn) return;
+    var day = C.todayKey(), me = cfg.user, you = gmPartner(), behind = false;
+    C.GAMES.forEach(function (g) {
+      var a = gmScore(day, me, g.id), b = gmScore(day, you, g.id);
+      if (b !== null && (a === null || a < b)) behind = true;
+    });
+    btn.classList.toggle('has-dot', behind);
+    btn.setAttribute('aria-label', behind ? '미니게임 (' + you + '가 앞선 게임이 있어요)' : '미니게임');
+  }
+  function renderGame() {
+    renderGameBtn();
+    if (gm.open && gm.view === 'list') renderGameList();
+  }
+
+  /* ---- 시트 ---- */
+  function gmOpen(view) {
+    var wasOpen = gm.open;
+    gm.open = true;
+    var sheet = $id('gameSheet'), back = $id('gameBackdrop');
+    if (sheet) { sheet.classList.add('open'); sheet.setAttribute('aria-hidden', 'false'); }
+    if (back) back.classList.add('open');
+    document.body.style.overflow = 'hidden';
+    if (!wasOpen) backOpen('game', gmClose);
+    if (view && C.gameInfo(view)) gmPlay(view); else gmList();
+    gmFetch(true);
+    return true;
+  }
+  function gmClose(fromBack) {
+    if (gm.open && fromBack !== true) backClosed('game');
+    gmStopEngine();
+    gm.open = false;
+    gm.view = 'list';
+    var sheet = $id('gameSheet'), back = $id('gameBackdrop');
+    if (sheet) { sheet.classList.remove('open'); sheet.setAttribute('aria-hidden', 'true'); }
+    if (back) back.classList.remove('open');
+    document.body.style.overflow = '';
+    maybeApplyPendingUpdate();
+    return true;
+  }
+  function gmStopEngine() {
+    if (gm.eng) { try { gm.eng.destroy(); } catch (e) { /* 무시 */ } }
+    gm.eng = null;
+  }
+  function gmList() {
+    gmStopEngine();
+    gm.view = 'list';
+    setEditText('h-game', '미니게임');
+    renderGameList();
+  }
+  function gmFmt(v, unit) { return v === null || v === undefined ? '–' : v + unit; }
+  function gmAvatar(who, crown) {
+    return h('span', { className: 'game-ava ' + ownerClass(who) + (crown ? ' crown' : ''), attrs: { 'aria-hidden': 'true' } }, [
+      crown ? h('i', { className: 'game-crown', text: '👑' }) : null,
+      h('b', { text: who === '도리' ? '도' : '모' })
+    ]);
+  }
+  function renderGameList() {
+    var body = $id('gameBody');
+    if (!body) return;
+    body.textContent = '';
+    var day = C.todayKey(), me = cfg.user, you = gmPartner();
+    var res = C.gameDayResult(gm.rows, day);
+    var tally = C.gameTally(gm.rows, day);
+    var lead = res.played && res.winner !== '무' ? res.winner : '';
+    /* 오늘의 대결 점수판 */
+    var board = h('div', { className: 'game-board' }, [
+      h('p', { className: 'game-board-lab', text: '오늘의 대결' }),
+      h('div', { className: 'game-vs' }, [
+        h('div', { className: 'game-player' }, [gmAvatar(me, lead === me), h('span', { text: me })]),
+        h('b', { className: 'game-vs-score', attrs: { id: 'gameVs' }, text: res.wins[me] + ' : ' + res.wins[you] }),
+        h('div', { className: 'game-player' }, [gmAvatar(you, lead === you), h('span', { text: you })])
+      ]),
+      h('p', { className: 'game-board-msg', attrs: { id: 'gameTodayMsg' }, text: !res.played ? '둘 다 같은 게임을 하면 승부가 나요' : (res.winner === '무' ? '지금은 비기고 있어요' : (res.winner === me ? '내가 앞서고 있어요 🎉' : you + '가 앞서고 있어요 — 역전해 봐요!')) }),
+      tally.days ? h('p', { className: 'game-board-tally', attrs: { id: 'gameTally' }, text: '지난 전적  ' + me + ' ' + tally[me] + '승 · ' + you + ' ' + tally[you] + '승' + (tally['무'] ? ' · 무 ' + tally['무'] : '') }) : null
+    ]);
+    body.appendChild(board);
+    /* 게임 카드: 오른쪽에 그 게임의 그림, 왼쪽에 이름·설명·오늘 점수 */
+    var list = h('div', { className: 'game-list' });
+    C.GAMES.forEach(function (g) {
+      var r = res.games[g.id], a = r[me], b = r[you];
+      var crownMe = r.win === me, crownYou = r.win === you;
+      var art = h('canvas', { className: 'game-card-art', attrs: { 'aria-hidden': 'true' } });
+      var best = C.gameBest(gm.rows, me, g.id);
+      list.appendChild(h('button', {
+        className: 'game-card game-' + g.id, attrs: { type: 'button', 'data-game': g.id, 'aria-label': g.name + ' 하기' },
+        on: { click: function () { gmPlay(g.id); } }
+      }, [
+        art,
+        h('span', { className: 'game-card-main' }, [
+          h('b', { className: 'game-card-name', text: g.name }),
+          h('small', { className: 'game-card-desc', text: g.desc }),
+          h('span', { className: 'game-scores' }, [
+            h('span', { className: 'game-sc' + (crownMe ? ' win' : ''), text: '나 ' + gmFmt(a, g.unit) + (crownMe ? ' 👑' : '') }),
+            h('span', { className: 'game-sc' + (crownYou ? ' win' : ''), text: you + ' ' + gmFmt(b, g.unit) + (crownYou ? ' 👑' : '') })
+          ]),
+          best ? h('small', { className: 'game-card-best', text: '내 최고 ' + best + g.unit }) : null
+        ]),
+        h('span', { className: 'game-card-play', attrs: { 'aria-hidden': 'true' } }, [h('i', { text: '▶' })])
+      ]));
+      if (root.DoryGames && root.DoryGames.preview) {
+        // 카드가 화면에 붙은 뒤 크기를 알아야 그릴 수 있다
+        setTimeout(function () { try { root.DoryGames.preview(g.id, art); } catch (e) { /* 그림 없이 */ } }, 0);
+      }
+    });
+    body.appendChild(list);
+    if (!syncConfigured()) body.appendChild(h('p', { className: 'game-note', text: '⚙️ 설정에서 실시간 동기화를 켜면 둘이 점수를 겨룰 수 있어요. 지금 기록은 이 폰에만 남아요.' }));
+    else if (gm.err === 'server') body.appendChild(h('p', { className: 'game-note', text: '서버 준비(SQL 19절)가 아직이에요. 기록은 폰에 두었다가 준비되면 보내요.' }));
+    else if (Object.keys(gm.pending).length && gm.err === 'net') body.appendChild(h('p', { className: 'game-note', text: '아직 못 보낸 기록이 있어요. 연결되면 저절로 보내요.' }));
+    body.appendChild(h('p', { className: 'game-note', text: '날마다 게임별로 그날 최고 점수끼리 겨뤄요. 더 많은 게임을 이긴 사람이 그날의 승자예요.' }));
+  }
+  function gmPlay(id) {
+    var g = C.gameInfo(id);
+    if (!g || !root.DoryGames) return false;
+    gmStopEngine();
+    gm.view = id;
+    gm.last = null;
+    setEditText('h-game', g.icon + ' ' + g.name);
+    var body = $id('gameBody');
+    if (!body) return false;
+    body.textContent = '';
+    var day = C.todayKey();
+    var top = h('div', { className: 'game-top' }, [
+      h('button', { className: 'qa-back', text: '‹ 목록', attrs: { type: 'button', id: 'gameToList' }, on: { click: function () { gmList(); } } }),
+      h('span', { className: 'game-top-sc', attrs: { id: 'gameTopScore' } })
+    ]);
+    body.appendChild(top);
+    var canvas = h('canvas', { className: 'game-canvas', attrs: { id: 'gameCanvas', 'aria-label': g.name + ' 게임 화면' } });
+    var over = h('div', { className: 'game-over', attrs: { id: 'gameOver', hidden: true } });
+    var stage = h('div', { className: 'game-stage', attrs: { id: 'gameStage', role: 'button', tabindex: '0', 'aria-label': '탭' } }, [canvas, over]);
+    function onDown(e) {
+      if (gm.eng && gm.eng.state() === 'over') return;
+      if (e && e.cancelable) e.preventDefault();
+      if (gm.eng) gm.eng.tap();
+    }
+    stage.addEventListener('pointerdown', onDown);
+    stage.addEventListener('keydown', function (e) { if (e && (e.key === ' ' || e.key === 'Enter')) onDown(e); });
+    body.appendChild(stage);
+    body.appendChild(h('p', { className: 'game-note game-desc', text: g.desc }));
+    function paintTop() {
+      var a = gmScore(day, cfg.user, id), b = gmScore(day, gmPartner(), id);
+      var box = $id('gameTopScore');
+      if (!box) return;
+      box.textContent = '';
+      box.setAttribute('aria-label', '오늘 나 ' + gmFmt(a, g.unit) + ', ' + gmPartner() + ' ' + gmFmt(b, g.unit));
+      box.appendChild(h('span', { className: 'game-chip ' + ownerClass(cfg.user) }, [h('i', { attrs: { 'aria-hidden': 'true' } }), h('span', { text: '나 ' + gmFmt(a, g.unit) })]));
+      box.appendChild(h('span', { className: 'game-chip ' + ownerClass(gmPartner()) }, [h('i', { attrs: { 'aria-hidden': 'true' } }), h('span', { text: gmPartner() + ' ' + gmFmt(b, g.unit) })]));
+    }
+    paintTop();
+    function start() {
+      gmStopEngine();
+      over.hidden = true;
+      over.textContent = '';
+      gm.eng = root.DoryGames.create(id, canvas, {
+        best: gmScore(day, cfg.user, id) ? gmScore(day, cfg.user, id) + g.unit : '',
+        onEnd: function (score) {
+          var prevMine = gmScore(day, cfg.user, id);
+          var isBest = gmRecord(id, score);
+          gm.last = { game: id, score: score, best: isBest };
+          paintTop();
+          var you = gmScore(day, gmPartner(), id);
+          var msg = isBest ? (prevMine === null ? '오늘 첫 기록!' : '오늘 최고 기록!') : '오늘 최고는 ' + prevMine + g.unit;
+          if (you !== null) msg += score > you ? ' · ' + gmPartner() + '보다 ' + (score - you) + g.unit + ' 앞서요' : (score === you ? ' · ' + gmPartner() + '와 같아요' : ' · ' + gmPartner() + ' ' + you + g.unit);
+          var mineBest = gmScore(day, cfg.user, id) || 0, top = Math.max(1, mineBest, you || 0);
+          function bar(who, v, isMe) {
+            return h('div', { className: 'game-bar ' + ownerClass(who) }, [
+              h('span', { className: 'game-bar-who', text: isMe ? '나' : who }),
+              h('span', { className: 'game-bar-track' }, [h('i', { attrs: { style: 'width:' + Math.round((v || 0) / top * 100) + '%' } })]),
+              h('b', { text: v === null ? '–' : v + g.unit })
+            ]);
+          }
+          over.textContent = '';
+          over.appendChild(h('div', { className: 'game-over-card' + (isBest ? ' best' : '') }, [
+            h('p', { className: 'game-over-tag', text: isBest ? '🏆 ' + (prevMine === null ? '오늘 첫 기록' : '오늘 최고 기록') : '한 판 끝!' }),
+            h('b', { className: 'game-over-score', text: String(score) }, [h('small', { text: g.unit })]),
+            h('p', { className: 'game-over-msg', attrs: { id: 'gameOverMsg' }, text: msg }),
+            h('div', { className: 'game-bars', attrs: { 'aria-hidden': 'true' } }, [bar(cfg.user, mineBest, true), bar(gmPartner(), you, false)]),
+            h('div', { className: 'game-over-actions' }, [
+              h('button', { className: 'btn ghost', text: '목록', attrs: { type: 'button', id: 'gameBack' }, on: { click: function () { gmList(); } } }),
+              h('button', { className: 'btn primary', text: '다시 하기', attrs: { type: 'button', id: 'gameAgain' }, on: { click: function () { start(); } } })
+            ])
+          ]));
+          // 끝나자마자 연타로 '다시 하기'가 눌리지 않게 잠깐 뒤에 보인다
+          setTimeout(function () { if (gm.view === id) over.hidden = false; }, 350);
+        }
+      });
+    }
+    start();
     return true;
   }
 
@@ -12023,6 +12405,7 @@
     if (tab === 'settings') showSettings(); // v1.8.34: 설정 상태·버전을 지금 값으로
     if (tab === 'notes') {
       qaFetch(false); // v1.9.1: 오늘의 질문 답(20초 안에는 다시 안 부름)
+      gmFetch(false); // v1.9.4: 미니게임 점수(20초 안에는 다시 안 부름)
       markNotesSeen();
       preloadHeicLib(); // v1.8.44: 첫 HEIC 사진에서 라이브러리를 기다리지 않게 미리 받아 둔다
       // v1.8.12: 쪽지를 열면 그 자리에서 읽음으로 남기고(상대 기기의 '1' 제거) 바로 동기화
@@ -12136,10 +12519,12 @@
       //   (switchTab이 주소를 #tab=notes로 정리해 n=이 사라지므로).
       var anchor = noteAnchorId(h);
       var qaLink = /[#&]qa=1/.test(h); // v1.9.1: 오늘의 질문 알림
+      var gameLink = /[#&]game=1/.test(h); // v1.9.4: 미니게임 알림
       var t = C.parseTabHash(h);
       if (t && t !== ui.tab) switchTab(t);
       if (anchor) scrollToNote(anchor);
       if (qaLink) qaOpen();
+      if (gameLink) gmOpen();
     });
 
     // ↶ 옵션 접기/펴기 (할 일: 담당자·메모·알림·사진)
@@ -12461,10 +12846,15 @@
     if ($id('qaBar')) $id('qaBar').addEventListener('click', function () { qaOpen(); });
     if ($id('qaClose')) $id('qaClose').addEventListener('click', function () { qaClose(); });
     if ($id('qaBackdrop')) $id('qaBackdrop').addEventListener('click', function () { qaClose(); });
+    // v1.9.4: 미니게임
+    if ($id('noteGameBtn')) $id('noteGameBtn').addEventListener('click', function () { gmOpen(); });
+    if ($id('gameClose')) $id('gameClose').addEventListener('click', function () { gmClose(); });
+    if ($id('gameBackdrop')) $id('gameBackdrop').addEventListener('click', function () { gmClose(); });
     document.addEventListener('keydown', function (e) {
       if (!e || e.key !== 'Escape') return;
       if (galleryOpen() && !lightboxOpen()) closeGallery();
       else if (qa.open) qaClose(); // v1.9.1
+      else if (gm.open) gmClose(); // v1.9.4
     });
 
     // v1.8.19: 답장 인용 줄의 × — 답장을 그만둔다(입력한 글·사진은 그대로).
@@ -13038,6 +13428,8 @@
       refreshWeather(false);
       renderQaBar(); // v1.9.1: 날짜가 바뀌었으면 오늘 질문도 바뀐다
       if (ui.tab === 'notes' || qa.open) qaFetch(false);
+      renderGameBtn(); // v1.9.4
+      if (ui.tab === 'notes' || gm.open) gmFetch(false);
       if (syncConfigured()) rtOnVisible(); // v1.8.23 · v1.8.56: 오래 가려졌으면 '연결됨'을 믿지 않고 새로 붙는다
       if (syncConfigured()) syncNow({ silent: true });
       flushOutbox(); // v1.8.24: 돌아오면 대기 중인 쪽지를 보낸다
@@ -13103,6 +13495,7 @@
     if (notePicker.length > 0 || pendingSends.length > 0) return true;
     if (isPanelOpen('editSheet') || isPanelOpen('editDialog')
       || isPanelOpen('lightbox') || isPanelOpen('gallerySheet')) return true;
+    if (gm.eng && gm.eng.state() === 'play') return true; // v1.9.4: 게임 중에는 새로 고치지 않는다
     /* v1.8.34: 설정 탭(연결 설정·방 코드 입력 중일 수 있음)에서는 자동 새로 고침을 미뤘다.
        v1.8.74: 그런데 버전을 확인하려고 설정 탭을 열어 두면 새 버전이 영영 적용되지 않았다.
        이제는 연결 설정 칸에 저장 안 한 글이 남아 있을 때만 미룬다. */
@@ -13430,10 +13823,13 @@
     //   switchTab이 주소를 #tab=notes로 정리하므로 id는 미리 잡아 둔다.
     var anchorId = noteAnchorId(location.hash);
     var qaLinkAtStart = /[#&]qa=1/.test(location.hash || ''); // v1.9.1
+    var gameLinkAtStart = /[#&]game=1/.test(location.hash || ''); // v1.9.4
     qaLoad();
+    gmLoad();
     switchTab(startTab);
     if (anchorId) scrollToNote(anchorId);
     if (qaLinkAtStart) qaOpen();
+    else if (gameLinkAtStart) gmOpen();
 
     var dayEl = $id('annDate');
     if (dayEl) dayEl.value = '';
@@ -14010,6 +14406,13 @@
       },
       counts: function () { return C.tabCounts(board, C.todayKey(), { user: cfg.user, notesSeenAt: currentNotesSeen() }); },
       notesSeen: function () { markNotesSeen(); renderBadges(); return notesSeenAt(); },
+      game: { // v1.9.4: 미니게임 점검 훅
+        open: gmOpen, close: gmClose, isOpen: function () { return !!gm.open; }, view: function () { return gm.view; },
+        play: gmPlay, list: gmList, engine: function () { return gm.eng; }, record: gmRecord, apply: function (l) { var n = gmApply(l); renderGame(); return n; },
+        fetch: gmFetch, flush: gmFlush, rows: function () { return JSON.parse(JSON.stringify(gm.rows)); },
+        pending: function () { return JSON.parse(JSON.stringify(gm.pending)); }, last: function () { return gm.last; },
+        reset: function () { gmStopEngine(); gm.rows = {}; gm.since = ''; gm.pending = {}; gm.lastFetch = 0; gmStore(); renderGame(); }
+      },
       qa: { // v1.9.1: 오늘의 질문 점검 훅
         open: qaOpen, close: qaClose, isOpen: function () { return !!qa.open; },
         fetch: qaFetch, apply: function (l) { var n = qaApply(l); renderQaBar(); if (qa.open) renderQa(); return n; }, submit: function (day) { return qaSubmit(day || C.todayKey(), qaQuestionFor(day || C.todayKey())); },

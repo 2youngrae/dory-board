@@ -74,6 +74,7 @@ DYNAMIC_IDS = {
     # v1.8.99: 접힌 줄·장소 줄·다음 기념일·다녀왔어요
     'editWhenSub', 'editPlaceName', 'editPlaceAddr', 'editPlacePane', 'editAnnNext',
     'editAnnRemindFoldSub',  # v1.9.0: 기념일 알림 줄 둘째 줄
+    'gameTopScore',  # v1.9.4: 미니게임 플레이 화면 위 점수 칩(그때 만듦)
     'qaInput',  # v1.9.1: 오늘의 질문 답 칸
 }
 app = (ROOT/'app.js').read_text()
@@ -776,6 +777,51 @@ for _id in ('qaBar', 'qaBarText', 'qaBarPill', 'qaSheet', 'qaBackdrop', 'qaBody'
     ok(f'id="{_id}"' in html, f'v1.9.1 index.html: #{_id}')
 ok("QA_START = '2026-12-05'" in _core and 'function dailyQuestion(' in _core and 'function qaSpecial(' in _core,
    'v1.9.1 core: 날짜로 정해지는 질문·특별한 날')
+
+# v1.9.2: 스크롤바 숨기기
+_css = (ROOT/'styles.css').read_text()
+ok('html, body, * { scrollbar-width: none;' in _css and '*::-webkit-scrollbar { display: none;' in _css, 'v1.9.2 styles: 모든 스크롤바 숨김')
+
+# v1.9.3: 아이폰 사파리 연락처 자동 완성 줄 막기(이름에 search)
+ok('id="noteText" name="search_chat_msg"' in html and 'id="noteEditText" name="search_chat_edit"' in html and "name: 'search_qa_answer'" in app, 'v1.9.3: 입력칸 이름에 search(사파리 연락처 자동 완성 끔)')
+
+# v1.9.4: 미니게임
+_s19 = sql[sql.index('-- 19) 미니게임 점수 (v1.9.4)'):]
+for _needle, _label in [
+    ('create table if not exists public.couple_scores', '점수 표'),
+    ('primary key (room, day, user_name, game)', '하루·사람·게임마다 한 줄'),
+    ('alter table public.couple_scores enable row level security;', 'RLS'),
+    ('revoke all on public.couple_scores from anon, authenticated;', '표 직접 접근 막음'),
+    ('where s.score < excluded.score;', '더 높을 때만 바꿈'),
+    ('p_day < today - 1 or p_day > today + 1', '어제~내일만'),
+    ('grant execute on function public.dory_scores_since(text, timestamptz) to anon, authenticated;', '받기 권한'),
+    ('grant execute on function public.dory_score_save(text, date, text, text, integer) to anon, authenticated;', '저장 권한'),
+]:
+    ok(_needle in _s19, f'v1.9.4 schema 19: {_label}')
+for _needle, _label in [
+    ("rpcCall('dory_scores_since'", '바뀐 점수만 받기'),
+    ("rpcCall('dory_score_save'", '점수 저장'),
+    ("var LS_GAME = 'couple-board:game:v1';", '폰에 점수·못 보낸 기록 보관'),
+    ("url: './#tab=notes&game=1'", '알림 누르면 미니게임'),
+    ("if (gm.eng && gm.eng.state() === 'play') return true;", '게임 중에는 새 버전 새로 고침 미룸'),
+]:
+    ok(_needle in app, f'v1.9.4 app: {_label}')
+for _id in ('noteGameBtn', 'gameSheet', 'gameBackdrop', 'gameBody', 'gameClose', 'h-game', 'i-gamepad'):
+    ok(f'id="{_id}"' in html, f'v1.9.4 index.html: #{_id}')
+_gjs = (ROOT/'games.js').read_text()
+ok(f'<script src="games.js?v={CACHE}"></script>' in html and html.index('games.js?v=') < html.index('app.js?v='), 'v1.9.4 index.html: games.js를 app.js보다 먼저')
+ok(f"'./games.js?v={CACHE}'," in (ROOT/'sw.js').read_text(), 'v1.9.4 sw.js: games.js 미리 받기')
+ok('root.DoryGames = ' in _gjs and all(f"{k}: make" in _gjs for k in ('jump', 'stack', 'tap')), 'v1.9.4 games.js: 게임 세 개')
+ok('Math.min(100, now - last)' in _gjs, 'v1.9.4 games.js: 화면 복귀 때 몰아서 돌리지 않음')
+for _bad in ('innerHTML', 'eval(', 'new Function(', 'localStorage', 'fetch('):
+    ok(_bad not in _gjs, f'v1.9.4 games.js: {_bad} 없음')
+ok("id: 'jump'" in _core and 'function gameDayResult(' in _core and 'function gameTally(' in _core, 'v1.9.4 core: 게임 목록·그날 결과·전적')
+
+# v1.9.5: 위치 카드 진짜 지도 그림 · 미니게임 그림 다시
+ok('new kakao.maps.StaticMap(box' in app and 'locThumb.io.observe(el);' in app and 'locThumb.failAt' in app, 'v1.9.5 app: 위치 카드 정적 지도(보일 때만·실패하면 1분 쉼)')
+ok('.msg-loc-map { position: absolute; left: 0; top: 0; pointer-events: none;' in _css, 'v1.9.5 styles: 지도 그림은 누르지 않게(카드 버튼이 받음)')
+ok('function preview(id, canvas, opts)' in _gjs and 'function makeFx(R)' in _gjs and 'function drawReady(' in _gjs, 'v1.9.5 games.js: 카드 그림·효과·시작 화면')
+ok("root.DoryGames.preview(g.id, art)" in app and "className: 'game-over-card'" in app, 'v1.9.5 app: 게임 카드 그림·끝 카드')
 
 
 ok('create table if not exists public.push_photos' in sql, 'v1.8.9 schema: push_photos 표')

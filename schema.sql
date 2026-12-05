@@ -1701,3 +1701,109 @@ grant execute on function public.dory_answer_save(text, date, text, text, text) 
 grant execute on function public.dory_answer_heart(text, date, text, boolean) to anon, authenticated;
 
 --  확인: select * from public.dory_answers_since('mogo-dori', '모고도리', null);
+
+-- 19) 미니게임 점수 (v1.9.4) ------------------------------------
+--  채팅 탭 '미니게임'에서 두 사람이 날마다 게임별 최고 점수를 겨룹니다.
+--  · 한 행 = 방·날짜·사람·게임의 그날 최고 점수. 더 높을 때만 바뀝니다(앱도 최고 기록을 넘을 때만 보냅니다).
+--  · 게임 규칙·누가 이겼는지·전적은 앱(core.js)이 이 행들로 셉니다. 서버는 점수만 둡니다.
+--  · 앱은 '마지막으로 받은 시각 이후에 바뀐 행'만 받습니다(dory_scores_since) — 보드 JSON에 넣지 않아 전송량이 늘지 않습니다.
+--  · 앱(anon)은 표에 직접 접근하지 못하고 아래 dory_* 함수만 부릅니다. 허용한 방(16절) 규칙도 그대로 따릅니다.
+--  · 방을 지우면(couple_board 행 삭제) 그 방의 점수도 함께 지웁니다.
+
+create table if not exists public.couple_scores (
+  room       text        not null,
+  day        date        not null,
+  user_name  text        not null check (user_name in ('모고도리', '도리')),
+  game       text        not null check (game ~ '^[a-z]{2,12}$'),
+  score      integer     not null check (score between 0 and 1000000),
+  updated_at timestamptz not null default now(),
+  primary key (room, day, user_name, game)
+);
+create index if not exists couple_scores_room_updated_idx on public.couple_scores (room, updated_at);
+
+alter table public.couple_scores enable row level security;
+revoke all on public.couple_scores from anon, authenticated;
+grant select, insert, update, delete on public.couple_scores to service_role;
+
+drop trigger if exists trg_dory_room_guard on public.couple_scores;
+create trigger trg_dory_room_guard before insert or update on public.couple_scores
+  for each row execute function public.dory_room_guard();
+
+create or replace function public.dory_scores_drop_room()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $fn$
+begin
+  delete from public.couple_scores where room = old.room;
+  return old;
+end;
+$fn$;
+drop trigger if exists trg_dory_scores_drop_room on public.couple_board;
+create trigger trg_dory_scores_drop_room after delete on public.couple_board
+  for each row execute function public.dory_scores_drop_room();
+
+-- 바뀐 행 돌려주기. p_since가 없으면 처음부터.
+create or replace function public.dory_scores_since(p_room text, p_since timestamptz default null)
+returns table (day date, user_name text, game text, score integer, updated_at timestamptz)
+language sql
+stable
+security definer
+set search_path = public
+as $fn$
+  select s.day, s.user_name, s.game, s.score, s.updated_at
+    from public.couple_scores s
+   where p_room is not null and btrim(p_room) <> '' and s.room = p_room
+     and (p_since is null or s.updated_at > p_since)
+   order by s.updated_at, s.day, s.user_name, s.game
+   limit 2000;
+$fn$;
+
+-- 점수 올리기. 그날 기록보다 높을 때만 바꾸고, 그날 그 게임의 두 행을 돌려준다.
+-- 날짜는 한국 시각 어제~내일만(자정 무렵 폰 시계 차이 허용, 지난 날 기록 고치기 막기).
+create or replace function public.dory_score_save(p_room text, p_day date, p_user text, p_game text, p_score integer)
+returns table (day date, user_name text, game text, score integer, updated_at timestamptz)
+language plpgsql
+security definer
+set search_path = public
+as $fn$
+#variable_conflict use_column
+declare
+  today date := (now() at time zone 'Asia/Seoul')::date;
+begin
+  if p_room is null or btrim(p_room) = '' or length(p_room) > 40 then
+    raise exception 'dory: room' using errcode = 'P0001';
+  end if;
+  if p_user is null or p_user not in ('모고도리', '도리') then
+    raise exception 'dory: user' using errcode = 'P0001';
+  end if;
+  if p_game is null or p_game !~ '^[a-z]{2,12}$' then
+    raise exception 'dory: game' using errcode = 'P0001';
+  end if;
+  if p_score is null or p_score < 0 or p_score > 1000000 then
+    raise exception 'dory: score' using errcode = 'P0001';
+  end if;
+  if p_day is null or p_day < today - 1 or p_day > today + 1 then
+    raise exception 'dory: day' using errcode = 'P0001';
+  end if;
+  insert into public.couple_scores as s (room, day, user_name, game, score)
+  values (p_room, p_day, p_user, p_game, p_score)
+  on conflict (room, day, user_name, game) do update
+     set score = excluded.score, updated_at = now()
+   where s.score < excluded.score;
+  return query
+    select s.day, s.user_name, s.game, s.score, s.updated_at
+      from public.couple_scores s
+     where s.room = p_room and s.day = p_day and s.game = p_game
+     order by s.user_name;
+end;
+$fn$;
+
+revoke all on function public.dory_scores_drop_room() from public;
+revoke all on function public.dory_scores_since(text, timestamptz) from public;
+revoke all on function public.dory_score_save(text, date, text, text, integer) from public;
+grant execute on function public.dory_scores_since(text, timestamptz) to anon, authenticated;
+grant execute on function public.dory_score_save(text, date, text, text, integer) to anon, authenticated;
+
+--  확인: select * from public.dory_scores_since('mogo-dori', null);
