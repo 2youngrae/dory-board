@@ -60,7 +60,7 @@ for _id in ('planPlaceQuery', 'planPlaceSearch', 'planPlaceNote', 'planPlaceResu
             'summaryBanner', 'sumShopping', 'sumPlans', 'sumAnn', 'shopFilter', 'planFilter',
             'shopDoneToggle', 'shopDoneList', 'tabBadgeShopping', 'tabBadgePlans', 'tabBadgeAnn', 'tabBadgeNotes',
             'shopOptToggle', 'shopOptions',
-            'editSheet', 'editBody', 'editClose', 'editBackdrop'):
+            'editSheet', 'editBody', 'editCancel', 'editBackdrop'):
     assert ctx.eval(f"!!document.getElementById('{_id}')"), 'missing #' + _id
 assert ctx.eval("CoupleBoardCore.normPlace({name:'카페', address:'서울 성동구', lat:37.5, lng:127, url:'http://place.map.kakao.com/1'}).lat === 37.5")
 assert ctx.eval("CoupleBoardCore.normPlace({name:'카페', lat:999, lng:127}) === null")
@@ -218,13 +218,10 @@ ctx.eval("CoupleBoardApp._debug.note.editText('꾹 눌러 봐!'); CoupleBoardApp
 assert ctx.eval("CoupleBoardApp._debug.board().notes[0].text === '꾹 눌러 봐!'"), 'v1.8.31: 수정 저장'
 assert ctx.eval("CoupleBoardApp._debug.board().notes[0].updatedAt > 1000"), 'v1.8.31: updatedAt 갱신'
 assert ctx.eval("CoupleBoardApp._debug.note.editBar() === false"), 'v1.8.31: 저장하면 수정창 닫힘'
-# 전체 수정 시트(😊 반응 달기)는 점검 훅으로 직접 연다
+# v1.8.99: 전체 수정 시트에는 '반응 달기'가 없다(꾹 누르기 메뉴에 있음)
 ctx.eval("CoupleBoardApp._debug.edit.open('notes','z1')")
-assert ctx.eval("!!document.getElementById('editReact')"), 'v1.8.20: 수정 시트에 반응 달기 없음'
-ctx.eval("document.getElementById('editReact').click()")
-assert ctx.eval("CoupleBoardApp._debug.edit.isOpen() === false"), 'v1.8.20: 메뉴에서 고르개 열 때 시트가 안 닫힘'
-assert ctx.eval("CoupleBoardApp._debug.note.pickerOpen() === 'z1'"), 'v1.8.20: 메뉴에서 고르개가 안 열림'
-ctx.eval("CoupleBoardApp._debug.note.closePicker()")
+assert ctx.eval("!document.getElementById('editReact')"), 'v1.8.99: 수정 시트에 반응 달기가 남음'
+ctx.eval("CoupleBoardApp._debug.edit.close()")
 # v1.8.31: 꾹 누르기 도구창(contextmenu)은 시간 조건 없이 늘 막는다
 assert ctx.eval("(function(){var ev={type:'contextmenu'}; document.querySelector('#noteList .bubble').dispatchEvent(ev); return ev.defaultPrevented === true;})()"), 'v1.8.31: 말풍선 contextmenu'
 assert ctx.eval("CoupleBoardApp._debug.note.blockMenu({preventDefault:function(){this.blocked=true;}}).blocked !== true"), 'v1.8.31: blockMenu 반환값'

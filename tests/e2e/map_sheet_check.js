@@ -54,7 +54,7 @@ const res = []; const ok = (c, n, x) => { res.push(c); console.log((c ? 'ok   ' 
   ok(await pg.evaluate(() => CoupleBoardApp._debug.place.selectedMarker()) === 'p3', '📍로 열면 그 장소');
   await pg.click('[data-map-edit="p3"]'); await sleep(500);
   ok(await pg.isHidden('#planMapWrap') && await pg.evaluate(() => document.getElementById('editSheet').classList.contains('open')), '수정: 지도 닫고 수정 창');
-  await pg.click('#editClose'); await sleep(300);
+  await pg.click('#editCancel'); await sleep(300);
   // 뒤로 가기로 닫기
   await pg.click('#planMapToggle'); await sleep(500);
   await pg.goBack(); await sleep(500);

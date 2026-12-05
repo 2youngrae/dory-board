@@ -22,7 +22,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.8.96';
+  var APP_VERSION = 'v1.8.99';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -76,7 +76,6 @@
     edit: { input: 'editPhotoInput', btn: 'editPhotoBtn', box: 'editPhotoPreview' }
   };
   /* 수정 시트의 사진 입력도 같은 흐름(준비→축소→data URL)을 쓴다. */
-  var EDIT_SECTIONS = { shopping: '할 일', plans: '계획', anniversaries: '기념일', notes: '채팅' };
 
   var board = C.emptyBoard();
   /* v1.8.11: 사용자는 기기 OS로 고른다(아이폰=도리, 안드로이드=모고도리).
@@ -388,7 +387,10 @@
     var p = confirmParts();
     if (!p.layer) return;
     if (p.icon) {
-      p.icon.textContent = o.icon || (o.danger ? '🗑️' : '❓');
+      // v1.8.98: 삭제(위험) 확인은 따로 아이콘을 주지 않으면 아이콘 없이 보인다.
+      var ic = o.icon || (o.danger ? '' : '❓');
+      p.icon.textContent = ic;
+      p.icon.hidden = !ic;
       p.icon.setAttribute('data-tone', o.danger ? 'danger' : 'normal');
     }
     if (p.title) p.title.textContent = o.title || '계속할까요?';
@@ -1973,7 +1975,7 @@
       btn.disabled = false;
       // 쪽지의 사진 버튼은 작은 아이콘(📷)이라 글자를 바꾸지 않고 이름만 바꾼다.
       if (ids.iconOnly) btn.setAttribute('aria-label', url ? '사진 바꾸기' : '사진 붙이기');
-      else setIconLabel(btn, 'camera', url ? '사진 바꾸기' : '사진');
+      else setIconLabel(btn, 'camera', url ? '사진 바꾸기' : (sec === 'edit' ? '사진 붙이기' : '사진')); // v1.8.99: 수정 창은 줄 안 글자
       btn.setAttribute('aria-pressed', url ? 'true' : 'false');
     }
     if (!box) return;
@@ -2669,7 +2671,7 @@
   function renderEditPhotoStrip() {
     var box = $id('editPhotoPreview'), btn = $id('editPhotoBtn');
     if (btn) {
-      setIconLabel(btn, 'camera', editPhotos.length ? '사진 더 붙이기' : '사진');
+      setIconLabel(btn, 'camera', editPhotos.length ? '사진 더 붙이기' : '사진 붙이기'); // v1.8.99
       btn.setAttribute('aria-pressed', editPhotos.length ? 'true' : 'false');
     }
     if (!box) return;
@@ -3188,6 +3190,7 @@
     if (!row || !box) return;
     clear(box);
     var p = placeSlot(target).place;
+    if (target === 'edit') paintEditPlanSums(); // v1.8.99: 수정 창의 장소 줄
     if (!p) { row.hidden = true; return; }
     row.hidden = false;
     box.appendChild(h('span', { className: 'place-chip-text' }, [
@@ -4007,13 +4010,17 @@
   function wasJustToggled(id) { return !!id && listAnim.toggled === String(id) && Date.now() - listAnim.toggledAt < 800; }
 
   function listSnapshot(box) {
-    var snap = { at: {}, nodes: {} };
+    var snap = { at: {}, nodes: {}, folded: {} };
     if (!box || !box.querySelectorAll || typeof box.getBoundingClientRect !== 'function') return snap;
     var els = box.querySelectorAll('[data-item]');
     for (var i = 0; i < els.length; i++) {
       var id = els[i].getAttribute('data-item');
       if (!id || els[i].classList.contains('list-ghost')) continue;
-      snap.at[id] = els[i].getBoundingClientRect();
+      var r = els[i].getBoundingClientRect();
+      /* v1.8.97: 접혀 있던(숨은) 항목은 자리가 (0,0)으로 재진다. 그 자리에서 미끄러지면
+         '완료 N'·'나중에'를 펼칠 때 항목들이 화면 맨 위에서 떨어져 내려온다 → 자리 대신 '접혀 있었음'만 적는다. */
+      if (!r.width && !r.height) { snap.folded[id] = true; continue; }
+      snap.at[id] = r;
       snap.nodes[id] = els[i];
     }
     return snap;
@@ -4028,12 +4035,20 @@
     if (typeof box.getBoundingClientRect !== 'function') return 0;
     var els = box.querySelectorAll('[data-item]');
     if (els.length && typeof els[0].animate !== 'function') return 0;
-    var seen = {}, enters = [], moves = [];
+    var seen = {}, enters = [], moves = [], reveals = [];
     for (var i = 0; i < els.length; i++) {
       var id = els[i].getAttribute('data-item');
       seen[id] = true;
-      if (snap.at[id]) moves.push(els[i]); else enters.push(els[i]);
+      if (snap.at[id]) moves.push(els[i]);
+      else if (snap.folded && snap.folded[id]) reveals.push(els[i]); // v1.8.97: 펼쳐서 보이게 된 항목
+      else enters.push(els[i]);
     }
+    /* v1.8.97: 펼친 항목은 제자리에서 살짝 나타나기만 한다(위에서 떨어지지 않게). 접을 때는 그대로 사라진다. */
+    reveals.forEach(function (el) {
+      var rr = el.getBoundingClientRect();
+      if (!rr.width && !rr.height) return; // 여전히 접혀 있음
+      el.animate([{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'none' }], { duration: 180, easing: 'ease-out' });
+    });
     var gone = Object.keys(snap.nodes).filter(function (id) { return !seen[id]; });
     if (enters.length + gone.length > LIST_ANIM_MAX) return 0;
     var count = 0;
@@ -4043,6 +4058,7 @@
     moves.forEach(function (el) {
       var id = el.getAttribute('data-item');
       var a = snap.at[id], b = el.getBoundingClientRect();
+      if (!b.width && !b.height) return; // v1.8.97: 방금 접혀 숨은 항목은 움직이지 않는다
       var dx = a.left - b.left, dy = a.top - b.top;
       if (wasJustToggled(id)) pulseClass(el, 'just-toggled', 600);
       if (Math.abs(dx) < 0.5 && Math.abs(dy) < 0.5) return;
@@ -6534,12 +6550,12 @@
           }),
           (isMyNote(it) && !it.loc) ? h('button', { // v1.8.94: 위치 쪽지는 글을 고치지 않는다
             className: 'msg-act act-edit', text: '수정', // v1.8.70: 이모지 없이
-            attrs: { type: 'button', 'data-act': 'edit', 'aria-label': '채팅 수정' },
+            attrs: { type: 'button', 'data-act': 'edit', 'aria-label': '수정' },
             on: { click: function () { editNoteFromMenu(it.id); } }
           }) : null,
           isMyNote(it) ? h('button', {
             className: 'msg-act act-delete', text: '삭제',
-            attrs: { type: 'button', 'data-act': 'delete', 'aria-label': '채팅 삭제' },
+            attrs: { type: 'button', 'data-act': 'delete', 'aria-label': '삭제' },
             on: { click: function () { deleteNoteFromMenu(it.id); } }
           }) : null
         ])
@@ -7132,8 +7148,7 @@
     }
     var shown = name.length > 20 ? name.slice(0, 20) + '…' : name;
     showConfirm({
-      icon: '🗑️',
-      danger: true,
+      danger: true, // v1.8.98: 삭제 확인창에 🗑️ 아이콘 없음
       title: label + ' 「' + shown + '」' + josa(shown) + ' 지울까요?',
       message: '지우면 목록에서 사라져요. 되돌릴 수 없어요.',
       confirmText: '지우기'
@@ -7160,24 +7175,13 @@
     return el && el.value !== undefined && el.value !== null ? String(el.value) : '';
   }
 
-  function editLabel(sec) {
-    return EDIT_SECTIONS[sec] || '항목';
-  }
-
-  function editField(labelText, node) {
-    return h('div', { className: 'edit-field' }, [
-      h('label', { className: 'edit-label', text: labelText }),
-      node
-    ]);
-  }
-
   function editInput(id, opts) {
     var o = opts || {};
     /* v1.8.78: 한 줄 글칸은 <input> 대신 한 줄짜리 <textarea> — 크롬(안드로이드)이 <input>에만
        키보드 위 자동완성 띠(열쇠·카드·위치)를 붙인다(채팅 입력칸은 textarea라 띠가 없었다). */
     if (!o.type || o.type === 'text') {
       var ta = h('textarea', {
-        className: 'one-line',
+        className: 'one-line' + (o.cls ? ' ' + o.cls : ''), // v1.8.99: 제목(edit-title)·카드 안 칸(edit-plain)
         attrs: {
           id: id, rows: '1', wrap: 'off',
           placeholder: o.placeholder || '',
@@ -7190,6 +7194,7 @@
       return ta;
     }
     return h('input', {
+      className: o.cls || '',
       attrs: {
         id: id,
         type: o.type || 'text',
@@ -7243,7 +7248,8 @@
 
   /* 사진 한 장: 고르기 · 바꾸기 · 빼기 */
   function editPhotoField(multi) {
-    return editField(multi ? '사진 (선택 · 최대 ' + C.NOTE_PHOTOS_MAX + '장)' : '사진 (선택)', h('div', { className: 'photo-row' }, [
+    // v1.8.99: 이름표 없이 카드 줄 안에 들어간다(📷 아이콘이 이름표 역할)
+    return h('div', { className: 'photo-row' }, [
       h('input', {
         attrs: {
           type: 'file', id: 'editPhotoInput', class: 'photo-input',
@@ -7251,9 +7257,9 @@
           multiple: multi ? 'multiple' : null
         }
       }),
-      h('button', { className: 'btn small ghost photo-btn', attrs: { type: 'button', id: 'editPhotoBtn', 'aria-pressed': 'false' } }, [iconSvg('camera'), '사진']),
+      h('button', { className: 'btn small ghost photo-btn', attrs: { type: 'button', id: 'editPhotoBtn', 'aria-pressed': 'false', 'aria-label': multi ? '사진 붙이기 (최대 ' + C.NOTE_PHOTOS_MAX + '장)' : '사진 붙이기' } }, ['사진 붙이기']),
       h('div', { className: 'photo-preview', attrs: { id: 'editPhotoPreview', hidden: true } })
-    ]));
+    ]);
   }
 
   /* v1.8.89: '둘 다'는 상대 폰도 이 버전 이상이어야 고를 수 있다.
@@ -7269,7 +7275,7 @@
   function renderEditSeg(sec, it) {
     var btns = C.OWNERS.map(function (o) {
       return h('button', {
-        text: o === '아무나' ? '🙋 아무나' : o,
+        className: 'owner-chip ' + ownerClass(o), // v1.8.99: 목록의 색 점과 같은 칩
         attrs: { type: 'button', 'data-eowner': o, 'aria-pressed': editState.owner === o ? 'true' : 'false' },
         on: {
           click: function () {
@@ -7278,7 +7284,7 @@
             setPressed('#editBody [data-eowner]', 'data-eowner', o);
           }
         }
-      });
+      }, [h('i', { className: 'odot', attrs: { 'aria-hidden': 'true' } }), o]);
     });
     return h('div', { className: 'seg', attrs: { role: 'group', 'aria-label': '담당자' } }, btns);
   }
@@ -7300,6 +7306,7 @@
           click: function () {
             editState.remindTo = v;
             setPressed('#editRemindTo [data-rto]', 'data-rto', v);
+            if (editState.onChange) editState.onChange(); // v1.8.99
           }
         }
       });
@@ -7308,10 +7315,13 @@
       h('span', { className: 'remind-label', text: '알림 받을 사람' }),
       seg
     ]);
-    function syncRow() { toRow.hidden = !String(input.value || '').trim(); }
+    function syncRow() {
+      toRow.hidden = !String(input.value || '').trim();
+      if (editState && editState.onChange) editState.onChange(); // v1.8.99: 접힌 줄의 지금값
+    }
     input.addEventListener('input', syncRow);
     input.addEventListener('change', syncRow);
-    return editField('⏰ 알림 (선택)', h('div', {}, [h('div', { className: 'remind-row' }, [input, clearBtn]), toRow]));
+    return h('div', { className: 'edit-remind' }, [h('div', { className: 'remind-row' }, [input, clearBtn]), toRow]);
   }
 
   /* 반복(선택, v1.8.22): 안 함 · 매일 · 매주(요일 칩) · 매달(1~31일) */
@@ -7362,9 +7372,19 @@
     fillRepeatDaySelect(daySel);
     daySel.value = String(st.repeatDay);
     daySel.addEventListener('change', function () { st.repeatDay = repeatDayValue(daySel.value); if (st.remindCtl) st.remindCtl.retarget(); });
+    /* v1.8.99: 자주 쓰는 날(1·10·15·25일)은 칩으로, 나머지는 '직접' 고르기 */
+    var QUICK_DAYS = [1, 10, 15, 25];
+    var quickBtns = QUICK_DAYS.map(function (d) {
+      return h('button', {
+        text: d + '일',
+        attrs: { type: 'button', 'data-qday': String(d), 'aria-pressed': st.repeatDay === d ? 'true' : 'false' },
+        on: { click: function () { st.repeatDay = d; daySel.value = String(d); sync(); } }
+      });
+    });
+    daySel.addEventListener('change', function () { sync(); });
     var dayRow = h('div', { className: 'repeat-pick', attrs: { id: 'editRepeatDayRow' } }, [
-      h('span', { className: 'remind-label', text: '날짜' }),
-      daySel
+      h('div', { className: 'seg days', attrs: { role: 'group', 'aria-label': '매달 반복 날짜' } }, quickBtns),
+      h('label', { className: 'day-pick' }, [h('span', { text: '직접' }), daySel])
     ]);
     function sync() {
       freqBtns.forEach(function (b) {
@@ -7375,14 +7395,16 @@
       });
       daysRow.hidden = st.repeatFreq !== 'weekly';
       dayRow.hidden = st.repeatFreq !== 'monthly';
+      quickBtns.forEach(function (b) { b.setAttribute('aria-pressed', Number(b.getAttribute('data-qday')) === st.repeatDay ? 'true' : 'false'); });
       if (st.remindCtl) st.remindCtl.retarget(); // v1.8.88
+      if (st.onChange) st.onChange(); // v1.8.99
     }
     sync();
-    return editField('🔁 반복 (선택)', h('div', { className: 'repeat-edit' }, [
+    return h('div', { className: 'repeat-edit' }, [
       h('div', { className: 'seg', attrs: { role: 'group', 'aria-label': '반복', id: 'editRepeat' } }, freqBtns),
       daysRow,
       dayRow
-    ]));
+    ]);
   }
 
   /* 수정 시트의 반복 값을 저장할 모양으로(반복 끄면 null → core가 키를 지운다) */
@@ -7395,6 +7417,107 @@
     return null;
   }
 
+  /* ---- v1.8.99: 수정 창 구성 ----
+     위: [취소] 수정 [저장](index.html 시트 머리) · 이름은 맨 위에 크게 · 나머지는 카드 안 한 줄씩.
+     반복·알림·장소처럼 고를 게 많은 줄은 지금 값만 보이고, 누르면 그 자리에서 펼쳐 고친다.
+     삭제는 맨 아래 작은 빨간 글자(누르면 확인창). */
+  function editCard(rows) { return h('div', { className: 'edit-card' }, rows); }
+  function editRow(icon, key, valueNode, opts) {
+    var o = opts || {};
+    var kids = [iconSvg(icon, 'edit-ic')];
+    if (key) kids.push(h('span', { className: 'edit-k', text: key }));
+    kids.push(h('div', { className: 'edit-v' }, [valueNode]));
+    if (o.tail) kids.push(o.tail);
+    return h('div', { className: 'edit-row' + (o.cls ? ' ' + o.cls : ''), attrs: o.attrs || {} }, kids);
+  }
+  /* 펼치는 줄: [아이콘 이름 지금값 ›] + 아래 펼침 칸(id+'Pane'). 지금값은 id+'Sum'에 적는다. */
+  function editFold(icon, key, id, panel) {
+    var pane = h('div', { className: 'edit-open', attrs: { id: id + 'Pane', hidden: true } }, [panel]);
+    var row = h('button', {
+      className: 'edit-row fold',
+      attrs: { type: 'button', id: id + 'Row', 'aria-expanded': 'false', 'aria-controls': id + 'Pane' },
+      on: { click: function () { setEditFold(id, pane.hidden); } }
+    }, [
+      iconSvg(icon, 'edit-ic'),
+      h('span', { className: 'edit-k', text: key }),
+      h('span', { className: 'edit-v' }, [h('span', { className: 'edit-sum', attrs: { id: id + 'Sum' } })]),
+      h('span', { className: 'edit-chev', text: '›', attrs: { 'aria-hidden': 'true' } })
+    ]);
+    return [row, pane];
+  }
+  function setEditFold(id, open) {
+    var pane = $id(id + 'Pane'), row = $id(id + 'Row');
+    if (pane) pane.hidden = !open;
+    if (row) row.setAttribute('aria-expanded', open ? 'true' : 'false');
+  }
+  function setEditText(id, text) { var el = $id(id); if (el) el.textContent = text; }
+  function editSwitch(id, on, label, onToggle) {
+    return h('button', {
+      className: 'edit-switch',
+      attrs: { type: 'button', id: id, role: 'switch', 'aria-checked': on ? 'true' : 'false', 'aria-pressed': on ? 'true' : 'false', 'aria-label': label },
+      on: {
+        click: function () {
+          var next = this.getAttribute('aria-pressed') !== 'true';
+          this.setAttribute('aria-pressed', next ? 'true' : 'false');
+          this.setAttribute('aria-checked', next ? 'true' : 'false');
+          onToggle(next);
+        }
+      }
+    });
+  }
+  function editDeleteBlock() {
+    return h('div', { className: 'edit-del-wrap' }, [
+      h('button', { className: 'edit-delete', text: '삭제', attrs: { type: 'button', id: 'editDelete' } }), // v1.8.98: 이모지·항목 이름 없이
+      h('p', { className: 'edit-meta', text: '두 분 기기에서 함께 사라져요' })
+    ]);
+  }
+
+  /* 할 일: 반복·알림 줄의 지금값 */
+  function paintEditShopSums() {
+    if (!editState || editState.sec !== 'shopping') return;
+    var rp = editRepeatValue();
+    setEditText('editRepeatFoldSum', rp ? (C.formatRepeatLabel(rp) || '반복') : '안 함');
+    var iso = remindFromInput(val('editRemind'));
+    var txt = '없음';
+    if (iso) {
+      var dt = C.todoDueText({ remindAt: iso }, C.todayKey());
+      var who = editState.remindTo === '모두' || !editState.remindTo ? '둘 다 받음' : editState.remindTo + ' 받음';
+      txt = (dt ? dt.day + (dt.time ? ' ' + dt.time : '') : fmtRemind(iso)) + ' · ' + who;
+    }
+    setEditText('editRemindFoldSum', txt);
+  }
+
+  /* 데이트: 날짜 아래 'N일 남음' · 장소 줄 */
+  function paintEditPlanSums() {
+    if (!editState || editState.sec !== 'plans') return;
+    var w = val('editWhen'), sub = '';
+    if (w) {
+      var diff = C.daysBetweenKeys ? C.daysBetweenKeys(C.todayKey(), w) : Math.round((Date.parse(w + 'T00:00') - Date.parse(C.todayKey() + 'T00:00')) / 86400000);
+      sub = diff === 0 ? '오늘' : diff > 0 ? diff + '일 남음' : '지난 날';
+    }
+    var s = $id('editWhenSub');
+    if (s) { s.textContent = sub; s.hidden = !sub; }
+    var p = editState.place;
+    setEditText('editPlaceName', p ? p.name : '장소 없음');
+    var ad = $id('editPlaceAddr');
+    if (ad) { ad.textContent = p && p.address ? p.address : ''; ad.hidden = !(p && p.address); }
+    var nameEl = $id('editPlaceName');
+    if (nameEl) nameEl.classList.toggle('empty', !p);
+    setEditText('editPlaceToggle', p ? '바꾸기' : '추가');
+  }
+
+  /* 기념일: 날짜 아래 '다음: 2027년 1월 5일 (화) · D-31 · 32번째' */
+  function paintEditAnnNext() {
+    if (!editState || editState.sec !== 'anniversaries') return;
+    var box = $id('editAnnNext');
+    if (!box) return;
+    var d = val('editAnnDate');
+    var r = d ? C.annLine({ title: val('editTitle'), date: d, yearly: !!editState.yearly, lunar: !!editState.lunar, leap: !!editState.leap }, C.todayKey()) : null;
+    if (!r || !r.date) { box.hidden = true; box.textContent = ''; return; }
+    box.textContent = (editState.yearly ? '다음: ' : '') + r.date + (r.lunar ? ' (음력 ' + r.lunar + ')' : '') + ' · ' + r.dday.label + (r.nth && editState.yearly ? ' · ' + r.nth : '');
+    box.hidden = false;
+  }
+
   function renderEditBody() {
     var body = $id('editBody');
     if (!body || !editState) return;
@@ -7403,7 +7526,7 @@
     var it = findItem(sec, editState.id);
     if (!it) return;
     var head = $id('h-edit');
-    if (head) head.textContent = editLabel(sec) + ' 수정'; // v1.8.70: 이모지 없이
+    if (head) head.textContent = '수정'; // v1.8.98: 항목 이름 없이 '수정'만(v1.8.70부터 이모지 없음)
 
     if (sec === 'shopping') {
       editState.owner = it.owner;
@@ -7412,17 +7535,27 @@
       editState.repeatFreq = rp ? rp.freq : 'none';
       editState.repeatDays = (rp && rp.freq === 'weekly') ? rp.days.slice() : [];
       editState.repeatDay = (rp && rp.freq === 'monthly') ? rp.day : 1;
-      body.appendChild(editField('할 일', editInput('editName', { value: it.name, maxlength: 80, placeholder: '할 일', aria: '할 일' })));
-      body.appendChild(editField('담당자', renderEditSeg(sec, it)));
-      body.appendChild(editField('메모 (선택)', editInput('editMemo', { value: it.memo, maxlength: 120, placeholder: '예: 오늘 밤까지', aria: '메모' })));
-      body.appendChild(renderEditRepeat());
-      body.appendChild(renderEditRemind(it));
-      body.appendChild(editPhotoField());
+      editState.onChange = paintEditShopSums;
+      body.appendChild(editInput('editName', { value: it.name, maxlength: 80, placeholder: '할 일', aria: '할 일', cls: 'edit-title' }));
+      var repeatFold = editFold('repeat', '반복', 'editRepeatFold', renderEditRepeat());
+      var remindFold = editFold('alarm-clock', '알림', 'editRemindFold', renderEditRemind(it));
+      body.appendChild(editCard([
+        editRow('user', '담당', renderEditSeg(sec, it), { cls: 'owner-row' }),
+        repeatFold[0], repeatFold[1],
+        remindFold[0], remindFold[1]
+      ]));
+      body.appendChild(editCard([
+        editRow('pencil', '', editInput('editMemo', { value: it.memo, maxlength: 120, placeholder: '메모', aria: '메모', cls: 'edit-plain' })),
+        editRow('camera', '', editPhotoField())
+      ]));
+      body.appendChild(editDeleteBlock());
+      paintEditShopSums();
     } else if (sec === 'plans') {
+      editState.done = !!it.done;
       var placeBox = h('div', { className: 'place-first' }, [
         h('div', { className: 'row place-search' }, [
           editInput('editPlaceQuery', { maxlength: 60, placeholder: '장소 검색 (예: 성수 카페)', aria: '장소 검색어' }),
-          h('button', { className: 'btn small', text: '장소 검색', attrs: { type: 'button', id: 'editPlaceSearch' } })
+          h('button', { className: 'btn small', text: '검색', attrs: { type: 'button', id: 'editPlaceSearch' } })
         ]),
         h('p', { className: 'place-note', attrs: { id: 'editPlaceNote', hidden: true } }),
         h('div', { className: 'place-results', attrs: { id: 'editPlaceResults', hidden: true } }),
@@ -7430,97 +7563,98 @@
           h('div', { className: 'place-chip', attrs: { id: 'editPlaceChip' } })
         ])
       ]);
-      body.appendChild(editField('장소 (선택)', placeBox));
-      body.appendChild(editField('제목', editInput('editTitle', { value: it.title, maxlength: 80, placeholder: '예: 남산 산책', aria: '제목' })));
-      body.appendChild(editField('날짜 (선택)', editInput('editWhen', { type: 'date', value: it.when || '', aria: '날짜' })));
-      body.appendChild(editField('메모 (선택)', editInput('editMemo', { value: it.memo, maxlength: 200, placeholder: '예: 오전 10시 출발', aria: '메모' })));
-      body.appendChild(editPhotoField());
+      body.appendChild(editInput('editTitle', { value: it.title, maxlength: 80, placeholder: '예: 남산 산책', aria: '제목', cls: 'edit-title' }));
+      var whenWrap = h('div', { className: 'edit-two' }, [
+        editInput('editWhen', { type: 'date', value: it.when || '', aria: '날짜' }),
+        h('small', { className: 'edit-sub', attrs: { id: 'editWhenSub', hidden: true } })
+      ]);
+      var placeVal = h('div', { className: 'edit-two' }, [
+        h('span', { className: 'edit-place-name', attrs: { id: 'editPlaceName' } }),
+        h('small', { className: 'edit-sub', attrs: { id: 'editPlaceAddr', hidden: true } })
+      ]);
+      var placeBtn = h('button', {
+        className: 'edit-mini', attrs: { type: 'button', id: 'editPlaceToggle', 'aria-controls': 'editPlacePane' },
+        on: {
+          click: function () {
+            var pane = $id('editPlacePane');
+            if (!pane) return;
+            pane.hidden = !pane.hidden;
+            if (!pane.hidden && $id('editPlaceQuery')) { try { $id('editPlaceQuery').focus(); } catch (e) { /* 무시 */ } }
+          }
+        }
+      });
+      body.appendChild(editCard([
+        editRow('calendar-heart', '날짜', whenWrap),
+        editRow('map-pin', '', placeVal, { tail: placeBtn }),
+        h('div', { className: 'edit-open', attrs: { id: 'editPlacePane', hidden: true } }, [placeBox])
+      ]));
+      body.appendChild(editCard([
+        editRow('pencil', '', editInput('editMemo', { value: it.memo, maxlength: 200, placeholder: '메모', aria: '메모', cls: 'edit-plain' })),
+        editRow('camera', '', editPhotoField())
+      ]));
+      body.appendChild(editCard([
+        editRow('check', '', h('span', { text: '다녀왔어요' }), { tail: editSwitch('editPlanDone', editState.done, '다녀왔어요', function (on) { editState.done = on; }) })
+      ]));
+      body.appendChild(editDeleteBlock());
     } else if (sec === 'anniversaries') {
       editState.yearly = !!it.yearly;
       editState.lunar = !!it.lunar;
       editState.leap = !!it.leap;
-      body.appendChild(editField('기념일', editInput('editTitle', { value: it.title, maxlength: 80, placeholder: '예: 결혼기념일', aria: '기념일 이름' })));
-      /* v1.8.43: 양력/음력 — 추가 폼과 같은 모양. 음력일 때만 윤달 버튼이 보인다. */
-      body.appendChild(editField('달력', h('div', { className: 'ann-cal' }, [
-        h('div', { className: 'seg', attrs: { role: 'group', 'aria-label': '달력 기준' } }, [
-          h('button', {
-            text: '양력',
-            attrs: { type: 'button', id: 'editAnnSolar', 'aria-pressed': editState.lunar ? 'false' : 'true' },
-            on: { click: function () { setEditCalendar(false); } }
-          }),
-          h('button', {
-            text: '🌙 음력',
-            attrs: { type: 'button', id: 'editAnnLunar', 'aria-pressed': editState.lunar ? 'true' : 'false' },
-            on: { click: function () { setEditCalendar(true); } }
-          })
-        ]),
+      body.appendChild(editInput('editTitle', { value: it.title, maxlength: 80, placeholder: '예: 결혼기념일', aria: '기념일 이름', cls: 'edit-title' }));
+      /* v1.8.43: 양력/음력 — 음력일 때만 윤달 버튼이 보인다. v1.8.99: 한 줄에 함께 */
+      var cal = h('div', { className: 'seg ann-cal-seg', attrs: { role: 'group', 'aria-label': '달력 기준' } }, [
         h('button', {
-          className: 'btn small',
+          text: '양력',
+          attrs: { type: 'button', id: 'editAnnSolar', 'aria-pressed': editState.lunar ? 'false' : 'true' },
+          on: { click: function () { setEditCalendar(false); paintEditAnnNext(); } }
+        }),
+        h('button', {
+          text: '음력',
+          attrs: { type: 'button', id: 'editAnnLunar', 'aria-pressed': editState.lunar ? 'true' : 'false' },
+          on: { click: function () { setEditCalendar(true); paintEditAnnNext(); } }
+        }),
+        h('button', {
           text: '윤달',
           attrs: { type: 'button', id: 'editAnnLeap', 'aria-pressed': editState.leap ? 'true' : 'false', hidden: !editState.lunar },
-          on: { click: function () { setEditCalendar(!!(editState && editState.lunar), !(editState && editState.leap)); } }
+          on: { click: function () { setEditCalendar(!!(editState && editState.lunar), !(editState && editState.leap)); paintEditAnnNext(); } }
         })
-      ])));
-      body.appendChild(editField('날짜', editInput('editAnnDate', { type: 'date', value: it.date || '', aria: '날짜' })));
-      body.appendChild(h('p', { className: 'lunar-preview', attrs: { id: 'editAnnLunarPreview', hidden: true } }));
-      body.appendChild(editField('반복', h('div', { className: 'seg' }, [
-        h('button', {
-          text: '매년 반복',
-          attrs: { type: 'button', id: 'editAnnYearly', 'aria-pressed': editState.yearly ? 'true' : 'false' },
-          on: {
-            click: function () {
-              editState.yearly = !editState.yearly;
-              this.setAttribute('aria-pressed', editState.yearly ? 'true' : 'false');
-              setAnnPreview('edit');
-            }
-          }
+      ]);
+      body.appendChild(editCard([
+        editRow('sun-moon', '달력', cal),
+        editRow('calendar-heart', '날짜', editInput('editAnnDate', { type: 'date', value: it.date || '', aria: '날짜' })),
+        h('div', { className: 'edit-open edit-preview' }, [
+          h('p', { className: 'lunar-preview', attrs: { id: 'editAnnLunarPreview', hidden: true } }),
+          h('p', { className: 'ann-next', attrs: { id: 'editAnnNext', hidden: true } })
+        ]),
+        editRow('repeat', '', h('span', { text: '매년 반복' }), {
+          tail: editSwitch('editAnnYearly', editState.yearly, '매년 반복', function (on) {
+            editState.yearly = on;
+            setAnnPreview('edit');
+            paintEditAnnNext();
+          })
         })
-      ])));
+      ]));
+      body.appendChild(editDeleteBlock());
       // 시트가 문서에 붙은 뒤라 음력이면 미리보기를 바로 계산해 둔다.
       setAnnPreview('edit');
+      paintEditAnnNext();
     } else {
-      body.appendChild(editField('채팅 내용', h('textarea', {
+      body.appendChild(h('textarea', {
+        className: 'edit-note-text',
         attrs: { id: 'editNoteText', 'aria-label': '채팅 내용', maxlength: 300, rows: 3, value: it.text }
-      })));
-      body.appendChild(editPhotoField(true));
-    }
-
-    // v1.8.20: PC·접근성 보조 — ⋯ 메뉴에서도 이모지 고르개를 연다(말풍선을 꾹 누르지 않아도).
-    if (sec === 'notes') {
-      body.appendChild(h('button', {
-        className: 'btn wide edit-react',
-        text: '😊 반응 달기',
-        attrs: { type: 'button', id: 'editReact' }
       }));
+      // v1.8.99: '반응 달기'는 꾹 누르기 메뉴에 있어 수정 창에서는 뺐다.
+      body.appendChild(editCard([editRow('camera', '', editPhotoField(true))]));
+      body.appendChild(editDeleteBlock());
     }
-
-    body.appendChild(h('div', { className: 'edit-actions' }, [
-      h('button', { className: 'btn primary', text: '저장', attrs: { type: 'button', id: 'editSave' } }),
-      h('button', { className: 'btn', text: '취소', attrs: { type: 'button', id: 'editCancel' } })
-    ]));
-    body.appendChild(h('button', {
-      className: 'btn wide edit-delete',
-      text: '🗑 ' + editLabel(sec) + ' 삭제',
-      attrs: { type: 'button', id: 'editDelete' }
-    }));
-    body.appendChild(h('p', { className: 'edit-meta', text: '지운 항목은 두 분 기기에서도 함께 사라져요.' }));
 
     // 시트를 새로 그렸으니 이벤트를 붙인다(요소가 방클 때마다 새로 만들어지므로).
     bindEditSheet();
   }
 
   function bindEditSheet() {
-    if ($id('editSave')) $id('editSave').addEventListener('click', saveEdit);
-    if ($id('editCancel')) $id('editCancel').addEventListener('click', closeEditSheet);
+    // v1.8.99: 저장·취소는 시트 머리(index.html)에 고정이라 init에서 한 번만 붙인다. '반응 달기'는 뺐다.
     if ($id('editDelete')) $id('editDelete').addEventListener('click', deleteFromEdit);
-    // v1.8.20: 시트를 닫고 그 쪽지의 이모지 고르개를 연다(⋯ 메뉴 경로).
-    if ($id('editReact')) $id('editReact').addEventListener('click', function () {
-      var id = editState && editState.sec === 'notes' ? editState.id : '';
-      closeEditSheet();
-      if (!id) return;
-      openReactPicker(id);
-      scrollToNote(id);
-    });
     if ($id('editPlaceSearch')) $id('editPlaceSearch').addEventListener('click', function () { searchPlaces('edit'); });
     var q = $id('editPlaceQuery');
     if (q) {
@@ -7545,10 +7679,16 @@
       });
     }
     var annDateEl = $id('editAnnDate');
-    if (annDateEl) annDateEl.addEventListener('input', function () { setAnnPreview('edit'); });
+    if (annDateEl) {
+      annDateEl.addEventListener('input', function () { setAnnPreview('edit'); paintEditAnnNext(); });
+      annDateEl.addEventListener('change', paintEditAnnNext);
+    }
+    var whenEl = $id('editWhen');
+    if (whenEl) { whenEl.addEventListener('input', paintEditPlanSums); whenEl.addEventListener('change', paintEditPlanSums); }
     renderPhotoPreview('edit');
     renderPlaceChip('edit');
     renderPlaceResults('edit');
+    paintEditPlanSums();
   }
 
   function openEditSheet() {
@@ -7614,7 +7754,7 @@
       var title = val('editTitle').trim();
       if (!title) { toast('제목을 적어 주세요'); return; }
       // link는 patch에 넣지 않는다: 예전에 적어 둔 링크는 그대로 남고(데이터 호환), 새 링크는 받지 않는다.
-      patch = { title: title, when: val('editWhen'), memo: val('editMemo').trim(), place: editState.place || null };
+      patch = { title: title, when: val('editWhen'), memo: val('editMemo').trim(), place: editState.place || null, done: !!editState.done }; // v1.8.99: 다녀왔어요
     } else if (sec === 'anniversaries') {
       var at = val('editTitle').trim();
       var ad = val('editAnnDate');
@@ -11977,7 +12117,9 @@
     // v1.8.34: 설정은 탭이라 닫기(×)·배경 클릭 없이 탭바로만 오간다.
 
     // 항목 수정 시트
-    if ($id('editClose')) $id('editClose').addEventListener('click', closeEditSheet);
+    // v1.8.99: 시트 머리 [취소] 수정 [저장]
+    if ($id('editCancel')) $id('editCancel').addEventListener('click', closeEditSheet);
+    if ($id('editSave')) $id('editSave').addEventListener('click', saveEdit);
     if ($id('editBackdrop')) $id('editBackdrop').addEventListener('click', closeEditSheet);
 
     document.addEventListener('keydown', function (e) {

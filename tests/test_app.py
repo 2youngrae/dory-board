@@ -691,6 +691,15 @@ for _p in ('runPhase94a', 'checkPhase94a', 'checkPhase94b', 'checkPhase94c'):
 c96 = boot_with_tests()
 collect('JSON.stringify(runPhase96())', c96)
 
+# v1.8.97: 접힌 목록('✓ 완료 N'·'나중에'·'지난 날')을 펼칠 때 항목이 화면 맨 위에서 떨어지지 않는지는
+#   실제 자리 재기가 필요해 tests/e2e/todo_fold_anim_check.js(크로미움)에서 본다.
+
+# v1.8.99: 수정 창 구성([취소] 수정 [저장]·카드 줄·다녀왔어요·다음 기념일)
+c99 = boot_with_tests()
+collect('JSON.stringify(runPhase99())', c99)
+
+# v1.8.98: 수정 시트 제목 '수정'·삭제 버튼 '삭제'·삭제 확인창 아이콘 없음은 app_tests.js(수정 시트 단계)에서 본다.
+
 # 첫 화면 스크립트(깜박임 방지)가 index.html에 있고 같은 저장 키를 쓴다
 _first = (ROOT/'index.html').read_text()
 results.append({'name': 'v1.8.12 테마: 첫 화면 스크립트가 테마를 먼저 맞춤',

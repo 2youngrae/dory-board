@@ -2873,3 +2873,88 @@ textarea.one-line,
 body.nav-hidden .tabbar { margin-bottom: calc(-1 * var(--nav-h, 56px)); transform: translateY(100%); pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .tabbar { transition: none; } }
 body.nav-hidden main { padding-bottom: calc(var(--sab) + 10px); } /* 아이폰 홈 막대 위로 */
+
+/* ===== v1.8.98: 삭제 확인창은 아이콘 없이 ===== */
+.confirm-icon[hidden] { display: none; }
+
+/* ===== v1.8.99: 수정 창 — [취소] 수정 [저장] · 큰 제목 · 카드 한 줄씩 ===== */
+.sheet .sheet-head.edit-head { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 8px; }
+.sheet .sheet-head.edit-head h2 { flex: none; text-align: center; font-size: 16px; }
+.edit-cancel { justify-self: start; border: 0; background: none; color: var(--muted); font: inherit; font-size: 15px; padding: 8px 4px; cursor: pointer; }
+.edit-save { justify-self: end; min-height: 36px; padding: 6px 16px; border-radius: 999px; font-size: 14px; }
+.sheet textarea.one-line.edit-title {
+  width: 100%; border: 0; border-bottom: 1.5px solid var(--line); border-radius: 0; background: transparent;
+  font-size: 19px; font-weight: 700; color: var(--text); padding: 6px 2px 10px; margin: 2px 0 12px; resize: none; overflow: hidden;
+}
+.sheet textarea.one-line.edit-title:focus { outline: none; border-bottom-color: var(--accent); box-shadow: none; }
+.edit-card { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; margin-bottom: 10px; overflow: hidden; }
+.edit-row {
+  display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 8px 12px;
+  border: 0; border-top: 1px solid var(--line); background: none; color: var(--text); font: inherit; font-size: 14px; text-align: left;
+}
+.edit-card > .edit-row:first-child { border-top: 0; }
+button.edit-row { cursor: pointer; }
+.edit-row .edit-ic { width: 18px; height: 18px; color: var(--muted); flex: none; }
+.edit-k { flex: none; width: 34px; font-size: 13px; color: var(--muted); }
+.edit-v { flex: 1; min-width: 0; font-weight: 600; }
+.edit-sum { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.edit-chev { flex: none; color: var(--muted); font-size: 18px; transition: transform .18s; }
+.edit-row.fold[aria-expanded="true"] .edit-chev { transform: rotate(90deg); }
+.edit-open { background: var(--surface-2); border-top: 1px solid var(--line); padding: 10px 12px 12px; }
+.edit-open[hidden] { display: none; }
+.edit-open .seg button { padding: 6px 11px; font-size: 13px; }
+.edit-open .repeat-pick { margin-top: 8px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.edit-open .day-pick { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.edit-open .day-pick select { border: 1px solid var(--line); border-radius: 999px; background: var(--surface); color: var(--text); padding: 5px 10px; font: inherit; font-size: 13px; }
+.edit-open .remind-row { display: flex; gap: 8px; align-items: center; }
+.edit-open .remind-row input { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--text); padding: 9px 10px; font: inherit; font-size: 14px; }
+.edit-open .remind-to { margin-top: 8px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+/* 카드 안 칸(메모·날짜): 테두리 없이 줄에 녹아든다 */
+.edit-row textarea.one-line.edit-plain,
+.edit-row input[type="date"] {
+  width: 100%; border: 0; background: transparent; color: var(--text); font: inherit; font-size: 14px; font-weight: 600;
+  padding: 4px 0; resize: none; overflow: hidden; min-height: 0; box-shadow: none;
+}
+.edit-row textarea.one-line.edit-plain { font-weight: 400; }
+.edit-row textarea.one-line.edit-plain:focus, .edit-row input[type="date"]:focus { outline: none; }
+.edit-two { display: flex; flex-direction: column; min-width: 0; }
+.edit-sub { font-size: 11.5px; font-weight: 400; color: var(--muted); }
+.edit-sub[hidden] { display: none; }
+.edit-place-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.edit-place-name.empty { color: var(--muted); font-weight: 400; }
+.edit-mini { flex: none; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); border-radius: 999px; padding: 5px 12px; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.edit-open .place-first .place-search { display: flex; gap: 6px; }
+.edit-open .place-first textarea { flex: 1; min-width: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); padding: 9px 10px; font: inherit; font-size: 14px; resize: none; }
+.edit-preview { padding: 0 12px 10px; border-top: 0; background: var(--surface); }
+.edit-preview .lunar-preview, .edit-preview .ann-next { margin: 0; }
+.ann-next { font-size: 12px; color: var(--accent); background: var(--accent-soft); border-radius: 8px; padding: 6px 9px; margin-top: 6px !important; }
+.ann-next[hidden], .edit-preview .lunar-preview[hidden] { display: none; }
+.edit-preview:has(> [hidden]:first-child):has(> [hidden]:last-child) { display: none; }
+.ann-cal-seg button { padding: 6px 11px; font-size: 13px; }
+/* 담당 칩: 목록의 색 점과 같은 색 */
+.owner-row .seg { gap: 5px; }
+.owner-row .seg button { padding: 6px 10px; font-size: 13px; display: inline-flex; align-items: center; gap: 5px; }
+.owner-chip .odot { width: 8px; height: 8px; border-radius: 50%; background: var(--oc, var(--own-any)); }
+.owner-chip.own-m { --oc: var(--own-m); } .owner-chip.own-d { --oc: var(--own-d); }
+.owner-chip.own-b { --oc: var(--own-b); } .owner-chip.own-any { --oc: var(--own-any); }
+/* 스위치 */
+.edit-switch { flex: none; position: relative; width: 44px; height: 26px; border-radius: 999px; border: 0; background: var(--line); cursor: pointer; transition: background .18s; padding: 0; }
+.edit-switch::after { content: ''; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .25); transition: transform .18s; }
+.edit-switch[aria-pressed="true"] { background: var(--accent); }
+.edit-switch[aria-pressed="true"]::after { transform: translateX(18px); }
+/* 사진 줄 */
+.edit-row .photo-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.edit-row .photo-btn { border: 0; background: none; padding: 4px 0; color: var(--muted); font-weight: 400; min-height: 0; }
+/* 채팅 글 */
+.sheet textarea.edit-note-text { width: 100%; min-height: 92px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface); color: var(--text); padding: 11px 12px; font: inherit; font-size: 15px; line-height: 1.45; resize: vertical; margin: 2px 0 10px; }
+/* 삭제: 맨 아래 작은 빨간 글자 */
+.edit-del-wrap { text-align: center; margin-top: 4px; }
+.edit-delete { border: 0; background: none; color: var(--danger); font: inherit; font-size: 14px; font-weight: 700; padding: 8px 18px; cursor: pointer; }
+.edit-del-wrap .edit-meta { margin: 0; font-size: 11px; color: var(--muted); }
+
+.edit-row textarea.one-line.edit-plain { height: 30px; min-height: 0; padding: 4px 0; line-height: 22px; }
+.sheet textarea.one-line.edit-title { height: 46px; min-height: 0; line-height: 28px; padding-top: 6px; padding-bottom: 10px; }
+.edit-row .photo-btn .i { display: none; } /* 줄 앞 아이콘이 이미 📷 */
+.owner-row .edit-k { display: none; } /* 칩 넷이 한 줄에 들어가게(👤 아이콘이 이름표) */
+.owner-row .seg button { padding: 6px 9px; font-size: 12.5px; gap: 4px; }
+.edit-preview .lunar-preview { display: none !important; } /* 아래 '다음:' 줄에 음력 날짜까지 함께 적는다 */

@@ -70,7 +70,9 @@ DYNAMIC_IDS = {
     'editPlaceQuery', 'editPlaceSearch', 'editPlaceNote', 'editPlaceResults',
     'editPlaceChipRow', 'editPlaceChip', 'editAnnDate', 'editAnnYearly',
     'editAnnSolar', 'editAnnLunar', 'editAnnLeap', 'editAnnLunarPreview',
-    'editSave', 'editCancel', 'editDelete', 'editReact',
+    'editSave', 'editCancel', 'editDelete',
+    # v1.8.99: 접힌 줄·장소 줄·다음 기념일·다녀왔어요
+    'editWhenSub', 'editPlaceName', 'editPlaceAddr', 'editPlacePane', 'editAnnNext',
 }
 app = (ROOT/'app.js').read_text()
 ids = set(re.findall(r"\$id\('([^']+)'\)", app))
@@ -428,7 +430,7 @@ ok('장보기' not in app and '장볼' not in app and '살 것' not in app and '
 ok('집안일·할 일' in html, 'v1.8: 앱 설명(meta description) 할 일 문맥')
 ok('집안일·할 일' in man.get('description', ''), 'v1.8: manifest 설명 할 일 문맥')
 ok(man['shortcuts'][0].get('name') == '할 일', 'v1.8: manifest 바로가기 이름 할 일', man['shortcuts'][0].get('name'))
-ok('shopping: \'할 일\'' in app, 'v1.8: 수정 시트 이름 할 일')
+ok("head.textContent = '수정';" in app and "className: 'edit-delete', text: '삭제'" in app, 'v1.8 → v1.8.98: 수정 시트 제목·삭제 버튼은 항목 이름 없이 수정·삭제')
 ok("'할 일 ' + s.shopping + '개'" in app, 'v1.8: 요약 칩 할 일 N개')
 ok('할 일이 없어요' in app, 'v1.8: 빈 상태 문구')
 ok("todos: 'shopping'" in core and 'TAB_ALIASES' in core, 'v1.8: #tab=todos → 첫 탭 호환')
@@ -1486,8 +1488,6 @@ for _needle, _label in [
     ('function outsideReactPicker(', '바깥 클릭 판단'),
     ('if (!summary.length && !open) return null;', '반응이 없으면 빈 줄을 남기지 않음'),
     ("className: 'msg-react' + (open ? ' open' : '')", '반응 줄에 열림 표시'),
-    ("text: '😊 반응 달기'", '⋯ 메뉴의 반응 달기'),
-    ("attrs: { type: 'button', id: 'editReact' }", '반응 달기 항목 id'),
     ('function clearBoardNotifications(', '알림 일괄 정리'),
     ('reg.getNotifications()', 'getNotifications로 목록 받기'),
     ('item.close()', '알림 하나씩 close()'),
@@ -1512,7 +1512,7 @@ _bub = css[css.index('.bubble {'):css.index('.bubble {') + 1400]
 ok('-webkit-touch-callout: none;' in _bub, 'v1.8.20 CSS: 말풍선 콜아웃 끔(-webkit-touch-callout)')
 ok('user-select: none;' in _bub, 'v1.8.20 CSS: 말풍선 글자 선택 끔(user-select)')
 ok('-webkit-user-select: none;' in _bub, 'v1.8.20 CSS: 사파리용 -webkit-user-select')
-ok('.edit-react' in css, 'v1.8.20 CSS: ⋯ 메뉴 반응 달기 버튼')
+ok('editReact' not in app, 'v1.8.99 app: 수정 시트의 반응 달기는 뺌(꾹 누르기 메뉴에 있음)')
 
 # (SW) 탭별 분기
 for _needle, _label in [
@@ -1781,7 +1781,7 @@ for _needle, _label in [
     ('if (hasLiveItem(\'shopping\', child.id)) return null;', '중복 생성 방지'),
     ('function renderEditRepeat() {', '수정 시트 반복 UI'),
     ('function editRepeatValue() {', '수정 시트 반복 값'),
-    ('body.appendChild(renderEditRepeat());', '수정 시트에 반복 넣기'),
+    ("editFold('repeat', '반복', 'editRepeatFold', renderEditRepeat())", '수정 시트에 반복 넣기(v1.8.99: 접힌 줄)'),
     ('repeat: editRepeatValue()', '수정 저장에 반복'),
     ('resetShopRepeatDraft();', '추가 후 초기화 호출'),
     ("'🔁 ' + C.formatRepeatLabel(it.repeat)", '카드 반복 배지'),
@@ -3259,6 +3259,13 @@ ok('function navScroll(' in app and 'function bindNavAutoHide(' in app and "clas
 ok('navShow(); // v1.8.96: 탭을 옮기면' in app and 'navWatchUnread(c.notes);' in app and 'function navRecheck(' in app, 'v1.8.96 app: 탭 이동·새 채팅 배지·맨 끝에서 다시 보임')
 ok('body.nav-hidden .tabbar { margin-bottom: calc(-1 * var(--nav-h, 56px)); transform: translateY(100%);' in css and '--tabbar-h: 54px;' in css, 'v1.8.96 css: 얇은 탭바·숨김 애니메이션')
 ok('@media (prefers-reduced-motion: reduce) { .tabbar { transition: none; } }' in css and 'body.nav-hidden main { padding-bottom: calc(var(--sab) + 10px); }' in css, 'v1.8.96 css: 움직임 줄이기·홈 막대 여백')
+
+# v1.8.97: 접힌 목록을 펼칠 때 위에서 떨어지지 않게
+ok('if (!r.width && !r.height) { snap.folded[id] = true; continue; }' in app and 'reveals.push(els[i])' in app, 'v1.8.97 app: 접혀 있던 항목은 자리 대신 제자리 나타나기')
+
+# v1.8.98: 수정·삭제는 항목 이름·이모지 없이
+ok('할 일 수정' not in app and "' 삭제'" not in app and "'🗑 '" not in app and "'채팅 수정'" not in app and "'채팅 삭제'" not in app, 'v1.8.98 app: 수정·삭제 글자에 항목 이름 없음')
+ok("var ic = o.icon || (o.danger ? '' : '❓');" in app and '<div class="confirm-icon" id="confirmIcon" aria-hidden="true" hidden></div>' in html, 'v1.8.98: 삭제 확인창 🗑️ 없음')
 
 print(f'{len(fails)} failure(s)')
 sys.exit(1 if fails else 0)

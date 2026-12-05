@@ -2215,9 +2215,11 @@ function runPhase11() {
 
   // ---- 시트 안 빨간 삭제 버튼 → 커스텀 확인 모달(시트 위에 뜬다) ----
   app().edit.open('notes', 'e4');
-  has('수정: 삭제 버튼 이름', byId('editDelete').textContent, '채팅 삭제');
+  eq('v1.8.98 수정: 삭제 버튼 이름은 그냥 삭제(이모지 없음)', byId('editDelete').textContent, '삭제');
+  eq('v1.8.98 수정: 시트 제목은 그냥 수정', byId('h-edit').textContent, '수정');
   byId('editDelete').click();
   eq('수정: 삭제 확인창 열림(시트 위)', confirmShown(), true);
+  eq('v1.8.98 삭제 확인창: 🗑️ 아이콘 없음', byId('confirmIcon').hidden + '|' + byId('confirmIcon').textContent, 'true|');
   eq('수정: 확인하는 동안 시트 유지', app().edit.isOpen(), true);
   has('수정: 삭제 제목에 이름', confirmTitle(), '채팅 「<img src=x onerror=a');
   has('수정: 삭제 제목 조사(를)', confirmTitle(), '…」를 지울까요?');
@@ -2285,10 +2287,10 @@ function runPhase12() {
   byId('editBackdrop').click();
   eq('수정: 배경 누르면 닫힘', app().edit.isOpen(), false);
 
-  // ✕(닫기) 버튼
+  // v1.8.99: 머리의 [취소] 버튼
   byId('shopDoneList').querySelector('.icon-btn.more').click();
-  byId('editClose').click();
-  eq('수정: 닫기 버튼', app().edit.isOpen(), false);
+  byId('editCancel').click();
+  eq('수정: 취소 버튼', app().edit.isOpen(), false);
   return __T;
 }
 
@@ -4554,16 +4556,11 @@ function checkPhase31c() {
   eq('v1.8.20 메뉴: 수정창에 그 쪽지 글', app().note.editDraft(), '내 쪽지');
   app().note.editCancel();
   eq('v1.8.31 메뉴: 취소하면 수정창 닫힘', app().note.editBar(), false);
-  // 전체 수정 시트(사진·😊 반응 달기)는 점검 훅으로 직접 열어 확인한다
+  // v1.8.99: 전체 수정 시트에서 '반응 달기'는 뺐다(꾹 누르기 메뉴에 이미 있음)
   app().edit.open('notes', 'lp2');
-  eq('v1.8.20 메뉴: 반응 달기 항목 있음', !!byId('editReact'), true);
-  has('v1.8.20 메뉴: 항목 글자', byId('editReact').textContent, '반응 달기');
-  byId('editReact').click();
-  eq('v1.8.20 메뉴: 시트는 닫힘', app().edit.isOpen(), false);
-  eq('v1.8.20 메뉴: 그 쪽지 고르개 열림', app().note.pickerOpen(), 'lp2');
-  eq('v1.8.20 메뉴: 고르개에 다섯 이모지', noteEl('lp2').querySelectorAll('.react-pick').length, 5);
-  app().note.closePicker();
-  eq('v1.8.20 메뉴: 닫기', app().note.pickerOpen(), '');
+  eq('v1.8.99 채팅 수정: 반응 달기 없음', !!byId('editReact'), false);
+  eq('v1.8.99 채팅 수정: 글 칸', !!byId('editNoteText'), true);
+  app().edit.close();
 
   // 쪽지가 아닌 항목(할 일)의 수정 시트에는 반응 달기가 없다
   app().setBoard({
@@ -7159,5 +7156,71 @@ function runPhase96() {
   b.notes = (b.notes || []).concat([{ id: 'nv96', author: '도리', text: '새 채팅', createdAt: now + 60000, updatedAt: now + 60000 }]);
   app().setBoard(b);
   t('v1.8.96 새 채팅 배지가 늘면 다시 보임', function () { return { ok: N.hidden() === false && byId('tabBadgeNotes').textContent !== '', info: 'hidden=' + N.hidden() + ' badge=' + byId('tabBadgeNotes').textContent }; });
+  return __T;
+}
+
+// v1.8.99: 수정 창 구성 — [취소] 수정 [저장] 머리, 큰 제목 칸, 카드 줄(접힌 줄은 눌러 펼침)
+function runPhase99() {
+  __T = [];
+  var d = new Date(); d.setDate(d.getDate() + 15);
+  var w15 = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  app().setBoard({
+    shopping: [{ id: 's99', name: '관리비 내기', owner: '모고도리', repeat: { freq: 'monthly', day: 25 }, memo: '25일까지', createdAt: 1000, updatedAt: 1000 }],
+    plans: [{ id: 'p99', title: '성수 카페', when: w15, memo: '', place: { name: '어니언 성수', address: '서울 성동구 아차산로9길 8', lat: 37.5, lng: 127.05 }, createdAt: 1000, updatedAt: 1000 }],
+    anniversaries: [{ id: 'a99', title: '처음 만난 날', date: '2020-03-01', yearly: true, createdAt: 1000, updatedAt: 1000 }],
+    notes: [{ id: 'n99', author: '모고도리', text: '고마워', createdAt: 1000, updatedAt: 1000 }]
+  });
+  // 할 일
+  app().edit.open('shopping', 's99');
+  eq('v1.8.99 머리: 취소 버튼', !!byId('editCancel'), true);
+  eq('v1.8.99 머리: 저장 버튼', byId('editSave') && byId('editSave').textContent, '저장');
+  eq('v1.8.99 머리: 예전 ✕ 없음', !!byId('editClose'), false);
+  eq('v1.8.99 할 일: 제목 칸이 큰 글씨(edit-title)', byId('editName').classList.contains('edit-title'), true);
+  eq('v1.8.99 할 일: 담당 칩에 색 점', byId('editBody').querySelectorAll('[data-eowner] .odot').length, 4);
+  eq('v1.8.99 할 일: 반복 줄 지금값', byId('editRepeatFoldSum').textContent.indexOf('25일') >= 0, true);
+  eq('v1.8.99 할 일: 반복 칸은 접혀 있음', byId('editRepeatFoldPane').hidden, true);
+  byId('editRepeatFoldRow').click();
+  eq('v1.8.99 할 일: 줄을 누르면 펼침', byId('editRepeatFoldPane').hidden, false);
+  eq('v1.8.99 할 일: aria-expanded', byId('editRepeatFoldRow').getAttribute('aria-expanded'), 'true');
+  eq('v1.8.99 할 일: 25일 칩 눌림', byId('editBody').querySelector('[data-qday="25"]').getAttribute('aria-pressed'), 'true');
+  byId('editBody').querySelector('[data-qday="10"]').click();
+  eq('v1.8.99 할 일: 10일 칩 → 고르개도 10', byId('editRepeatDay').value, '10');
+  eq('v1.8.99 할 일: 10일 칩 → 지금값도 바뀜', byId('editRepeatFoldSum').textContent.indexOf('10일') >= 0, true);
+  eq('v1.8.99 할 일: 알림 없음 표시', byId('editRemindFoldSum').textContent, '없음');
+  eq('v1.8.99 할 일: 삭제 안내 글', byId('editBody').querySelector('.edit-meta').textContent, '두 분 기기에서 함께 사라져요');
+  byId('editSave').click();
+  eq('v1.8.99 할 일: 머리의 저장으로 저장', app().board().shopping[0].repeat.day, 10);
+  eq('v1.8.99 할 일: 저장하면 닫힘', app().edit.isOpen(), false);
+  // 데이트
+  app().edit.open('plans', 'p99');
+  eq('v1.8.99 데이트: 날짜 아래 15일 남음', byId('editWhenSub').textContent, '15일 남음');
+  eq('v1.8.99 데이트: 장소 이름', byId('editPlaceName').textContent, '어니언 성수');
+  eq('v1.8.99 데이트: 장소 주소', byId('editPlaceAddr').textContent, '서울 성동구 아차산로9길 8');
+  eq('v1.8.99 데이트: 장소 있으면 바꾸기', byId('editPlaceToggle').textContent, '바꾸기');
+  eq('v1.8.99 데이트: 검색칸은 숨김', byId('editPlacePane').hidden, true);
+  byId('editPlaceToggle').click();
+  eq('v1.8.99 데이트: 바꾸기 누르면 검색칸', byId('editPlacePane').hidden, false);
+  eq('v1.8.99 데이트: 다녀왔어요 꺼짐', byId('editPlanDone').getAttribute('aria-checked'), 'false');
+  byId('editPlanDone').click();
+  eq('v1.8.99 데이트: 다녀왔어요 켬', byId('editPlanDone').getAttribute('aria-checked'), 'true');
+  byId('editSave').click();
+  eq('v1.8.99 데이트: 다녀왔어요 저장', app().board().plans[0].done, true);
+  eq('v1.8.99 데이트: 장소는 그대로', app().board().plans[0].place && app().board().plans[0].place.name, '어니언 성수');
+  // 기념일
+  app().edit.open('anniversaries', 'a99');
+  eq('v1.8.99 기념일: 매년 스위치 켜짐', byId('editAnnYearly').getAttribute('aria-checked'), 'true');
+  has('v1.8.99 기념일: 다음 줄', byId('editAnnNext').textContent, '다음: ');
+  has('v1.8.99 기념일: 몇 주년', byId('editAnnNext').textContent, '7주년');
+  eq('v1.8.99 기념일: 음력 버튼에 🌙 없음', byId('editAnnLunar').textContent, '음력');
+  byId('editAnnYearly').click();
+  eq('v1.8.99 기념일: 매년 끄면 다음: 빠짐', byId('editAnnNext').textContent.indexOf('다음: '), -1);
+  byId('editCancel').click();
+  eq('v1.8.99 기념일: 취소하면 저장 안 함', app().board().anniversaries[0].yearly, true);
+  // 채팅
+  app().edit.open('notes', 'n99');
+  eq('v1.8.99 채팅: 글 칸', byId('editNoteText').value, '고마워');
+  eq('v1.8.99 채팅: 반응 달기 없음', !!byId('editReact'), false);
+  eq('v1.8.99 채팅: 이름표(edit-field) 없음', byId('editBody').querySelectorAll('.edit-field').length, 0);
+  app().edit.close();
   return __T;
 }

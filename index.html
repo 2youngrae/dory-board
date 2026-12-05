@@ -15,7 +15,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="도리 보드">
-<link rel="stylesheet" href="styles.css?v=114">
+<link rel="stylesheet" href="styles.css?v=117">
 </head>
 <body>
 <!-- v1.8.76: 아이콘(Lucide, ISC 라이선스 — lucide.dev). 쓰는 것만 넣었다. <svg class="i"><use href="#i-이름"/></svg>로 쓴다. -->
@@ -37,6 +37,7 @@
 <symbol id="i-alarm-clock" viewBox="0 0 24 24"><circle cx="12" cy="13" r="8"/> <path d="M12 9v4l2 2"/> <path d="M5 3 2 6"/> <path d="m22 6-3-3"/> <path d="M6.38 18.7 4 21"/> <path d="M17.64 18.67 20 21"/></symbol>
 <symbol id="i-map-pin" viewBox="0 0 24 24"><path d="M20 10c0 4.993-5.539 10.193-7.399 11.799a1 1 0 0 1-1.202 0C9.539 20.193 4 14.993 4 10a8 8 0 0 1 16 0"/> <circle cx="12" cy="10" r="3"/></symbol>
 <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+<symbol id="i-pencil" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/></symbol>
 <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
 </svg>
 <script>
@@ -534,7 +535,7 @@
             <b>안드로이드(크롬)</b>: ⋮ → <b>앱 설치</b> · <b>홈 화면에 추가</b><br>
             <b>삼성 인터넷</b>: ≡ 메뉴 → <b>현재 페이지 추가</b> → <b>홈 화면</b>
           </p>
-          <p class="note-text">도리 보드 <span id="appVersionNote">v1.8.96</span> · 오프라인에서도 열립니다.</p>
+          <p class="note-text">도리 보드 <span id="appVersionNote">v1.8.99</span> · 오프라인에서도 열립니다.</p>
         </div>
       </div>
 
@@ -544,7 +545,7 @@
         <div class="card">
           <div class="version-line">
             <span class="version-who" id="myVersionLabel">내 버전 (모고도리):</span>
-            <span class="version-val" id="myVersionValue">v1.8.96</span>
+            <span class="version-val" id="myVersionValue">v1.8.99</span>
           </div>
           <div class="version-line">
             <span class="version-who" id="peerVersionLabel">상대 버전 (도리):</span>
@@ -632,9 +633,11 @@
 <div class="sheet" id="editSheet" role="dialog" aria-modal="true" aria-labelledby="h-edit" aria-hidden="true">
   <div class="handle">
     <div class="bar" aria-hidden="true"></div>
-    <div class="sheet-head">
+    <!-- v1.8.99: [취소] 수정 [저장] — 아래 큰 버튼 세 개 대신 -->
+    <div class="sheet-head edit-head">
+      <button type="button" class="edit-cancel" id="editCancel">취소</button>
       <h2 id="h-edit">수정</h2>
-      <button type="button" class="icon-btn" id="editClose" aria-label="닫기">✕</button>
+      <button type="button" class="btn primary edit-save" id="editSave">저장</button>
     </div>
   </div>
   <div class="body" id="editBody"></div>
@@ -643,7 +646,7 @@
 <!-- ============ 확인 모달 (v1.8.8) ============ -->
 <div class="confirm-layer" id="confirmDialog" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle" aria-describedby="confirmMessage" aria-hidden="true" hidden>
   <div class="confirm-card" id="confirmCard">
-    <div class="confirm-icon" id="confirmIcon" aria-hidden="true">🗑️</div>
+    <div class="confirm-icon" id="confirmIcon" aria-hidden="true" hidden></div>
     <h2 class="confirm-title" id="confirmTitle">계속할까요?</h2>
     <p class="confirm-message" id="confirmMessage"></p>
     <div class="confirm-actions">
@@ -702,7 +705,7 @@
   </div>
 </div>
 
-<script src="core.js?v=114"></script>
-<script src="app.js?v=114"></script>
+<script src="core.js?v=117"></script>
+<script src="app.js?v=117"></script>
 </body>
 </html>
