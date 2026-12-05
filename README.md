@@ -209,4 +209,4 @@ git push -u origin main
 - **테스트**: 저장소 루트에서 `python3 tests/test_core.py` · `python3 tests/test_app.py` · `python3 tests/check_static.py` · `python3 tests/smoke.py` (준비: `pip install quickjs pillow numpy` — `quickjs`는 Python 3.12 이하에서 설치됩니다. 3.13이면 `python3.12 -m venv .venv` 후 그 안에서 설치. 시간대는 테스트가 스스로 한국 시간으로 맞춥니다) — 넷 다 실패 0건·exit code 0이면 통과입니다.
 - **서버 작업**: `schema.sql`은 번호 붙은 절 단위로 실행합니다. Edge Function은 `supabase/functions/<이름>/index.ts` 한 파일씩 배포합니다(`upload-photo`·`push-photo`는 `verify_jwt = false`, 나머지는 `true`).
 
-현재 앱 버전: **v1.9.10** · 자세한 변경 이력은 `CHANGELOG.md`
+현재 앱 버전: **v1.9.11** · 자세한 변경 이력은 `CHANGELOG.md`

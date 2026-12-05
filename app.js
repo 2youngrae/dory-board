@@ -22,7 +22,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.9.10';
+  var APP_VERSION = 'v1.9.11';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -5287,6 +5287,30 @@
     var view = (typeof box.clientHeight === 'number') ? box.clientHeight : 0;
     var top = Number(box.scrollTop) || 0;
     return (box.scrollHeight - (top + view)) < CHAT_NEAR_END;
+  }
+
+  /* v1.9.11: 안드로이드에서 키보드가 열린 채 '뒤로 가기'를 누르면 키보드만 내려가고 입력칸은
+     선택(포커스)된 채로 남아 blur가 오지 않는다 → body.chat-typing이 그대로라 하단 탭바가 사라진 채였다
+     (채팅 목록을 눌러 입력칸이 풀려야 다시 나타남).
+     보이는 높이(visualViewport)로 키보드가 열렸다 닫힌 것을 알아채, 입력 중이었으면 입력칸을 놓고 탭바를 되돌린다.
+     기준 높이는 지금까지 본 가장 큰 높이(가로 폭이 바뀌면 다시 잼) — 화면 자체가 줄어드는 브라우저(삼성 인터넷 등)도 잡는다. */
+  var kbWatch = { base: 0, width: 0, open: false };
+  function keyboardClosedWhileTyping() {
+    var vv = root.visualViewport;
+    if (!vv) return false;
+    var h = Number(vv.height) || 0, w = Math.round(Number(vv.width) || 0);
+    if (!h) return false;
+    if (vv.scale && Math.abs(vv.scale - 1) > 0.01) return false; // 손가락 확대는 키보드가 아니다
+    if (w !== kbWatch.width) { kbWatch.width = w; kbWatch.base = h; kbWatch.open = false; } // 화면 돌림
+    if (h > kbWatch.base) kbWatch.base = h;
+    var wasOpen = kbWatch.open;
+    kbWatch.open = (kbWatch.base - h) > VV_KEYBOARD_MIN;
+    if (!wasOpen || kbWatch.open || !chatTypingOn()) return false;
+    var a = document.activeElement;
+    if (a && a.blur && (a === $id('noteText') || a === $id('noteEditText'))) { try { a.blur(); } catch (e) { /* 무시 */ } }
+    if (typingTimer) { clearTimeout(typingTimer); typingTimer = 0; }
+    setChatTyping(false);
+    return true;
   }
 
   function setChatTyping(on) {
@@ -13025,6 +13049,7 @@
     if (vv && vv.addEventListener) {
       vv.addEventListener('resize', function () {
         syncViewportHeight();
+        if (keyboardClosedWhileTyping()) return; // v1.9.11: 뒤로 가기로 키보드만 내린 경우 → 탭바 되살림
         if (!chatTypingOn()) return;
         if (typingNearEnd) scrollChatToEnd();
       });
@@ -13033,6 +13058,7 @@
     root.addEventListener('resize', function () { syncViewportHeight(); });
     root.addEventListener('orientationchange', function () { syncViewportHeight(); });
     syncViewportHeight();
+    keyboardClosedWhileTyping(); // v1.9.11: 키보드 없는 처음 높이를 기준으로 잡아 둔다
     // v1.8.73: 채팅방 공지 · 새 메시지 띠
     if ($id('noteNoticeOpen')) $id('noteNoticeOpen').addEventListener('click', toggleNotice);
     if ($id('noteNoticeClose')) $id('noteNoticeClose').addEventListener('click', confirmClearNotice);
@@ -14247,6 +14273,11 @@
         inputHeight: function () { var el = $id('noteText'); return el && el.style ? el.style.height : ''; }
       },
       /* v1.8.18: 키보드에 가려진 높이를 .app에 반영하는지 점검용 */
+      kb: { // v1.9.11: 키보드 열림·닫힘 감지 점검용
+        check: keyboardClosedWhileTyping,
+        state: function () { return { base: kbWatch.base, width: kbWatch.width, open: kbWatch.open }; },
+        reset: function () { kbWatch.base = 0; kbWatch.width = 0; kbWatch.open = false; }
+      },
       viewport: {
         sync: syncViewportHeight,
         keyMin: VV_KEYBOARD_MIN

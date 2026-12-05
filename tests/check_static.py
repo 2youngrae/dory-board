@@ -843,6 +843,8 @@ ok('var PW = 24, PH = 17;' in _cjs and 'QD = Math.max(1, Math.round(S * dpr * 0.
 ok('RT_TYPING_OFF_GRACE = 800' in app and 'function typingGrow(node, pin)' in app and 'function typingShrink(node)' in app, 'v1.9.10 app: 입력 그침 유예·자라고 접힘')
 ok("node2.classList.add('no-anim')" in app and 'function putBeforeTyping(box, node)' in app, 'v1.9.10 app: 다시 그릴 때 깜빡임 없음·새 말풍선은 입력 중 앞에')
 ok('.msg.typing.ty-anim { overflow: hidden; min-height: 0; flex: none;' in _css and '.msg.typing.no-anim { animation: none; }' in _css, 'v1.9.10 styles: 접힐 수 있게 min-height 0')
+# v1.9.11: 안드로이드 '뒤로 가기'로 키보드만 내렸을 때 탭바 복귀
+ok('function keyboardClosedWhileTyping()' in app and 'if (keyboardClosedWhileTyping()) return;' in app, 'v1.9.11 app: 키보드 닫힘 감지 → 입력칸 놓고 탭바 복귀')
 
 ok('create table if not exists public.push_photos' in sql, 'v1.8.9 schema: push_photos 표')
 ok('alter table public.push_photos enable row level security' in sql, 'v1.8.9 schema: push_photos RLS')
