@@ -21,10 +21,17 @@
      그 함수가 아직 없으면(SQL 미실행) 예전 방식으로 돌아가 알림이 끊기지 않는다.
      응답의 source 가 'sql'이면 새 방식, 'board'면 예전 방식이다.
 
+   v1.9.0: 기념일 미리 알림
+     dory_due_reminders 가 기념일 알림도 돌려준다(todo_id = 'ann:<기념일 id>:<며칠 전>').
+     memo 칸의 '양력날짜|원래 날짜|매년|음력|윤달'로 알림 글을 만든다(annPush).
+     예전 방식(보드 전체 읽기)에서는 기념일 알림을 보내지 않는다(SQL 12절이 필요).
+
    요청 (POST /functions/v1/send-due-reminders)
      { }                       정상 발송
      { "dry_run": true }       보내지 않고 무엇이 대상인지만 돌려준다
    ========================================================================== */
+
+const FN_VERSION = 'v1.9.0';
 
 const corsHeaders: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -254,6 +261,64 @@ function reminderBody(title: string, memo: string): string {
     .slice(0, 200) || '할 일 알림';
 }
 
+/* ---------- 기념일 알림 글 (v1.9.0) ----------
+   제목: 🎂 도리 생일이 일주일 남았어요 / 💕 내일은 처음 만난 날이에요 / 🎉 오늘은 결혼기념일이에요
+   본문: 1월 5일 (화) · 음력 11.28 · 32번째 */
+const WEEKDAY_KO = ['일', '월', '화', '수', '목', '금', '토'];
+const BIRTHDAY_RE = /생일|생신|탄신|birthday/i;
+
+/* 마지막 글자에 받침이 있나(한글·숫자). 영어 등은 받침 없음으로 본다. */
+function hasBatchim(word: string): boolean {
+  const w = String(word || '').trim();
+  if (!w) return false;
+  const ch = w.charAt(w.length - 1);
+  const code = ch.charCodeAt(0);
+  if (code >= 0xac00 && code <= 0xd7a3) return (code - 0xac00) % 28 !== 0;
+  if (/[0-9]/.test(ch)) return '0136789'.indexOf(ch) >= 0; // 영·일·삼·육·칠·팔·구
+  return false;
+}
+
+function isAnnEntry(todoId: string): boolean { return String(todoId || '').indexOf('ann:') === 0; }
+
+function annPush(todoId: string, title: string, memo: string): { title: string; body: string; tag: string } {
+  const parts = String(todoId || '').split(':');
+  const annId = parts[1] || '';
+  const days = Number(parts[2] || 0) || 0;
+  const name = String(title || '').trim() || '기념일';
+  const [occ, base, yearly, lunar, leap] = String(memo || '').split('|');
+  const ic = days === 0 ? '🎉' : BIRTHDAY_RE.test(name) ? '🎂' : '💕';
+  const ida = hasBatchim(name) ? '이에요' : '예요';
+  const iga = hasBatchim(name) ? '이' : '가';
+  let head: string;
+  if (days === 0) head = `오늘은 ${name}${ida}`;
+  else if (days === 1) head = `내일은 ${name}${ida}`;
+  else if (days === 7) head = `${name}${iga} 일주일 남았어요`;
+  else if (days === 30) head = `${name}${iga} 한 달 남았어요`;
+  else head = `${name}${iga} ${days}일 남았어요`;
+  const bits: string[] = [];
+  const om = /^(\d{4})-(\d{2})-(\d{2})$/.exec(occ || '');
+  const bm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(base || '');
+  if (om) {
+    const y = Number(om[1]), m = Number(om[2]), d = Number(om[3]);
+    bits.push(`${m}월 ${d}일 (${WEEKDAY_KO[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]})`);
+    if (lunar === '1' && bm) bits.push(`음력 ${leap === '1' ? '윤' : ''}${Number(bm[2])}.${Number(bm[3])}`);
+    if (yearly === '1' && bm) {
+      const by = Number(bm[1]);
+      // 음력 날짜는 양력으로 늘 20~50일쯤 늦게 온다. 그래서 양력 달이 음력 달보다 앞이면
+      // (음력 11·12월 → 이듬해 1·2월) 음력으로는 한 해 앞의 기념일이다(앱 core.annLine과 같은 '몇 번째').
+      const ly = lunar === '1' && m < Number(bm[2]) ? y - 1 : y;
+      const n = ly - by;
+      // 앱과 같이: 음력은 날짜 칸의 해가 최근이면 '몇 번째'를 붙이지 않는다.
+      if (n > 0 && !(lunar === '1' && by >= ly - 1)) bits.push(BIRTHDAY_RE.test(name) ? `${n}번째` : `${n}주년`);
+    }
+  }
+  return {
+    title: `${ic} ${head}`.slice(0, 80),
+    body: bits.join(' · ') || name,
+    tag: 'dory-ann-' + annId + '-' + days,
+  };
+}
+
 function supaRest(path: string): string {
   const base = (Deno.env.get('SUPABASE_URL') || '').replace(/\/+$/, '');
   return `${base}/rest/v1/${path}`;
@@ -413,6 +478,7 @@ Deno.serve(async (req: Request) => {
     return json({
       ok: true,
       function: 'send-due-reminders',
+      version: FN_VERSION,
       hasVapidPublic: !!Deno.env.get('VAPID_PUBLIC_KEY'),
       hasVapidPrivate: !!Deno.env.get('VAPID_PRIVATE_KEY'),
     });
@@ -478,10 +544,17 @@ Deno.serve(async (req: Request) => {
     const target = entry.target_user && entry.target_user !== '모두' ? entry.target_user : '';
     const targets = all.filter((s) => s && s.endpoint && isPushEndpoint(s.endpoint) && (!target || s.user_name === target));
 
-    const bodyText = reminderBody(entry.title, entry.memo);
-    const payload = JSON.stringify({
+    // v1.9.0: 기념일 알림은 글·주소가 다르다
+    const ann = isAnnEntry(entry.todo_id) ? annPush(entry.todo_id, entry.title, entry.memo) : null;
+    const payload = JSON.stringify(ann ? {
+      title: ann.title,
+      body: ann.body,
+      tag: ann.tag,
+      url: './#tab=ann',
+      icon: './icon-192.png',
+    } : {
       title: reminderTitle(entry.target_user),
-      body: bodyText,
+      body: reminderBody(entry.title, entry.memo),
       tag: 'dory-remind-' + entry.todo_id,
       url: './#tab=todo',
       icon: './icon-192.png',

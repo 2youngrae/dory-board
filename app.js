@@ -22,7 +22,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.8.99';
+  var APP_VERSION = 'v1.9.1';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -1737,6 +1737,27 @@
       migrate.waitUntil = Date.now() + MIGRATE_RETRY_MS;
       return moved;
     });
+  }
+
+  /* v1.9.0: 기념일 미리 알림에 쓸 '앞으로의 양력 날짜(annDates)'를 채운다.
+     예전 기념일(목록 없음)과, 매년 기념일인데 남은 날짜가 1년도 안 남은 것만 다시 적는다.
+     사진 옮기기처럼 updatedAt은 건드리지 않는다(상대가 고친 내용을 덮어쓰지 않게).
+     두 기기가 같이 채워도 core.mergeBoards가 더 멀리 적힌 목록으로 모은다. */
+  function refreshAnnDates() {
+    if (!syncConfigured()) return 0;
+    var today = C.todayKey(), n = 0;
+    (board.anniversaries || []).forEach(function (it) {
+      if (!it || it.deleted || !C.annDatesStale(it, today)) return;
+      it.annDates = C.annDates(it, today);
+      n++;
+    });
+    if (n) {
+      saveData();
+      sync.sigs = null;   // 바뀐 구간으로 알리고 전체 확인 → 합치기 → 올리기를 타게(scheduleMigrate와 같음)
+      sync.dirty = true;
+      schedulePush();
+    }
+    return n;
   }
 
   /* 동기화가 성공한 뒤 잠깐 쉬었다가 옮긴다(입력·화면 그리기와 겹치지 않게). */
@@ -3981,6 +4002,7 @@
     renderPlans();
     renderAnn();
     renderNotes();
+    renderQaBar(); // v1.9.1: 채팅 탭 '오늘의 질문' 띠
     renderSummary();
     renderBadges();
     renderSyncStatus();
@@ -7431,7 +7453,7 @@
     return h('div', { className: 'edit-row' + (o.cls ? ' ' + o.cls : ''), attrs: o.attrs || {} }, kids);
   }
   /* 펼치는 줄: [아이콘 이름 지금값 ›] + 아래 펼침 칸(id+'Pane'). 지금값은 id+'Sum'에 적는다. */
-  function editFold(icon, key, id, panel) {
+  function editFold(icon, key, id, panel, withSub) {
     var pane = h('div', { className: 'edit-open', attrs: { id: id + 'Pane', hidden: true } }, [panel]);
     var row = h('button', {
       className: 'edit-row fold',
@@ -7440,7 +7462,10 @@
     }, [
       iconSvg(icon, 'edit-ic'),
       h('span', { className: 'edit-k', text: key }),
-      h('span', { className: 'edit-v' }, [h('span', { className: 'edit-sum', attrs: { id: id + 'Sum' } })]),
+      h('span', { className: 'edit-v' }, [
+        h('span', { className: 'edit-sum', attrs: { id: id + 'Sum' } }),
+        withSub ? h('small', { className: 'edit-sub', attrs: { id: id + 'Sub' } }) : null // v1.9.0: 둘째 줄(선택)
+      ]),
       h('span', { className: 'edit-chev', text: '›', attrs: { 'aria-hidden': 'true' } })
     ]);
     return [row, pane];
@@ -7516,6 +7541,64 @@
     if (!r || !r.date) { box.hidden = true; box.textContent = ''; return; }
     box.textContent = (editState.yearly ? '다음: ' : '') + r.date + (r.lunar ? ' (음력 ' + r.lunar + ')' : '') + ' · ' + r.dday.label + (r.nth && editState.yearly ? ' · ' + r.nth : '');
     box.hidden = false;
+  }
+
+  /* ---------- 기념일 미리 알림 (v1.9.0) ----------
+     언제(여러 개)·몇 시에·누가 받나요. '언제'를 모두 끄면 알림 끔. */
+  function annRemindDayLabel(d) {
+    return d === 0 ? '당일' : d === 1 ? '하루 전' : d === 30 ? '한 달 전' : d + '일 전';
+  }
+  function annRemindHourLabel(hr) {
+    if (hr === 12) return '낮 12시';
+    if (hr === 0) return '밤 12시';
+    if (hr < 12) return '오전 ' + hr + '시';
+    return (hr >= 18 ? '저녁 ' : '오후 ') + (hr - 12) + '시';
+  }
+  function annRemindSummary(r) {
+    if (!r || !r.days.length) return { main: '끔', sub: '' };
+    return {
+      main: r.days.map(annRemindDayLabel).join(' · '),
+      sub: annRemindHourLabel(r.hour) + ' · ' + (r.to === '모두' ? '둘 다 받음' : r.to + ' 받음')
+    };
+  }
+  function paintEditAnnRemind() {
+    if (!editState || editState.sec !== 'anniversaries' || !editState.annRemind) return;
+    var r = editState.annRemind;
+    var sm = annRemindSummary(r);
+    setEditText('editAnnRemindFoldSum', sm.main);
+    var sub = $id('editAnnRemindFoldSub');
+    if (sub) { sub.textContent = sm.sub; sub.hidden = !sm.sub; }
+    setPressedBy('#editAnnRemindFoldPane [data-ard]', 'data-ard', function (v) { return r.days.indexOf(Number(v)) >= 0; });
+    setPressedBy('#editAnnRemindFoldPane [data-arh]', 'data-arh', function (v) { return Number(v) === r.hour; });
+    setPressedBy('#editAnnRemindFoldPane [data-art]', 'data-art', function (v) { return v === r.to; });
+  }
+  function setPressedBy(selector, attr, test) {
+    Array.prototype.forEach.call(document.querySelectorAll(selector), function (b) {
+      b.setAttribute('aria-pressed', test(b.getAttribute(attr)) ? 'true' : 'false');
+    });
+  }
+  function renderEditAnnRemind() {
+    function chips(label, attr, values, text, onPick) {
+      return h('div', { className: 'ann-remind-group' }, [
+        h('p', { className: 'edit-lab', text: label }),
+        h('div', { className: 'seg chips', attrs: { role: 'group', 'aria-label': label } }, values.map(function (v) {
+          var a = { type: 'button', 'aria-pressed': 'false' };
+          a[attr] = String(v);
+          return h('button', { text: text(v), attrs: a, on: { click: function () { onPick(v); paintEditAnnRemind(); } } });
+        }))
+      ]);
+    }
+    return h('div', { className: 'ann-remind' }, [
+      chips('언제', 'data-ard', C.ANN_REMIND_DAYS, annRemindDayLabel, function (d) {
+        var r = editState.annRemind, i = r.days.indexOf(d);
+        if (i >= 0) r.days.splice(i, 1); else r.days.push(d);
+        r.days.sort(function (a, b) { return b - a; });
+      }),
+      chips('몇 시에', 'data-arh', C.ANN_REMIND_HOURS, annRemindHourLabel, function (hr) { editState.annRemind.hour = hr; }),
+      chips('누가 받나요', 'data-art', ['모두', '모고도리', '도리'], function (v) { return v === '모두' ? '둘 다' : v; },
+        function (v) { editState.annRemind.to = v; }),
+      h('p', { className: 'edit-hint', text: '알림을 켠 폰에만 와요 · \'언제\'를 다 빼면 꺼져요' })
+    ]);
   }
 
   function renderEditBody() {
@@ -7600,6 +7683,7 @@
       editState.yearly = !!it.yearly;
       editState.lunar = !!it.lunar;
       editState.leap = !!it.leap;
+      editState.annRemind = C.annRemindOf(it); // v1.9.0: 미리 알림(복사본)
       body.appendChild(editInput('editTitle', { value: it.title, maxlength: 80, placeholder: '예: 결혼기념일', aria: '기념일 이름', cls: 'edit-title' }));
       /* v1.8.43: 양력/음력 — 음력일 때만 윤달 버튼이 보인다. v1.8.99: 한 줄에 함께 */
       var cal = h('div', { className: 'seg ann-cal-seg', attrs: { role: 'group', 'aria-label': '달력 기준' } }, [
@@ -7633,8 +7717,9 @@
             paintEditAnnNext();
           })
         })
-      ]));
+      ].concat(editFold('bell', '알림', 'editAnnRemindFold', renderEditAnnRemind(), true))));
       body.appendChild(editDeleteBlock());
+      paintEditAnnRemind();
       // 시트가 문서에 붙은 뒤라 음력이면 미리보기를 바로 계산해 둔다.
       setAnnPreview('edit');
       paintEditAnnNext();
@@ -7765,6 +7850,9 @@
         title: at, date: ad, yearly: !!editState.yearly,
         lunar: !!editState.lunar, leap: !!(editState.lunar && editState.leap)
       };
+      // v1.9.0: 미리 알림 설정과, 서버가 알림 시각을 만들 앞으로의 양력 날짜
+      patch.remind = C.normAnnRemind(editState.annRemind) || C.annRemindDefault();
+      patch.annDates = C.annDates(patch, C.todayKey());
     } else {
       var text = val('editNoteText').trim();
       if (!text) { toast('채팅 내용을 적어 주세요'); return; }
@@ -7784,6 +7872,7 @@
     closeEditSheet();
     toast('수정했어요');
     if (sec === 'shopping' && patch.remindAt && !syncConfigured()) toast('알림은 ⚙️ 설정의 실시간 동기화를 켜야 도착해요');
+    if (sec === 'anniversaries' && patch.remind.days.length && !syncConfigured()) toast('기념일 알림은 ⚙️ 설정의 실시간 동기화를 켜야 도착해요');
   }
 
   function deleteFromEdit() {
@@ -9089,6 +9178,7 @@
       if (epoch === sync.epoch) sync.inFlight = false;
       if (v === true) scheduleMigrate(); // v1.8.50: 보드 안 사진을 Storage로
       if (v === true) maybeArchiveNotes(); // v1.8.51: 오래된 쪽지를 보관함으로
+      if (v === true) refreshAnnDates(); // v1.9.0: 기념일 알림 날짜 채우기
       return v;
     }, function (err) {
       if (epoch !== sync.epoch) return false;
@@ -10325,6 +10415,8 @@
     if (name === 'read') return rtOnPeerRead(data);
     // v1.8.79: 상대가 채팅 표에 올렸다 — 바뀐 채팅만 받는다
     if (name === 'chat') return rtOnPeerChat(data);
+    // v1.9.1: 상대가 오늘의 질문에 답했다(또는 하트) — 바뀐 답만 받는다
+    if (name === 'qa') return rtOnPeerQa(data);
     return false;
   }
 
@@ -11067,6 +11159,7 @@
      폴링(5초)을 기다리지 않고 바로 서버에서 내려받는다(pullRemote). */
   function onPushReceived(url) {
     if (!syncConfigured()) return Promise.resolve(false);
+    if (/[#&]qa=1/.test(String(url || ''))) qaFetch(true); // v1.9.1: 오늘의 질문 알림
     return syncNow({ silent: true, force: true }).then(function (v) {
       // 쪽지 탭을 보고 있었다면 새로 온 쪽지까지 읽음으로 맞춘다.
       markChatReadIfVisible();
@@ -11250,6 +11343,353 @@
       tag: msg.tag,
       url: msg.url
     });
+  }
+
+  /* ================= 오늘의 질문 (v1.9.1) =================
+     채팅 탭 맨 위의 띠 → 질문 시트. 질문은 날짜로 정해지고(core.dailyQuestion), 답은 서버 표
+     couple_answers(schema.sql 18)에 사람별로 둔다. 보드 JSON에 넣지 않아 동기화 전송량이 늘지 않는다.
+       · 받기: 마지막으로 받은 시각 이후에 바뀐 답만(dory_answers_since). 채팅 탭에 들어올 때·화면 복귀·
+         상대 신호(실시간 'qa')·알림을 받을 때. 20초 안에 다시 부르지 않는다.
+       · 내가 그날 답하기 전에는 서버가 상대 답 글을 주지 않는다(answered만). 답하면 그날 두 답이 온다.
+       · 폰에는 받은 답을 남겨 두어(LS_QA) 오프라인에서도 지난 답을 본다. */
+  var LS_QA = 'couple-board:qa:v1';
+  var QA_FETCH_GAP_MS = 20000;
+  var QA_PAST_PAGE = 30;
+  var qa = { room: '', since: '', rows: {}, busy: false, lastFetch: 0, open: false, view: '', filter: 'all',
+    editing: '', saving: false, err: '', pastMax: QA_PAST_PAGE, drafts: {} };
+
+  function qaPartner() { return cfg.user === '도리' ? '모고도리' : '도리'; }
+  function qaLoad() {
+    var raw = readLS(LS_QA), d = null;
+    try { d = raw ? JSON.parse(raw) : null; } catch (e) { d = null; }
+    qa.room = d && typeof d.room === 'string' ? d.room : '';
+    qa.since = d && typeof d.since === 'string' ? d.since : '';
+    qa.rows = d && d.rows && typeof d.rows === 'object' ? d.rows : {};
+    qaCheckRoom();
+  }
+  function qaStore() {
+    try { writeLS(LS_QA, JSON.stringify({ room: qa.room, since: qa.since, rows: qa.rows })); } catch (e) { /* 저장 공간이 없으면 다음에 다시 받는다 */ }
+  }
+  /* 방을 바꾸면 예전 방의 답은 버리고 처음부터 받는다 */
+  function qaCheckRoom() {
+    var room = syncConfigured() ? roomCode() : '';
+    if (qa.room === room) return;
+    qa.room = room; qa.since = ''; qa.rows = {}; qa.lastFetch = 0;
+    qaStore();
+  }
+  /* 서버 행을 폰 기록에 합친다. 가린 답(answer 없음)은 '답했음'만 남긴다. */
+  function qaApply(list) {
+    var changed = 0;
+    (Array.isArray(list) ? list : []).forEach(function (r) {
+      if (!r || !r.day || (r.user_name !== '모고도리' && r.user_name !== '도리')) return;
+      var day = String(r.day).slice(0, 10);
+      var row = qa.rows[day] || (qa.rows[day] = {});
+      var prev = row[r.user_name];
+      var text = (r.answer === null || r.answer === undefined) ? null : String(r.answer);
+      if (text === null && prev && prev.a && prev.u === r.updated_at) text = prev.a;
+      row[r.user_name] = { a: text, h: r.heart === true, q: String(r.qid || ''), u: String(r.updated_at || '') };
+      if (r.updated_at && (!qa.since || String(r.updated_at) > qa.since)) qa.since = String(r.updated_at);
+      changed++;
+    });
+    if (changed) qaStore();
+    return changed;
+  }
+  function qaSinceArg() {
+    if (!qa.since) return null;
+    var t = Date.parse(qa.since);
+    // 거의 같은 순간에 커밋된 행을 놓치지 않게 1초 겹쳐 받는다(같은 행은 덮어쓸 뿐)
+    return isFinite(t) ? new Date(t - 1000).toISOString() : null;
+  }
+  function qaServerMissing(res) {
+    var body = res && res.data, msg = String((body && (body.message || body.hint)) || '').toLowerCase();
+    return res && (res.status === 404 || (body && body.code === 'PGRST202') || msg.indexOf('could not find the function') >= 0);
+  }
+  function qaFetch(force) {
+    if (!syncConfigured()) return Promise.resolve(false);
+    qaCheckRoom();
+    if (qa.busy) return Promise.resolve(false);
+    if (!force && Date.now() - qa.lastFetch < QA_FETCH_GAP_MS) return Promise.resolve(false);
+    qa.busy = true;
+    qa.lastFetch = Date.now();
+    var room = roomCode();
+    return rpcCall('dory_answers_since', { p_room: room, p_user: cfg.user, p_since: qaSinceArg() }, 12000).then(function (res) {
+      qa.busy = false;
+      if (room !== roomCode()) return false;
+      if (!res.ok) { qa.err = qaServerMissing(res) ? 'server' : 'net'; renderQa(); return false; }
+      qa.err = '';
+      qaApply(res.data);
+      renderQa();
+      return true;
+    }, function () { qa.busy = false; qa.err = 'net'; renderQa(); return false; });
+  }
+
+  /* 그날 질문: 이미 답이 있으면 그 답이 가리킨 질문(목록이 바뀌어도 그대로), 없으면 날짜로 */
+  function qaQuestionFor(day) {
+    var q = C.dailyQuestion(day, board.anniversaries);
+    var row = qa.rows[day] || {};
+    var a = row[cfg.user] || row[qaPartner()];
+    var saved = a && a.q ? C.qaQuestionText(a.q) : '';
+    if (saved && a.q !== q.id) { q.id = a.q; q.text = saved; }
+    return q;
+  }
+  function qaDayLabel(day) {
+    var p = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day || '');
+    if (!p) return '';
+    var wd = '일월화수목금토'.charAt(new Date(Number(p[1]), Number(p[2]) - 1, Number(p[3])).getDay());
+    return Number(p[2]) + '월 ' + Number(p[3]) + '일 (' + wd + ')';
+  }
+  function qaState(day) {
+    var row = qa.rows[day] || {};
+    var me = row[cfg.user], you = row[qaPartner()];
+    return { me: me || null, you: you || null, both: !!(me && you) };
+  }
+
+  /* ---- 채팅 탭 띠 ---- */
+  function renderQaBar() {
+    var bar = $id('qaBar');
+    if (!bar) return;
+    var today = C.todayKey();
+    var q = qaQuestionFor(today), st = qaState(today);
+    setEditText('qaBarText', q.text);
+    var pill = $id('qaBarPill');
+    if (!pill) return;
+    var txt = '', cls = '';
+    if (st.both) { txt = '둘 다 답함'; cls = 'done'; }
+    else if (st.you && !st.me) { txt = qaPartner() + ' 답함'; cls = 'new'; }
+    else if (st.me) { txt = '기다리는 중'; cls = 'wait'; }
+    pill.textContent = txt;
+    pill.hidden = !txt;
+    pill.className = 'qa-pill ' + cls;
+  }
+
+  /* ---- 시트 ---- */
+  function qaOpen(day) {
+    var wasOpen = qa.open;
+    qa.open = true;
+    qa.view = day || C.todayKey();
+    qa.editing = '';
+    qa.pastMax = QA_PAST_PAGE;
+    renderQaSheet();
+    var sheet = $id('qaSheet'), back = $id('qaBackdrop');
+    if (sheet) { sheet.classList.add('open'); sheet.setAttribute('aria-hidden', 'false'); }
+    if (back) back.classList.add('open');
+    document.body.style.overflow = 'hidden';
+    if (!wasOpen) backOpen('qa', qaClose);
+    qaFetch(true);
+    return true;
+  }
+  function qaClose(fromBack) {
+    if (qa.open && fromBack !== true) backClosed('qa');
+    qa.open = false;
+    var sheet = $id('qaSheet'), back = $id('qaBackdrop');
+    if (sheet) { sheet.classList.remove('open'); sheet.setAttribute('aria-hidden', 'true'); }
+    if (back) back.classList.remove('open');
+    document.body.style.overflow = '';
+    maybeApplyPendingUpdate();
+    return true;
+  }
+  function renderQa() {
+    renderQaBar();
+    if (qa.open) renderQaSheet();
+  }
+  function qaAnswerBlock(who, a, isMe, day, st) {
+    var head = h('div', { className: 'qa-who' }, [
+      h('i', { className: 'odot ' + ownerClass(who), attrs: { 'aria-hidden': 'true' } }),
+      h('span', { text: who + (isMe ? ' (나)' : '') })
+    ]);
+    if (!a) {
+      return h('div', { className: 'qa-ans empty' }, [head, h('p', { className: 'qa-text muted', text: isMe ? '' : '아직 답하지 않았어요' })]);
+    }
+    if (a.a === null) {
+      return h('div', { className: 'qa-ans locked' }, [
+        head,
+        h('p', { className: 'qa-text blur', attrs: { 'aria-hidden': 'true' }, text: '답을 남겼어요 · 답을 남겼어요 · 답을 남겼어요' }),
+        h('p', { className: 'qa-lock', text: '🔒 내 답을 쓰면 열려요' })
+      ]);
+    }
+    var tail = null;
+    if (!isMe && st.me) {
+      tail = h('button', {
+        className: 'qa-heart', text: a.h ? '❤️' : '🤍',
+        attrs: { type: 'button', id: 'qaHeart', 'aria-pressed': a.h ? 'true' : 'false', 'aria-label': a.h ? '하트 빼기' : '하트 누르기' },
+        on: { click: function () { qaHeart(day, !a.h); } }
+      });
+    } else if (isMe && a.h) {
+      tail = h('span', { className: 'qa-got', text: '❤️', attrs: { 'aria-label': qaPartner() + '가 하트를 눌렀어요' } });
+    }
+    if (tail) head.appendChild(tail);
+    var kids = [head, h('p', { className: 'qa-text', text: a.a })];
+    if (isMe) {
+      kids.push(h('button', {
+        className: 'qa-edit', text: '수정',
+        attrs: { type: 'button', id: 'qaEdit' },
+        on: { click: function () { qa.editing = day; qa.drafts[day] = a.a; renderQaSheet(); var t = $id('qaInput'); if (t) { try { t.focus(); } catch (e) { /* 무시 */ } } } }
+      }));
+    }
+    return h('div', { className: 'qa-ans' + (isMe ? ' mine' : '') }, kids);
+  }
+  function renderQaSheet() {
+    var body = $id('qaBody');
+    if (!body) return;
+    clear(body);
+    var today = C.todayKey();
+    var day = qa.view || today;
+    var q = qaQuestionFor(day), st = qaState(day);
+    var streak = C.qaStreak(qa.rows, today);
+    setEditText('qaStreak', streak > 0 ? '연속 ' + streak + '일 🔥' : '');
+
+    if (day !== today) {
+      body.appendChild(h('button', {
+        className: 'qa-back', text: '‹ 오늘 질문으로',
+        attrs: { type: 'button', id: 'qaToday' },
+        on: { click: function () { qa.view = today; qa.editing = ''; renderQaSheet(); } }
+      }));
+    }
+    var card = h('div', { className: 'qa-card' + (q.special ? ' special' : '') }, [
+      h('div', { className: 'qa-meta' }, [
+        h('span', { className: 'qa-no', text: '#' + q.no + ' · ' + qaDayLabel(day) }),
+        h('span', { className: 'qa-cat', text: q.cat })
+      ]),
+      h('h3', { className: 'qa-q', attrs: { id: 'qaQuestion' }, text: q.text })
+    ]);
+    var partner = qaPartner();
+    card.appendChild(qaAnswerBlock(partner, st.you, false, day, st));
+    var writing = !st.me || qa.editing === day;
+    if (st.me && !writing) card.appendChild(qaAnswerBlock(cfg.user, st.me, true, day, st));
+    if (writing) {
+      if (!syncConfigured()) {
+        card.appendChild(h('p', { className: 'qa-note', text: '⚙️ 설정에서 실시간 동기화를 켜면 둘이 함께 답할 수 있어요.' }));
+      } else if (qa.err === 'server') {
+        card.appendChild(h('p', { className: 'qa-note', text: '서버 준비(SQL 18절)가 아직이에요. 준비되면 답할 수 있어요.' }));
+      } else {
+        if (st.you && st.you.a === null) card.appendChild(h('p', { className: 'qa-hint', text: '내 답을 쓰면 ' + partner + '의 답이 열려요' }));
+        var ta = h('textarea', {
+          className: 'qa-input',
+          attrs: { id: 'qaInput', rows: 3, maxlength: 500, placeholder: '내 답 쓰기…', 'aria-label': '내 답', value: qa.drafts[day] || '' },
+          on: { input: function () { qa.drafts[day] = this.value; } }
+        });
+        var row = h('div', { className: 'qa-actions' }, [
+          qa.editing === day ? h('button', {
+            className: 'btn ghost small', text: '취소',
+            attrs: { type: 'button', id: 'qaCancel' },
+            on: { click: function () { qa.editing = ''; delete qa.drafts[day]; renderQaSheet(); } }
+          }) : null,
+          h('button', {
+            className: 'btn primary qa-submit', text: qa.saving ? '보내는 중…' : (st.me ? '저장' : (st.you ? '답하고 열어보기' : '답하기')),
+            attrs: { type: 'button', id: 'qaSubmit', disabled: qa.saving },
+            on: { click: function () { qaSubmit(day, q); } }
+          })
+        ]);
+        card.appendChild(ta);
+        card.appendChild(row);
+      }
+    }
+    if (qa.err === 'net' && syncConfigured()) card.appendChild(h('p', { className: 'qa-note', text: '서버와 연결하지 못했어요. 잠시 뒤 다시 열어 주세요.' }));
+    body.appendChild(card);
+
+    /* 지난 질문 */
+    var startKey = C.QA_START, days = [];
+    for (var k = C.addDaysKey(today, -1); k >= startKey && days.length < 400; k = C.addDaysKey(k, -1)) days.push(k);
+    if (!days.length) return;
+    body.appendChild(h('p', { className: 'qa-sub', text: '지난 질문' }));
+    var cats = ['all'];
+    days.forEach(function (d) { var c = qaQuestionFor(d).cat; if (cats.indexOf(c) < 0) cats.push(c); });
+    body.appendChild(h('div', { className: 'seg qa-filter', attrs: { role: 'group', 'aria-label': '분류' } }, cats.map(function (c) {
+      return h('button', {
+        text: c === 'all' ? '전체' : c,
+        attrs: { type: 'button', 'data-qcat': c, 'aria-pressed': qa.filter === c ? 'true' : 'false' },
+        on: { click: function () { qa.filter = c; qa.pastMax = QA_PAST_PAGE; renderQaSheet(); } }
+      });
+    })));
+    var list = h('div', { className: 'qa-past', attrs: { id: 'qaPast' } });
+    var shown = 0, total = 0;
+    days.forEach(function (d) {
+      var dq = qaQuestionFor(d);
+      if (qa.filter !== 'all' && dq.cat !== qa.filter) return;
+      total++;
+      if (shown >= qa.pastMax) return;
+      shown++;
+      var s = qaState(d);
+      var stTxt = s.both ? '둘 다 답함' : s.me ? '나만 답함' : s.you ? qaPartner() + '만 답함' : '아직';
+      list.appendChild(h('button', {
+        className: 'qa-past-row' + (s.both ? ' both' : ''),
+        attrs: { type: 'button', 'data-qday': d },
+        on: { click: function () { qa.view = d; qa.editing = ''; renderQaSheet(); var sb = $id('qaSheet'); var sc = sb && sb.querySelector ? sb.querySelector('.body') : null; if (sc) sc.scrollTop = 0; } }
+      }, [
+        h('span', { className: 'qa-past-q', text: dq.text }),
+        h('small', { text: qaDayLabel(d) + ' · ' + stTxt }),
+        h('span', { className: 'edit-chev', text: '›', attrs: { 'aria-hidden': 'true' } })
+      ]));
+    });
+    body.appendChild(list);
+    if (total > shown) {
+      body.appendChild(h('button', {
+        className: 'btn ghost small qa-more', text: '더 보기 (' + (total - shown) + ')',
+        attrs: { type: 'button', id: 'qaMore' },
+        on: { click: function () { qa.pastMax += QA_PAST_PAGE; renderQaSheet(); } }
+      }));
+    }
+  }
+
+  function qaSubmit(day, q) {
+    var text = C.normQaAnswer(qa.drafts[day] || ($id('qaInput') && $id('qaInput').value) || '');
+    if (!text) { toast('답을 적어 주세요'); return Promise.resolve(false); }
+    if (!syncConfigured() || qa.saving) return Promise.resolve(false);
+    var first = !qaState(day).me;
+    qa.saving = true;
+    renderQaSheet();
+    var room = roomCode();
+    return rpcCall('dory_answer_save', { p_room: room, p_day: day, p_user: cfg.user, p_qid: q.id, p_answer: text }, 12000).then(function (res) {
+      qa.saving = false;
+      if (!res.ok) {
+        qa.err = qaServerMissing(res) ? 'server' : '';
+        toast(friendlyError(res.status, res.data));
+        renderQa();
+        return false;
+      }
+      qa.err = '';
+      qaApply(res.data);
+      qa.editing = '';
+      delete qa.drafts[day];
+      renderQa();
+      rtBroadcast('qa', { user: cfg.user, day: day });
+      if (first) qaNotify(day, q);
+      toast(first ? '답을 남겼어요' : '고쳤어요');
+      return true;
+    }, function () {
+      qa.saving = false;
+      toast('보내지 못했어요. 인터넷 연결을 확인해 주세요');
+      renderQa();
+      return false;
+    });
+  }
+  function qaHeart(day, on) {
+    if (!syncConfigured()) return Promise.resolve(false);
+    return rpcCall('dory_answer_heart', { p_room: roomCode(), p_day: day, p_user: cfg.user, p_on: !!on }, 12000).then(function (res) {
+      if (!res.ok) { toast(friendlyError(res.status, res.data)); return false; }
+      qaApply(res.data);
+      renderQa();
+      rtBroadcast('qa', { user: cfg.user, day: day });
+      return true;
+    }, function () { toast('보내지 못했어요'); return false; });
+  }
+  /* 상대 폰으로 '답했어요' 알림(그날 처음 답할 때만) */
+  function qaNotify(day, q) {
+    if (!syncConfigured()) return;
+    var you = qaState(day).you;
+    postNotifyRoom({
+      room: roomCode(),
+      exclude_endpoint: (push.sub && push.sub.endpoint) || '',
+      title: '💬 ' + cfg.user + ' · 오늘의 질문에 답했어요',
+      body: (you ? '이제 서로의 답을 볼 수 있어요 · ' : '답하면 볼 수 있어요 · ') + String(q.text || '').slice(0, 60),
+      tag: 'dory-qa-' + day,
+      url: './#tab=notes&qa=1'
+    });
+  }
+  function rtOnPeerQa(data) {
+    if (String((data && data.user) || '') === cfg.user) return false;
+    qaFetch(true);
+    return true;
   }
 
   /* ================= 오프라인 전송 대기열 (v1.8.24) =================
@@ -11582,6 +12022,7 @@
     clearBoardNotifications();
     if (tab === 'settings') showSettings(); // v1.8.34: 설정 상태·버전을 지금 값으로
     if (tab === 'notes') {
+      qaFetch(false); // v1.9.1: 오늘의 질문 답(20초 안에는 다시 안 부름)
       markNotesSeen();
       preloadHeicLib(); // v1.8.44: 첫 HEIC 사진에서 라이브러리를 기다리지 않게 미리 받아 둔다
       // v1.8.12: 쪽지를 열면 그 자리에서 읽음으로 남기고(상대 기기의 '1' 제거) 바로 동기화
@@ -11694,9 +12135,11 @@
       // v1.8.19: 반응·답장 알림이 연 쪽지(#tab=notes&n=...). 탭을 바꾸기 전에 id를 잡아 둔다
       //   (switchTab이 주소를 #tab=notes로 정리해 n=이 사라지므로).
       var anchor = noteAnchorId(h);
+      var qaLink = /[#&]qa=1/.test(h); // v1.9.1: 오늘의 질문 알림
       var t = C.parseTabHash(h);
       if (t && t !== ui.tab) switchTab(t);
       if (anchor) scrollToNote(anchor);
+      if (qaLink) qaOpen();
     });
 
     // ↶ 옵션 접기/펴기 (할 일: 담당자·메모·알림·사진)
@@ -11911,10 +12354,12 @@
       var title = (t.value || '').trim();
       if (!title) { t.focus(); return; }
       if (!d.value) { d.focus(); return; }
-      addItem('anniversaries', {
+      var annNew = {
         title: title, date: d.value, yearly: !!ui.annYearly,
         lunar: !!ui.annLunar, leap: !!(ui.annLunar && ui.annLeap)
-      });
+      };
+      annNew.annDates = C.annDates(annNew, C.todayKey()); // v1.9.0: 미리 알림(기본: 7일 전·하루 전·당일 9시)
+      addItem('anniversaries', annNew);
       t.value = ''; d.value = '';
       $id('annForm').hidden = true;
       $id('annToggle').setAttribute('aria-expanded', 'false');
@@ -12012,9 +12457,14 @@
     if ($id('galleryBackdrop')) {
       $id('galleryBackdrop').addEventListener('click', function () { closeGallery(); });
     }
+    // v1.9.1: 오늘의 질문
+    if ($id('qaBar')) $id('qaBar').addEventListener('click', function () { qaOpen(); });
+    if ($id('qaClose')) $id('qaClose').addEventListener('click', function () { qaClose(); });
+    if ($id('qaBackdrop')) $id('qaBackdrop').addEventListener('click', function () { qaClose(); });
     document.addEventListener('keydown', function (e) {
       if (!e || e.key !== 'Escape') return;
       if (galleryOpen() && !lightboxOpen()) closeGallery();
+      else if (qa.open) qaClose(); // v1.9.1
     });
 
     // v1.8.19: 답장 인용 줄의 × — 답장을 그만둔다(입력한 글·사진은 그대로).
@@ -12586,6 +13036,8 @@
       clearBoardNotifications();
       renderDateWeather();
       refreshWeather(false);
+      renderQaBar(); // v1.9.1: 날짜가 바뀌었으면 오늘 질문도 바뀐다
+      if (ui.tab === 'notes' || qa.open) qaFetch(false);
       if (syncConfigured()) rtOnVisible(); // v1.8.23 · v1.8.56: 오래 가려졌으면 '연결됨'을 믿지 않고 새로 붙는다
       if (syncConfigured()) syncNow({ silent: true });
       flushOutbox(); // v1.8.24: 돌아오면 대기 중인 쪽지를 보낸다
@@ -12977,8 +13429,11 @@
     // v1.8.19: 반응·답장 알림은 그 쪽지로 바로 연다(#tab=notes&n=<id>).
     //   switchTab이 주소를 #tab=notes로 정리하므로 id는 미리 잡아 둔다.
     var anchorId = noteAnchorId(location.hash);
+    var qaLinkAtStart = /[#&]qa=1/.test(location.hash || ''); // v1.9.1
+    qaLoad();
     switchTab(startTab);
     if (anchorId) scrollToNote(anchorId);
+    if (qaLinkAtStart) qaOpen();
 
     var dayEl = $id('annDate');
     if (dayEl) dayEl.value = '';
@@ -13555,11 +14010,21 @@
       },
       counts: function () { return C.tabCounts(board, C.todayKey(), { user: cfg.user, notesSeenAt: currentNotesSeen() }); },
       notesSeen: function () { markNotesSeen(); renderBadges(); return notesSeenAt(); },
+      qa: { // v1.9.1: 오늘의 질문 점검 훅
+        open: qaOpen, close: qaClose, isOpen: function () { return !!qa.open; },
+        fetch: qaFetch, apply: function (l) { var n = qaApply(l); renderQaBar(); if (qa.open) renderQa(); return n; }, submit: function (day) { return qaSubmit(day || C.todayKey(), qaQuestionFor(day || C.todayKey())); },
+        draft: function (day, text) { qa.drafts[day || C.todayKey()] = text; },
+        heart: qaHeart, rows: function () { return JSON.parse(JSON.stringify(qa.rows)); },
+        since: function () { return qa.since; }, view: function (d) { if (d) { qa.view = d; renderQa(); } return qa.view; },
+        question: function (d) { return qaQuestionFor(d || C.todayKey()); }, reset: function () { qa.rows = {}; qa.since = ''; qa.lastFetch = 0; qaStore(); }
+      },
       edit: {
         open: openEdit,
         save: saveEdit,
         close: function () { closeEditSheet(); return editState; },
         remove: deleteFromEdit,
+        annRemind: function () { return editState && editState.annRemind ? JSON.parse(JSON.stringify(editState.annRemind)) : null; }, // v1.9.0
+        refreshAnnDates: function () { return refreshAnnDates(); }, // v1.9.0
         current: function () {
           if (!editState) return null;
           return {

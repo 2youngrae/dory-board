@@ -7224,3 +7224,119 @@ function runPhase99() {
   app().edit.close();
   return __T;
 }
+
+// v1.9.0: 기념일 미리 알림 — 수정 창 '알림' 줄, 저장(remind·annDates), 추가할 때 날짜 목록, 예전 항목 채우기
+function runPhase190() {
+  __T = [];
+  app().setBoard({
+    shopping: [], plans: [], notes: [],
+    anniversaries: [
+      { id: 'a190', title: '도리 생일', date: '1995-11-28', yearly: true, lunar: true, createdAt: 1000, updatedAt: 1000 },
+      { id: 'b190', title: '처음 만난 날', date: '2020-03-01', yearly: true, remind: { days: [], hour: 20, to: '도리' }, createdAt: 1000, updatedAt: 1000 }
+    ]
+  });
+  app().edit.open('anniversaries', 'a190');
+  eq('v1.9.0 알림 줄: 있음', !!byId('editAnnRemindFoldRow'), true);
+  eq('v1.9.0 알림 줄: 기본값 요약', byId('editAnnRemindFoldSum').textContent, '7일 전 · 하루 전 · 당일');
+  eq('v1.9.0 알림 줄: 둘째 줄', byId('editAnnRemindFoldSub').textContent, '오전 9시 · 둘 다 받음');
+  eq('v1.9.0 알림 줄: 접혀 있음', byId('editAnnRemindFoldPane').hidden, true);
+  byId('editAnnRemindFoldRow').click();
+  eq('v1.9.0 알림 줄: 누르면 펼침', byId('editAnnRemindFoldPane').hidden, false);
+  var pane = byId('editAnnRemindFoldPane');
+  eq('v1.9.0 알림 줄: 언제 칩 다섯', pane.querySelectorAll('[data-ard]').length, 5);
+  eq('v1.9.0 알림 줄: 7일 전 눌림', pane.querySelector('[data-ard="7"]').getAttribute('aria-pressed'), 'true');
+  eq('v1.9.0 알림 줄: 한 달 전 안 눌림', pane.querySelector('[data-ard="30"]').getAttribute('aria-pressed'), 'false');
+  pane.querySelector('[data-ard="30"]').click();
+  pane.querySelector('[data-ard="0"]').click();
+  pane.querySelector('[data-arh="20"]').click();
+  pane.querySelector('[data-art="도리"]').click();
+  eq('v1.9.0 알림 줄: 바꾼 요약', byId('editAnnRemindFoldSum').textContent, '한 달 전 · 7일 전 · 하루 전');
+  eq('v1.9.0 알림 줄: 바꾼 둘째 줄', byId('editAnnRemindFoldSub').textContent, '저녁 8시 · 도리 받음');
+  eq('v1.9.0 알림 줄: 당일 풀림', pane.querySelector('[data-ard="0"]').getAttribute('aria-pressed'), 'false');
+  byId('editSave').click();
+  var a = app().board().anniversaries.filter(function (x) { return x.id === 'a190'; })[0];
+  eq('v1.9.0 저장: remind', JSON.stringify(a.remind), '{"days":[30,7,1],"hour":20,"to":"도리"}');
+  t('v1.9.0 저장: 앞으로의 양력 날짜(음력 계산)', function () {
+    var want = CoupleBoardCore.annDates(a, CoupleBoardCore.todayKey());
+    return { ok: Array.isArray(a.annDates) && a.annDates.length === 20 && a.annDates[0] === want[0], info: JSON.stringify(a.annDates && a.annDates.slice(0, 2)) };
+  });
+  // 끈 기념일
+  app().edit.open('anniversaries', 'b190');
+  eq('v1.9.0 끈 알림: 요약 끔', byId('editAnnRemindFoldSum').textContent, '끔');
+  eq('v1.9.0 끈 알림: 둘째 줄 숨김', byId('editAnnRemindFoldSub').hidden, true);
+  // 취소하면 설정이 남지 않는다
+  byId('editAnnRemindFoldRow').click();
+  byId('editAnnRemindFoldPane').querySelector('[data-ard="1"]').click();
+  byId('editCancel').click();
+  var b = app().board().anniversaries.filter(function (x) { return x.id === 'b190'; })[0];
+  eq('v1.9.0 취소: 설정 그대로', JSON.stringify(b.remind.days), '[]');
+  // 다시 열면 고친 값이 아니라 저장된 값
+  app().edit.open('anniversaries', 'b190');
+  eq('v1.9.0 취소 뒤 다시 열기: 끔', byId('editAnnRemindFoldSum').textContent, '끔');
+  app().edit.close();
+  // 동기화가 꺼져 있으면 예전 항목을 채우지 않는다
+  eq('v1.9.0 채우기: 동기화 끄면 안 함', app().edit.refreshAnnDates(), 0);
+  eq('v1.9.0 채우기: 예전 항목 그대로', Array.isArray(b.annDates), false);
+  return __T;
+}
+
+function runPhase190b() {
+  __T = [];
+  setupFetchStub();
+  document.querySelector('[data-tab="settings"]').click();
+  byId('sbUrl').value = 'https://testproj.supabase.co';
+  byId('sbKey').value = 'anon-key-for-test-0123456789abcdef';
+  byId('sbRoom').value = 'test-room';
+  byId('sbSave').click();
+  app().setBoard({
+    shopping: [], plans: [], notes: [],
+    anniversaries: [
+      { id: 'c190', title: '결혼기념일', date: '2020-05-02', yearly: true, createdAt: 1000, updatedAt: 1000 },
+      { id: 'd190', title: '이사', date: '2020-06-01', yearly: true, annDates: ['2099-06-01'], createdAt: 1000, updatedAt: 1000 }
+    ]
+  });
+  eq('v1.9.0 채우기: 예전 항목 1개 채움', app().edit.refreshAnnDates(), 1);
+  var c = app().board().anniversaries.filter(function (x) { return x.id === 'c190'; })[0];
+  eq('v1.9.0 채우기: 20개', c.annDates.length, 20);
+  eq('v1.9.0 채우기: updatedAt 그대로', c.updatedAt, 1000);
+  eq('v1.9.0 채우기: 두 번째는 할 일 없음', app().edit.refreshAnnDates(), 0);
+  // 추가 폼으로 만든 기념일에도 날짜 목록이 들어간다
+  document.querySelector('[data-tab="ann"]').click();
+  byId('annTitle').value = '첫 여행';
+  byId('annDate').value = '2024-07-20';
+  byId('annForm').dispatchEvent({ type: 'submit', preventDefault: function () {} });
+  var n = app().board().anniversaries.filter(function (x) { return x.title === '첫 여행'; })[0];
+  t('v1.9.0 추가: 날짜 목록', function () { return { ok: !!n && Array.isArray(n.annDates) && n.annDates.length >= 1, info: JSON.stringify(n && n.annDates) }; });
+  eq('v1.9.0 추가: 설정 키는 없음(기본값)', !!(n && n.remind), false);
+  return __T;
+}
+
+/* v1.9.1: 오늘의 질문 — 채팅 탭 띠·잠금·둘 다 답하면 열림(네트워크 없이 qa.apply로 넣는다) */
+function runPhase191() {
+  __T = [];
+  var A = app().qa;
+  A.reset();
+  document.querySelector('[data-tab="notes"]').click();
+  var q = A.question();
+  t('v1.9.1 띠: 오늘 질문 글', function () { return { ok: !!q.text && byId('qaBarText').textContent === q.text, info: byId('qaBarText').textContent }; });
+  eq('v1.9.1 띠: 아무도 안 답하면 표시 없음', byId('qaBarPill').textContent, '');
+  var key = CoupleBoardCore.todayKey();
+  A.apply([{ day: key, user_name: '도리', qid: q.id, answer: null, heart: false, updated_at: '2026-12-05T01:00:00+00:00' }]);
+  eq('v1.9.1 띠: 상대만 답함', byId('qaBarPill').textContent, '도리 답함');
+  A.open();
+  eq('v1.9.1 시트: 열림', A.isOpen(), true);
+  t('v1.9.1 시트: 상대 답은 잠김', function () { var h = byId('qaBody').textContent; return { ok: h.indexOf('내 답을 쓰면 열려요') >= 0 && h.indexOf('동기화를 켜면') >= 0, info: h.slice(0, 200) }; });
+  A.apply([
+    { day: key, user_name: '모고도리', qid: q.id, answer: '내 답', heart: false, updated_at: '2026-12-05T02:00:00+00:00' },
+    { day: key, user_name: '도리', qid: q.id, answer: '도리 답', heart: false, updated_at: '2026-12-05T01:00:00+00:00' }
+  ]);
+  eq('v1.9.1 띠: 둘 다 답함', byId('qaBarPill').textContent, '둘 다 답함');
+  t('v1.9.1 시트: 둘 다 보임', function () { var h = byId('qaBody').textContent; return { ok: h.indexOf('도리 답') >= 0 && h.indexOf('내 답') >= 0 && h.indexOf('내 답을 쓰면') < 0 && !!byId('qaHeart'), info: h.slice(0, 200) }; });
+  eq('v1.9.1 since: 가장 늦은 시각', A.since(), '2026-12-05T02:00:00+00:00');
+  A.close();
+  eq('v1.9.1 시트: 닫힘', A.isOpen(), false);
+  eq('v1.9.1 질문: 새해 첫날 특별 질문', A.question('2027-01-01').id, 's:ny1');
+  A.reset();
+  eq('v1.9.1 초기화', JSON.stringify(A.rows()), '{}');
+  return __T;
+}

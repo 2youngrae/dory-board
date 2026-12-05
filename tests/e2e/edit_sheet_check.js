@@ -1,5 +1,5 @@
 const { chromium } = require('playwright'); const http = require('http'), fs = require('fs'), path = require('path');
-// 수정 창 구성 화면 점검(v1.8.99): 라이트·다크에서 할 일·데이트·기념일·채팅 수정 창
+// 수정 창 구성 화면 점검(v1.8.99 · v1.9.0 기념일 알림 줄): 라이트·다크에서 할 일·데이트·기념일·채팅 수정 창
 // node tests/e2e/edit_sheet_check.js <저장소> <스크린샷 경로 앞부분>
 const ROOT = process.argv[2], OUT = process.argv[3];
 const srv = http.createServer((q, r) => { const u = q.url.split('?')[0]; const p = path.join(ROOT, decodeURIComponent(u)) + (u.endsWith('/') ? 'index.html' : '');
@@ -23,6 +23,7 @@ const res = []; const ok = (c, n, x) => { res.push(c); console.log((c ? 'ok   ' 
     for (const [sec, id] of [['shopping', 's'], ['plans', 'p'], ['anniversaries', 'a'], ['notes', 'n']]) {
       await pg.evaluate(([s, i]) => CoupleBoardApp._debug.edit.open(s, i), [sec, id]); await sleep(500);
       if (sec === 'shopping') { await pg.click('#editRepeatFoldRow'); await sleep(150); }
+      if (sec === 'anniversaries') { await pg.click('#editAnnRemindFoldRow'); await sleep(150); } // v1.9.0: 알림 줄 펼침
       const m = await pg.evaluate(() => {
         const R = id => { const e = document.getElementById(id); if (!e) return null; const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width }; };
         const chips = [...document.querySelectorAll('#editBody [data-eowner]')].map(e => Math.round(e.getBoundingClientRect().top));
@@ -34,6 +35,11 @@ const res = []; const ok = (c, n, x) => { res.push(c); console.log((c ? 'ok   ' 
       ok(m.over.length === 0, scheme + ' ' + sec + ': 시트 밖으로 넘치는 칸 없음', m.over.join(','));
       ok(!!m.del, scheme + ' ' + sec + ': 아래 삭제 글자 버튼');
       if (sec === 'shopping') ok(new Set(m.chips).size === 1, scheme + ' 할 일: 담당 칩 네 개가 한 줄', m.chips.join(','));
+      if (sec === 'anniversaries') {
+        const ar = await pg.evaluate(() => ({ open: !document.getElementById('editAnnRemindFoldPane').hidden, sum: document.getElementById('editAnnRemindFoldSum').textContent, chips: [...document.querySelectorAll('#editAnnRemindFoldPane [data-ard]')].map(e => Math.round(e.getBoundingClientRect().top)) }));
+        ok(ar.open && ar.sum === '7일 전 · 하루 전 · 당일', scheme + ' 기념일: 알림 줄 펼침·기본값', JSON.stringify(ar.sum));
+        ok(new Set(ar.chips).size === 1, scheme + ' 기념일: 언제 칩 다섯 개가 한 줄', ar.chips.join(','));
+      }
       await pg.screenshot({ path: OUT + '-' + scheme + '-' + sec + '.png' });
       await pg.click('#editCancel'); await sleep(300);
       ok(!(await pg.evaluate(() => CoupleBoardApp._debug.edit.isOpen())), scheme + ' ' + sec + ': 취소하면 닫힘');

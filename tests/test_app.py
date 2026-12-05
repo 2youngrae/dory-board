@@ -700,6 +700,16 @@ collect('JSON.stringify(runPhase99())', c99)
 
 # v1.8.98: 수정 시트 제목 '수정'·삭제 버튼 '삭제'·삭제 확인창 아이콘 없음은 app_tests.js(수정 시트 단계)에서 본다.
 
+# v1.9.0: 기념일 미리 알림(수정 창 알림 줄·저장·추가·예전 항목 채우기)
+c190 = boot_with_tests()
+collect('JSON.stringify(runPhase190())', c190)
+c190b = boot_with_tests()
+collect('JSON.stringify(runPhase190b())', c190b)
+
+# v1.9.1: 오늘의 질문(채팅 탭 띠·잠금·둘 다 답하면 열림)
+c191 = boot_with_tests()
+collect('JSON.stringify(runPhase191())', c191)
+
 # 첫 화면 스크립트(깜박임 방지)가 index.html에 있고 같은 저장 키를 쓴다
 _first = (ROOT/'index.html').read_text()
 results.append({'name': 'v1.8.12 테마: 첫 화면 스크립트가 테마를 먼저 맞춤',

@@ -289,6 +289,69 @@ run(f"insert into couple_board(room, data) values ('due-room', {J(due_board)}) o
 due = run("select todo_id || '=' || target_user from dory_due_reminders(now(), 100) where room = 'due-room' order by todo_id;").split('\n')
 ok(due == ['b1=도리', 'b3=모두', 'b4=모두', 'b6=도리', 'b7=모고도리'], "v1.8.89 '둘 다' 알림: 끝낸 사람 빼고 남은 사람에게만 " + ','.join(due))
 
+# --- v1.9.0: 기념일 미리 알림(annDates·remind로 알림 시각을 만든다, 지난 12시간 안만) ---
+def _ann(i, **kw):
+    a = {'id': i, 'title': '기념일 ' + i, 'date': '2020-01-05', 'yearly': True, 'annDates': ['2027-01-05', '2028-01-05'], 'createdAt': NOW, 'updatedAt': NOW}
+    a.update(kw)
+    return a
+ann_board = {'shopping': [], 'plans': [], 'notes': [], 'anniversaries': [
+    _ann('a1'),                                                     # 기본값: 7·1·0일 전 9시, 모두
+    _ann('a2', remind={'days': [1], 'hour': 9, 'to': '도리'}),       # 도리만
+    _ann('a3', remind={'days': [], 'hour': 9, 'to': '모두'}),        # 끔
+    _ann('a4', deleted=True),                                       # 지움
+    {k: v for k, v in _ann('a5').items() if k != 'annDates'},       # 날짜 목록 없음(예전 앱)
+    _ann('a6', remind={'days': [1], 'hour': 20, 'to': '모두'}),      # 저녁 8시 → 아직
+    _ann('a7', annDates=['bad', '2027-01-05'], remind={'days': ['1', 99], 'hour': 'x', 'to': '누구'}),
+    _ann('a8', date='1995-11-28', lunar=True, leap=True),
+]}
+run(f"insert into couple_board(room, data) values ('ann-room', {J(ann_board)}) on conflict (room) do update set data = excluded.data;")
+AT = "'2027-01-04 09:30+09'::timestamptz"
+due = run(f"select todo_id || '=' || target_user from dory_due_reminders({AT}, 100) where room = 'ann-room' order by todo_id;").split('\n')
+ok(due == ['ann:a1:1=모두', 'ann:a2:1=도리', 'ann:a7:1=모두', 'ann:a8:1=모두'], 'v1.9.0 기념일 알림: 하루 전 9시(기본·도리만·깨진 값 걸러냄), 끔·지움·목록 없음·저녁 제외 ' + ','.join(due))
+ts = run(f"select to_char(remind_at at time zone 'Asia/Seoul', 'YYYY-MM-DD HH24:MI') from dory_due_reminders({AT}, 100) where todo_id = 'ann:a1:1';")
+ok(ts == '2027-01-04 09:00', f'v1.9.0 기념일 알림: 한국 시각 오전 9시 ({ts})')
+memo = run(f"select memo from dory_due_reminders({AT}, 100) where todo_id = 'ann:a8:1';")
+ok(memo == '2027-01-05|1995-11-28|1|1|1', f'v1.9.0 기념일 알림: 알림 글 재료 ({memo})')
+late = run("select count(*) from dory_due_reminders('2027-01-04 22:00+09'::timestamptz, 100) where room = 'ann-room' and todo_id like 'ann:a1:%';")
+ok(late == '0', 'v1.9.0 기념일 알림: 12시간 지난 알림은 안 나옴')
+old = run("select count(*) from dory_due_reminders('2027-01-06 00:00+09'::timestamptz, 100) where room = 'ann-room' and todo_id = 'ann:a1:7';")
+ok(old == '0', 'v1.9.0 기념일 알림: 지난 7일 전 알림이 다시 나오지 않음')
+d0 = run("select count(*) from dory_due_reminders('2027-01-05 09:01+09'::timestamptz, 100) where room = 'ann-room' and todo_id = 'ann:a1:0';")
+ok(d0 == '1', 'v1.9.0 기념일 알림: 당일 9시')
+run(f"insert into todo_reminder_log(room, todo_id, remind_at) select room, todo_id, remind_at from dory_due_reminders({AT}, 100) where todo_id = 'ann:a1:1';")
+ok(run(f"select count(*) from dory_due_reminders({AT}, 100) where todo_id = 'ann:a1:1';") == '0', 'v1.9.0 기념일 알림: 보낸 기록이 있으면 다시 안 나옴')
+ok(run(f"select count(*) from dory_due_reminders({AT}, 1)") == '1', 'v1.9.0 기념일 알림: 개수 제한(pg_cron 확인용)')
+
+# --- v1.9.1: 오늘의 질문 답(내가 답하기 전엔 상대 답 가림, 바뀐 것만 받기, 하트) ---
+run("delete from couple_answers where room in ('qa-room','qa-other');")
+r1 = run("select user_name || '=' || coalesce(answer, '∅') from dory_answer_save('qa-room', '2026-12-05', '도리', 'q0', '  키가 커서 놀랐어 ');", role='anon')
+ok(r1 == '도리=키가 커서 놀랐어', f'v1.9.1 답: 저장하면 그날 행을 돌려줌(앞뒤 공백 정리) ({r1})')
+m = run("select user_name || '=' || coalesce(answer, '∅') || '=' || answered from dory_answers_since('qa-room', '모고도리', null);", role='anon')
+ok(m == '도리=∅=true', f'v1.9.1 답: 내가 안 썼으면 상대 답은 가림(답했다는 표시만) ({m})')
+mine = run("select coalesce(answer, '∅') from dory_answers_since('qa-room', '도리', null);", role='anon')
+ok(mine == '키가 커서 놀랐어', 'v1.9.1 답: 내 답은 그대로 보임')
+r2 = run("select string_agg(user_name || '=' || coalesce(answer, '∅'), ',' order by user_name) from dory_answer_save('qa-room', '2026-12-05', '모고도리', 'q0', '말 걸까 고민했어');", role='anon')
+ok(r2 == '도리=키가 커서 놀랐어,모고도리=말 걸까 고민했어', f'v1.9.1 답: 내가 답하면 그날 두 답을 바로 받음 ({r2})')
+m2 = run("select count(*) from dory_answers_since('qa-room', '모고도리', null) where answer is null;", role='anon')
+ok(m2 == '0', 'v1.9.1 답: 둘 다 답하면 가린 답 없음')
+stamp = run("select max(updated_at) from couple_answers where room = 'qa-room';")
+ok(run(f"select count(*) from dory_answers_since('qa-room', '도리', '{stamp}');", role='anon') == '0', 'v1.9.1 답: 그 뒤로 바뀐 게 없으면 0행')
+h = run("select string_agg(user_name || '=' || heart, ',' order by user_name) from dory_answer_heart('qa-room', '2026-12-05', '모고도리', true);", role='anon')
+ok(h == '도리=true,모고도리=false', f'v1.9.1 하트: 상대 답에만 ({h})')
+ok(run(f"select user_name from dory_answers_since('qa-room', '도리', '{stamp}');", role='anon') == '도리', 'v1.9.1 하트: 하트도 바뀐 행으로 받음')
+run("select dory_answer_save('qa-room', '2026-12-06', '도리', 'q25', '혼자 답함');", role='anon')
+ok(run("select count(*) from dory_answer_heart('qa-room', '2026-12-06', '모고도리', true);", role='anon') == '0', 'v1.9.1 하트: 내가 안 답한 날은 못 누름')
+ok(run("select heart from couple_answers where room = 'qa-room' and day = '2026-12-06';") == 'f', 'v1.9.1 하트: 안 바뀜')
+for bad, why in [("'qa-room', '2026-12-05', '누구', 'q0', 'x'", '사람'), ("'qa-room', '2026-12-05', '도리', 'q0', '   '", '빈 답'),
+                 ("'', '2026-12-05', '도리', 'q0', 'x'", '빈 방'), ("'qa-room', '2099-01-01', '도리', 'q0', 'x'", '먼 미래 날짜'),
+                 ("'qa-room', '2026-12-05', '도리', 'q0', repeat('가', 501)", '500자 넘음')]:
+    ok(run(f"select dory_answer_save({bad});", role='anon', check=False).startswith('ERR:'), f'v1.9.1 답: 거절 — {why}')
+ok(run("select count(*) from dory_answers_since('qa-other', '도리', null);", role='anon') == '0', 'v1.9.1 답: 다른 방 답은 안 보임')
+ok(run("select count(*) from couple_answers", role='anon', check=False).startswith('ERR:'), 'v1.9.1 답: 앱(anon)은 표를 직접 못 읽음')
+run(f"insert into couple_board(room, data) values ('qa-room', '{{}}'::jsonb) on conflict (room) do nothing;")
+run("delete from couple_board where room = 'qa-room';")
+ok(run("select count(*) from couple_answers where room = 'qa-room';") == '0', 'v1.9.1 답: 방을 지우면 답도 지움')
+
 # --- v1.8.93: 사람별 알림 등록 상태(기기 수·마지막 확인). 주소·키는 돌려주지 않는다 ---
 run("delete from push_subscriptions where room in ('ps-room','ps-other');")
 run("select dory_upsert_push_sub('ps-room','모고도리','https://push.example/a','k1','a1');", role='anon')

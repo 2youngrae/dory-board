@@ -73,6 +73,8 @@ DYNAMIC_IDS = {
     'editSave', 'editCancel', 'editDelete',
     # v1.8.99: 접힌 줄·장소 줄·다음 기념일·다녀왔어요
     'editWhenSub', 'editPlaceName', 'editPlaceAddr', 'editPlacePane', 'editAnnNext',
+    'editAnnRemindFoldSub',  # v1.9.0: 기념일 알림 줄 둘째 줄
+    'qaInput',  # v1.9.1: 오늘의 질문 답 칸
 }
 app = (ROOT/'app.js').read_text()
 ids = set(re.findall(r"\$id\('([^']+)'\)", app))
@@ -713,6 +715,68 @@ for _needle, _label in [
 ]:
     ok(_needle in sd, f'v1.8.9 send-due-reminders: {_label}')
 ok("'⏰ 할 일 알림'" not in sd, 'v1.8.9 send-due-reminders: 옛 제목 없음')
+# v1.9.0: 기념일 미리 알림
+for _needle, _label in [
+    ("const FN_VERSION = 'v1.9.0';", '함수 버전'),
+    ('function annPush(', '기념일 알림 글'),
+    ("String(todoId || '').indexOf('ann:') === 0", "기념일 항목은 'ann:'로 구분"),
+    ("url: './#tab=ann'", '기념일 탭 주소'),
+    ("tag: 'dory-ann-' + annId + '-' + days", '알림마다 태그(같은 기념일 다른 날 알림이 서로 덮지 않게)'),
+    ('version: FN_VERSION', 'GET에 버전'),
+]:
+    ok(_needle in sd, f'v1.9.0 send-due-reminders: {_label}')
+_s12 = sql[sql.index('-- 12) 예약 알림 대상만'):sql.index('-- 13) 채팅 따로')]
+for _needle, _label in [
+    ('create or replace function public.dory_ann_remind_at(p_date text, p_days text, p_hour text)', '알림 시각 도우미'),
+    ("at time zone 'Asia/Seoul'", '한국 시각'),
+    ("cb.data->'anniversaries'", '기념일 목록'),
+    ("x->'annDates'", '앞으로의 양력 날짜'),
+    ("'{\"days\":[7,1,0],\"hour\":9,\"to\":\"모두\"}'::jsonb", '기본값 7·1·0일 전 9시'),
+    ("t.ts > p_now - interval '12 hours'", '지난 12시간 안만'),
+    ("'ann:' || coalesce(x->>'id', '') || ':' || dd.d", "todo_id = 'ann:<id>:<며칠 전>'"),
+    ('grant execute on function public.dory_ann_remind_at(text, text, text) to service_role;', '도우미 권한(service_role)'),
+]:
+    ok(_needle in _s12, f'v1.9.0 schema 12: {_label}')
+ok('returns table (room text, todo_id text, title text, memo text, remind_at timestamptz, target_user text)' in _s12,
+   'v1.9.0 schema 12: 돌려주는 모양은 그대로(create or replace로 바뀜)')
+# 앱: 기념일 수정 창 알림 줄·저장·채우기
+for _needle, _label in [
+    ("editFold('bell', '알림', 'editAnnRemindFold', renderEditAnnRemind(), true)", '수정 창 알림 줄'),
+    ('patch.remind = C.normAnnRemind(editState.annRemind) || C.annRemindDefault();', '저장: 설정'),
+    ('patch.annDates = C.annDates(patch, C.todayKey());', '저장: 앞으로의 양력 날짜'),
+    ('annNew.annDates = C.annDates(annNew, C.todayKey());', '추가: 앞으로의 양력 날짜'),
+    ('if (v === true) refreshAnnDates();', '동기화 뒤 예전 항목 채우기'),
+]:
+    ok(_needle in app, f'v1.9.0 app: {_label}')
+_core = (ROOT/'core.js').read_text()
+ok('function annDates(item, todayStr)' in _core and 'function normAnnRemind(raw)' in _core and "sec === 'anniversaries' && sameAnnDate(prev, item)" in _core,
+   'v1.9.0 core: 날짜 목록·설정 정리·합칠 때 목록 모으기')
+
+# v1.9.1: 오늘의 질문
+_s18 = sql[sql.index('-- 18) 오늘의 질문 답 (v1.9.1)'):]
+for _needle, _label in [
+    ('create table if not exists public.couple_answers', '답 표'),
+    ('primary key (room, day, user_name)', '하루 한 사람 한 답'),
+    ('alter table public.couple_answers enable row level security;', 'RLS'),
+    ('revoke all on public.couple_answers from anon, authenticated;', '표 직접 접근 막음'),
+    ('create or replace function public.dory_answers_since(p_room text, p_user text, p_since timestamptz default null)', '받아오기(바뀐 것만)'),
+    ('create or replace function public.dory_answer_save(p_room text, p_day date, p_user text, p_qid text, p_answer text)', '답 저장'),
+    ('create or replace function public.dory_answer_heart(p_room text, p_day date, p_user text, p_on boolean)', '하트'),
+    ('grant execute on function public.dory_answers_since(text, text, timestamptz) to anon, authenticated;', '받아오기 권한'),
+]:
+    ok(_needle in _s18, f'v1.9.1 schema 18: {_label}')
+for _needle, _label in [
+    ("rpcCall('dory_answers_since'", '바뀐 답만 받기'),
+    ("rpcCall('dory_answer_save'", '답 저장'),
+    ("url: './#tab=notes&qa=1'", '알림 누르면 질문 창'),
+    ("var LS_QA = 'couple-board:qa:v1';", '폰에 답 보관'),
+]:
+    ok(_needle in app, f'v1.9.1 app: {_label}')
+for _id in ('qaBar', 'qaBarText', 'qaBarPill', 'qaSheet', 'qaBackdrop', 'qaBody', 'qaClose', 'qaStreak'):
+    ok(f'id="{_id}"' in html, f'v1.9.1 index.html: #{_id}')
+ok("QA_START = '2026-12-05'" in _core and 'function dailyQuestion(' in _core and 'function qaSpecial(' in _core,
+   'v1.9.1 core: 날짜로 정해지는 질문·특별한 날')
+
 
 ok('create table if not exists public.push_photos' in sql, 'v1.8.9 schema: push_photos 표')
 ok('alter table public.push_photos enable row level security' in sql, 'v1.8.9 schema: push_photos RLS')

@@ -10,6 +10,8 @@
 필요할 때만 `vendor/heic2any.min.js`를 받아 JPEG로 바꾼 뒤 저장).
 
 - **할 일에는 알림을 걸 수 있어요 (v1.8).** ＋ 옵션에서 **⏰ 알림 날짜·시간**을 넣고 받을 사람(**모두 / 모고도리 / 도리**)을 고르면, 그 시각에 두 분 폰으로 푸시 알림이 옵니다(앱이 꺼져 있어도). 완료하거나 지우면 예약된 알림도 함께 취소됩니다.
+- **기념일은 미리 알려 줘요 (v1.9.0).** 기본으로 **7일 전 · 하루 전 · 당일 오전 9시**에 두 분 폰으로 알림이 옵니다(음력·윤달도 그해 양력 날짜로). 기념일 수정 창의 **알림** 줄에서 언제(한 달 전~당일)·몇 시·누가 받을지 바꾸거나 끌 수 있어요.
+- **오늘의 질문 (v1.9.1).** 채팅 탭 위 띠를 누르면 하루 한 개 질문이 나와요(2026-12-05 #1부터, 질문 365개: 평소 340개 + 새해·설·추석·계절·연말·생일·결혼기념일 같은 날의 특별 질문 25개). 내가 먼저 답해야 상대 답이 열리고, 상대 답에 ❤️를 누를 수 있어요. 둘 다 답한 날이 이어지면 '연속 N일 🔥', 지난 질문은 분류별로 다시 볼 수 있어요. 답은 실시간 동기화를 켜야 함께 쓸 수 있어요.
 - **데이트에 장소를 붙일 수 있어요.** 계획을 추가할 때 **장소 검색**(카카오맵)으로 카페·맛집을 고르면 이름·주소·좌표가 함께 저장되고, **🗺️ 지도 보기**에서 마커로 한눈에 볼 수 있습니다. 오프라인이거나 지도 스크립트를 못 불러와도 보드는 그대로 동작합니다.
 - **입력은 1줄, 목록은 한눈에 (v1.7).** 담당자·메모·사진은 **＋ 옵션**으로 접혀 있고, 상단 **요약 배너**와 하단 **탭 배지**로 남은 일·다가오는 D-day를 바로 알 수 있어요. 카드의 **⋯**를 누르면 지우지 않고 그 자리에서 **수정**할 수 있습니다(장소·사진 포함).
 - 설치 없이 브라우저로 열고, **홈 화면에 추가**하면 일반 앱처럼 쓸 수 있어요.
@@ -31,7 +33,7 @@
 | `schema.sql` | Supabase에 그대로 붙여넣는 테이블·RLS 정책 |
 | `supabase/functions/upload-photo/index.ts` | 사진을 Storage(`board-photos`)에 올리고 공개 주소를 돌려주는 Edge Function(참고용 원본, v1.8.58, 썸네일 함께 저장) |
 | `supabase/functions/notify-room/index.ts` | 새 항목을 같은 방의 다른 기기로 Web Push 전송하는 Edge Function(참고용 원본) |
-| `supabase/functions/send-due-reminders/index.ts` | 할 일의 예약 알림을 때가 되면 보내는 Edge Function(참고용 원본, pg_cron이 1분마다 호출, v1.8.54부터 `dory_due_reminders`로 대상만 받음) |
+| `supabase/functions/send-due-reminders/index.ts` | 할 일의 예약 알림·기념일 미리 알림(v1.9.0)을 때가 되면 보내는 Edge Function(참고용 원본, pg_cron이 1분마다 호출, v1.8.54부터 `dory_due_reminders`로 대상만 받음) |
 | `supabase/functions/cleanup-photos/index.ts` | 보드·쪽지 보관함에서 쓰지 않는 `board-photos` 사진(지운 항목·바꾼 사진)을 하루 한 번 지우는 Edge Function(참고용 원본, v1.8.51, pg_cron이 매일 호출) |
 | `vendor/heic-to.js` · `vendor/heic2any.min.js` | HEIC/HEIF 사진 변환기(필요할 때만 받음 · v1.8.46부터 heic-to 우선, heic2any는 예비) |
 | `README.md` | 이 문서(설치·설정 안내) |
@@ -203,4 +205,4 @@ git push -u origin main
 - **테스트**: 저장소 루트에서 `python3 tests/test_core.py` · `python3 tests/test_app.py` · `python3 tests/check_static.py` · `python3 tests/smoke.py` (준비: `pip install quickjs pillow numpy` — `quickjs`는 Python 3.12 이하에서 설치됩니다. 3.13이면 `python3.12 -m venv .venv` 후 그 안에서 설치. 시간대는 테스트가 스스로 한국 시간으로 맞춥니다) — 넷 다 실패 0건·exit code 0이면 통과입니다.
 - **서버 작업**: `schema.sql`은 번호 붙은 절 단위로 실행합니다. Edge Function은 `supabase/functions/<이름>/index.ts` 한 파일씩 배포합니다(`upload-photo`·`push-photo`는 `verify_jwt = false`, 나머지는 `true`).
 
-현재 앱 버전: **v1.8.99** · 자세한 변경 이력은 `CHANGELOG.md`
+현재 앱 버전: **v1.9.1** · 자세한 변경 이력은 `CHANGELOG.md`

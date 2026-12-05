@@ -637,6 +637,34 @@ exception when others then
 end;
 $fn$;
 
+--  · v1.9.0: 기념일 미리 알림도 함께 돌려줍니다(todo_id가 'ann:<기념일 id>:<며칠 전>').
+--    앱이 기념일 항목에 앞으로의 양력 날짜(annDates)와 설정(remind: 며칠 전·몇 시·받을 사람)을
+--    적어 두면, 여기서 '날짜 - 며칠 + 몇 시(한국 시각)'로 알림 시각을 만듭니다(음력 계산은 앱이 함).
+--    remind가 없으면 7일 전·하루 전·당일 오전 9시, 둘 다. days가 빈 배열이면 끔.
+--    기념일은 지난 12시간 안의 알림만 봅니다(예전 해의 지난 알림이 한꺼번에 나오지 않게).
+--    memo 칸에는 알림 글을 만들 재료('양력날짜|원래 날짜|매년|음력|윤달')를 담습니다.
+--    (이 절만 다시 실행하면 됩니다 — 돌려주는 모양이 같아 create or replace 로 바뀝니다)
+
+create or replace function public.dory_ann_remind_at(p_date text, p_days text, p_hour text)
+returns timestamptz
+language plpgsql
+stable
+set search_path = public
+as $fn$
+declare d int; h int;
+begin
+  if p_date is null or p_date !~ '^\d{4}-\d{2}-\d{2}$' then return null; end if;
+  if p_days is null or p_days !~ '^\d{1,2}$' then return null; end if;
+  d := p_days::int;
+  h := case when p_hour ~ '^\d{1,2}$' then p_hour::int else 9 end;
+  if d > 60 then return null; end if;
+  if h > 23 then h := 9; end if;
+  return ((p_date::date - d) + make_time(h, 0, 0)) at time zone 'Asia/Seoul';
+exception when others then
+  return null;   -- 깨진 날짜는 알림 대상이 아니다
+end;
+$fn$;
+
 create or replace function public.dory_due_reminders(p_now timestamptz default now(), p_limit int default 500)
 returns table (room text, todo_id text, title text, memo text, remind_at timestamptz, target_user text)
 language sql
@@ -644,15 +672,17 @@ stable
 security definer
 set search_path = public
 as $fn$
-  select cb.room,
-         coalesce(x->>'id', ''),
-         left(coalesce(x->>'name', ''), 80),
-         left(coalesce(x->>'memo', ''), 120),
-         t.ts,
+  select q.r_room, q.r_id, q.r_title, q.r_memo, q.r_ts, q.r_to
+    from (
+  select cb.room as r_room,
+         coalesce(x->>'id', '') as r_id,
+         left(coalesce(x->>'name', ''), 80) as r_title,
+         left(coalesce(x->>'memo', ''), 120) as r_memo,
+         t.ts as r_ts,
          -- v1.8.89: '둘 다' 할 일에서 한 사람이 이미 끝냈으면 남은 사람에게만 보낸다.
          case when w.rt = '모두' and w.m_done then '도리'
               when w.rt = '모두' and w.d_done then '모고도리'
-              else w.rt end
+              else w.rt end as r_to
     from public.couple_board cb
     cross join lateral jsonb_array_elements(
       case when jsonb_typeof(cb.data->'shopping') = 'array' then cb.data->'shopping' else '[]'::jsonb end) x
@@ -670,7 +700,38 @@ as $fn$
      and not exists (
        select 1 from public.todo_reminder_log l
         where l.room = cb.room and l.todo_id = coalesce(x->>'id', '') and l.remind_at = t.ts)
-   order by t.ts
+  union all
+  -- v1.9.0: 기념일 미리 알림
+  select cb.room,
+         'ann:' || coalesce(x->>'id', '') || ':' || dd.d,
+         left(coalesce(x->>'title', ''), 80),
+         left(ad.dk || '|' || coalesce(x->>'date', '') || '|' ||
+              case when x->>'yearly' = 'true' then '1' else '0' end || '|' ||
+              case when x->>'lunar' = 'true' then '1' else '0' end || '|' ||
+              case when x->>'leap' = 'true' then '1' else '0' end, 120),
+         t.ts,
+         case when rr.r->>'to' in ('모고도리', '도리') then rr.r->>'to' else '모두' end
+    from public.couple_board cb
+    cross join lateral jsonb_array_elements(
+      case when jsonb_typeof(cb.data->'anniversaries') = 'array' then cb.data->'anniversaries' else '[]'::jsonb end) x
+    cross join lateral (
+      select case when jsonb_typeof(x->'remind') = 'object' then x->'remind'
+                  else '{"days":[7,1,0],"hour":9,"to":"모두"}'::jsonb end as r) rr
+    cross join lateral jsonb_array_elements_text(
+      case when jsonb_typeof(x->'annDates') = 'array' then x->'annDates' else '[]'::jsonb end) ad(dk)
+    cross join lateral jsonb_array_elements_text(
+      case when jsonb_typeof(rr.r->'days') = 'array' then rr.r->'days' else '[]'::jsonb end) dd(d)
+    cross join lateral (select public.dory_ann_remind_at(ad.dk, dd.d, rr.r->>'hour') as ts) t
+   where jsonb_typeof(x) = 'object'
+     and coalesce(x->>'deleted', '') in ('', 'false', '0')
+     and t.ts is not null
+     and t.ts <= p_now
+     and t.ts > p_now - interval '12 hours'
+     and not exists (
+       select 1 from public.todo_reminder_log l
+        where l.room = cb.room and l.todo_id = 'ann:' || coalesce(x->>'id', '') || ':' || dd.d and l.remind_at = t.ts)
+    ) q
+   order by q.r_ts
    limit greatest(1, least(coalesce(p_limit, 500), 2000));
 $fn$;
 
@@ -688,8 +749,10 @@ $fn$;
 --  where jobname = 'dory-todo-reminders' and position('dory_due_reminders' in command) = 0;
 
 revoke all on function public.dory_try_timestamptz(text) from public;
+revoke all on function public.dory_ann_remind_at(text, text, text) from public;
 revoke all on function public.dory_due_reminders(timestamptz, int) from public, anon, authenticated;
 grant execute on function public.dory_try_timestamptz(text) to service_role;
+grant execute on function public.dory_ann_remind_at(text, text, text) to service_role;
 grant execute on function public.dory_due_reminders(timestamptz, int) to service_role;
 
 -- ============================================================
@@ -1499,3 +1562,142 @@ revoke all on function public.dory_push_status(text) from public;
 grant execute on function public.dory_push_status(text) to anon, authenticated;
 
 --  확인: select * from public.dory_push_status('mogo-dori');
+
+-- ============================================================
+-- 18) 오늘의 질문 답 (v1.9.1) ------------------------------------
+--  채팅 탭 '오늘의 질문'에 두 사람이 쓴 답을 한 행씩 둡니다(방·날짜·사람).
+--  · 질문 목록과 '오늘 무슨 질문인지'는 앱(core.js dailyQuestion)이 날짜로 정합니다. 서버는 답만 둡니다.
+--  · 내가 그날 답하기 전에는 상대 답 글을 돌려주지 않습니다(answered = true만). 답하면 그날 두 답을 바로 돌려줍니다.
+--  · 앱은 '마지막으로 받은 시각 이후에 바뀐 행'만 받습니다(dory_answers_since) — 보드 JSON에 넣지 않아 전송량이 늘지 않습니다.
+--  · 앱(anon)은 표에 직접 접근하지 못하고 아래 dory_* 함수만 부릅니다. 허용한 방(16절) 규칙도 그대로 따릅니다.
+--  · 방을 지우면(couple_board 행 삭제, 15절 관리자 삭제 포함) 그 방의 답도 함께 지웁니다.
+
+create table if not exists public.couple_answers (
+  room       text        not null,
+  day        date        not null,
+  user_name  text        not null check (user_name in ('모고도리', '도리')),
+  qid        text        not null default '' check (length(qid) <= 20),
+  answer     text        not null check (length(answer) between 1 and 500),
+  heart      boolean     not null default false,   -- 상대가 이 답에 하트를 눌렀나
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  primary key (room, day, user_name)
+);
+create index if not exists couple_answers_room_updated_idx on public.couple_answers (room, updated_at);
+
+alter table public.couple_answers enable row level security;
+revoke all on public.couple_answers from anon, authenticated;
+grant select, insert, update, delete on public.couple_answers to service_role;
+
+drop trigger if exists trg_dory_room_guard on public.couple_answers;
+create trigger trg_dory_room_guard before insert or update on public.couple_answers
+  for each row execute function public.dory_room_guard();
+
+-- 방(보드)을 지우면 답도 지운다
+create or replace function public.dory_answers_drop_room()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $fn$
+begin
+  delete from public.couple_answers where room = old.room;
+  return old;
+end;
+$fn$;
+drop trigger if exists trg_dory_answers_drop_room on public.couple_board;
+create trigger trg_dory_answers_drop_room after delete on public.couple_board
+  for each row execute function public.dory_answers_drop_room();
+
+-- 바뀐 행 돌려주기(가린 답 포함). p_since가 없으면 처음부터.
+create or replace function public.dory_answers_since(p_room text, p_user text, p_since timestamptz default null)
+returns table (day date, user_name text, qid text, answer text, answered boolean, heart boolean, updated_at timestamptz)
+language sql
+stable
+security definer
+set search_path = public
+as $fn$
+  select a.day, a.user_name, a.qid,
+         case when a.user_name = p_user
+                or exists (select 1 from public.couple_answers m
+                            where m.room = a.room and m.day = a.day and m.user_name = p_user)
+              then a.answer end,
+         true, a.heart, a.updated_at
+    from public.couple_answers a
+   where p_room is not null and btrim(p_room) <> '' and a.room = p_room
+     and (p_since is null or a.updated_at > p_since)
+   order by a.updated_at, a.day, a.user_name
+   limit 1000;
+$fn$;
+
+-- 답 쓰기·고치기. 그날의 두 행(이제 가리지 않음)을 돌려준다.
+create or replace function public.dory_answer_save(p_room text, p_day date, p_user text, p_qid text, p_answer text)
+returns table (day date, user_name text, qid text, answer text, answered boolean, heart boolean, updated_at timestamptz)
+language plpgsql
+security definer
+set search_path = public
+as $fn$
+#variable_conflict use_column
+declare
+  v text := btrim(coalesce(p_answer, ''));
+  today date := (now() at time zone 'Asia/Seoul')::date;
+begin
+  if p_room is null or btrim(p_room) = '' or length(p_room) > 40 then
+    raise exception 'dory: room' using errcode = 'P0001';
+  end if;
+  if p_user is null or p_user not in ('모고도리', '도리') then
+    raise exception 'dory: user' using errcode = 'P0001';
+  end if;
+  if v = '' or length(v) > 500 then
+    raise exception 'dory: answer' using errcode = 'P0001';
+  end if;
+  if p_day is null or p_day < date '2026-01-01' or p_day > today + 1 then
+    raise exception 'dory: day' using errcode = 'P0001';
+  end if;
+  insert into public.couple_answers as a (room, day, user_name, qid, answer)
+  values (p_room, p_day, p_user, left(coalesce(p_qid, ''), 20), v)
+  on conflict (room, day, user_name) do update
+     set answer = excluded.answer, qid = excluded.qid, updated_at = now();
+  return query
+    select a.day, a.user_name, a.qid, a.answer, true, a.heart, a.updated_at
+      from public.couple_answers a
+     where a.room = p_room and a.day = p_day
+     order by a.user_name;
+end;
+$fn$;
+
+-- 상대 답에 하트(켜기·끄기). 자기 답에는 못 누르고, 내가 그날 답한 뒤에만 누를 수 있다.
+create or replace function public.dory_answer_heart(p_room text, p_day date, p_user text, p_on boolean)
+returns table (day date, user_name text, qid text, answer text, answered boolean, heart boolean, updated_at timestamptz)
+language plpgsql
+security definer
+set search_path = public
+as $fn$
+#variable_conflict use_column
+begin
+  if p_user is null or p_user not in ('모고도리', '도리') then
+    raise exception 'dory: user' using errcode = 'P0001';
+  end if;
+  if not exists (select 1 from public.couple_answers m where m.room = p_room and m.day = p_day and m.user_name = p_user) then
+    return;
+  end if;
+  update public.couple_answers a
+     set heart = coalesce(p_on, false), updated_at = now()
+   where a.room = p_room and a.day = p_day and a.user_name <> p_user and a.heart is distinct from coalesce(p_on, false);
+  return query
+    select a.day, a.user_name, a.qid, a.answer, true, a.heart, a.updated_at
+      from public.couple_answers a
+     where a.room = p_room and a.day = p_day
+     order by a.user_name;
+end;
+$fn$;
+
+revoke all on function public.dory_answers_drop_room() from public;
+revoke all on function public.dory_answers_since(text, text, timestamptz) from public;
+revoke all on function public.dory_answer_save(text, date, text, text, text) from public;
+revoke all on function public.dory_answer_heart(text, date, text, boolean) from public;
+grant execute on function public.dory_answers_since(text, text, timestamptz) to anon, authenticated;
+grant execute on function public.dory_answer_save(text, date, text, text, text) to anon, authenticated;
+grant execute on function public.dory_answer_heart(text, date, text, boolean) to anon, authenticated;
+
+--  확인: select * from public.dory_answers_since('mogo-dori', '모고도리', null);
