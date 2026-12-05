@@ -834,6 +834,9 @@ for _bad in ('innerHTML', 'eval(', 'new Function(', 'localStorage', 'fetch('):
 ok("coupleReact('done', cfg.user)" in app and "coupleReact('chat'" in app and 'LS_COUPLE_ANN' in app, 'v1.9.6 app: 완료·채팅·기념일 반응')
 # v1.9.7: 머리줄 할 일 배지 없앰
 ok('id="sumShopping"' not in html and "$id('sumShopping')" not in app, 'v1.9.7: 할 일 배지 없음(계획·기념일만)')
+# v1.9.8: 도트 캐릭터는 늘 상대 쪽을 본다(그림을 뒤집지 않음)
+ok('function lookAt(c)' in _cjs and 'look: lookAt(c)' in _cjs and _cjs.count('scale(-1, 1)') == 1, 'v1.9.8 couple.js: 상대 쪽 보기(사람은 그림을 뒤집지 않음)')
+ok('function paintPet(o)' in _cjs and 'function updatePet(dt, speed)' in _cjs and "api.react('tap', 'pet')" in _cjs, 'v1.9.8 couple.js: 고슴도치 펫(따라다님·누르기)')
 
 ok('create table if not exists public.push_photos' in sql, 'v1.8.9 schema: push_photos 표')
 ok('alter table public.push_photos enable row level security' in sql, 'v1.8.9 schema: push_photos RLS')

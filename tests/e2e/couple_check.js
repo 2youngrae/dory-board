@@ -30,9 +30,24 @@ const res = []; const ok = (c, n, x) => { res.push(c); console.log((c ? 'ok   ' 
     await sleep(2500);
     const xs = await A.pg.evaluate(() => CoupleBoardApp._debug.couple.top().state().chars.map(c => c.x));
     ok(xs[0] !== st0.chars[0].x || xs[1] !== st0.chars[1].x, scheme + ' 걸어 다님', JSON.stringify([st0.chars.map(c => c.x), xs]));
+    // v1.9.8: 늘 상대 쪽을 본다(걷는 중에도) — 여러 순간을 찍어 보고, 그림의 눈 위치도 확인
+    const looks = await A.pg.evaluate(() => { const s = CoupleBoardApp._debug.couple.top(); const out = []; for (let i = 0; i < 150; i++) { s.step(0.1); const st = s.state(); const [m, d] = st.chars; const near = Math.abs(d.x - m.x) <= 3; out.push(near || m.look === Math.sign(d.x - m.x), near || d.look === Math.sign(m.x - d.x), m.pose === 'walk' || d.pose === 'walk'); } return out; });
+    ok(looks.filter((v, i) => i % 3 !== 2).every(Boolean) && looks.filter((v, i) => i % 3 === 2).some(Boolean), scheme + ' 걷는 중에도 늘 상대 쪽을 봄');
+    const eyes = await A.pg.evaluate(() => { const col = (who, look) => { const g = DoryCouple.paint(who, { pose: 'walk', frame: 1, look }); for (let x = 0; x < 16; x++) for (let y = 0; y < 20; y++) if (g[y][x] === '#2b2030') return x; return -1; }; return ['모고도리', '도리'].map(w => [col(w, -1), col(w, 0), col(w, 1)]); });
+    ok(eyes.every(([l, f, r]) => l < f && f < r), scheme + ' 그림: 왼쪽/앞/오른쪽 볼 때 눈 위치가 다름', JSON.stringify(eyes));
+    // v1.9.8: 고슴도치 펫 — 주인을 따라다니고, 서 있으면 주인 쪽을 보고, 누르면 몸을 말고 폴짝
+    const follow = await A.pg.evaluate(() => { const s = CoupleBoardApp._debug.couple.top(); let walked = false, near = 0, n = 0; for (let i = 0; i < 200; i++) { s.step(0.1); const st = s.state(); if (st.pet.pose === 'walk') walked = true; const o = st.chars.find(c => c.who === st.pet.owner); n++; if (Math.abs((o.x + 16) - (st.pet.x + 14)) < 60) near++; } return { walked, ratio: near / n }; });
+    ok(follow.walked && follow.ratio > 0.6, scheme + ' 고슴도치가 주인을 졸졸 따라다님', JSON.stringify(follow));
+    const pt = await A.pg.evaluate(() => { const s = CoupleBoardApp._debug.couple.top(); s.step(1.5); const p = s.state().pet; const r = document.querySelector('#coupleTop canvas').getBoundingClientRect(); return { x: r.left + p.x + 14, y: r.bottom - 8 }; });
+    await A.pg.touchscreen.tap(pt.x, pt.y); await sleep(60);
+    const pp = await A.pg.evaluate(() => CoupleBoardApp._debug.couple.top().state().pet);
+    ok(pp.pose === 'ball' && pp.jump > 0 && pp.say, scheme + ' 고슴도치를 누르면 몸 말고 폴짝 + 한마디', JSON.stringify(pp));
+    await sleep(1200);
     // 손잡기
     const held = await A.pg.evaluate(() => { const s = CoupleBoardApp._debug.couple.top(); s.meet(); for (let i = 0; i < 200; i++) { s.step(0.1); if (s.state().mode === 'hold') return s.state(); } return s.state(); });
     ok(held.mode === 'hold' && held.chars.every(c => c.pose === 'hold') && held.hearts >= 1, scheme + ' 가운데서 만나 손잡고 하트', JSON.stringify(held));
+    const petHold = await A.pg.evaluate(() => { const s = CoupleBoardApp._debug.couple.top(); s.step(2); return s.state(); });
+    ok(petHold.mode !== 'hold' || (petHold.pet.pose === 'happy' && Math.abs(petHold.pet.x + 14 - (petHold.chars[0].x + petHold.chars[1].x + 32) / 2) < 12), scheme + ' 손잡으면 고슴도치가 둘 사이 발치로', JSON.stringify(petHold.pet));
     await A.pg.screenshot({ path: OUT + '-' + scheme + '-top.png', clip: { x: 0, y: 0, width: 390, height: 90 } });
     // 할 일 완료 → 폴짝
     await A.pg.click('#view-shopping button.check');
@@ -41,7 +56,7 @@ const res = []; const ok = (c, n, x) => { res.push(c); console.log((c ? 'ok   ' 
     ok(dn.jump > 0 || ['해냈다!', '끝!', '잘했지?', '최고야!'].includes(dn.say), scheme + ' 할 일 완료 → 모고도리 폴짝', JSON.stringify(dn));
     // 누르기
     await sleep(1800);
-    const dori = await A.pg.evaluate(() => { const s = CoupleBoardApp._debug.couple.top(); const c = s.state().chars[1]; const r = document.querySelector('#coupleTop canvas').getBoundingClientRect(); return { x: r.left + c.x + 16, y: r.top + r.height - 20 }; });
+    const dori = await A.pg.evaluate(() => { const s = CoupleBoardApp._debug.couple.top(); const c = s.state().chars[1]; const r = document.querySelector('#coupleTop canvas').getBoundingClientRect(); return { x: r.left + c.x + 16, y: r.top + r.height - 34 }; }); // 머리 쪽(발치는 고슴도치 자리)
     await A.pg.touchscreen.tap(dori.x, dori.y); await sleep(80);
     const tp = await A.pg.evaluate(() => CoupleBoardApp._debug.couple.top().state().chars[1]);
     ok(tp.say && tp.jump > 0, scheme + ' 도리를 누르면 폴짝 + 한마디', JSON.stringify(tp));
