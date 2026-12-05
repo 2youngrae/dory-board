@@ -1182,6 +1182,24 @@ check('날씨 자세히: 비 확률 30% 미만이면 ☔ 없음', run("CoupleBoa
 check('날씨 자세히: 값이 없으면 빈 글자', run("CoupleBoardCore.weatherHeadline(CoupleBoardCore.weatherDetail({ current: { temperature_2m: 3 } }))"), '')
 check('날씨 자세히: 이상한 값은 버림', run("(function(){ var w = CoupleBoardCore.weatherDetail({ daily: { temperature_2m_max: ['x'], temperature_2m_min: [999], precipitation_probability_max: [150] } }); return [w.max, w.min, w.pop].join(','); })()"), ',,')
 
+# ---- v1.8.92: 할 일 묶음 · 기념일 날짜 줄 ----
+_TD = """[{id:'a',name:'우유'},{id:'b',repeat:{freq:'weekly',days:[0,3]},remindAt:new Date(2026,11,6,20).toISOString()},
+  {id:'c',remindAt:new Date(2026,11,4,9).toISOString()},{id:'d',remindAt:new Date(2026,11,5,18).toISOString()},
+  {id:'e',repeat:{freq:'monthly',day:25}},{id:'f',repeat:{freq:'daily'}},{id:'g',name:'택배'}]"""
+check('할 일 묶음: 지났어요·오늘·7일·언제든·나중에', run("(function(){ var g = CoupleBoardCore.groupTodos(" + _TD + ", '2026-12-05'); return ['over','today','soon','any','later'].map(function(k){ return k + '=' + g[k].map(function(x){ return x.id; }).join(''); }).join(' '); })()"), 'over=c today=fd soon=b any=ag later=e')
+check('할 일 묶음: 알림 없는 반복은 오늘 포함 가까운 반복 날', run("CoupleBoardCore.todoDue({ repeat: { freq: 'weekly', days: [6] } }, '2026-12-05').key"), '2026-12-05')
+check('할 일 묶음: 6일 뒤까지 다가오는 7일', run("CoupleBoardCore.todoGroup({ remindAt: new Date(2026,11,11,9).toISOString() }, '2026-12-05') + ',' + CoupleBoardCore.todoGroup({ remindAt: new Date(2026,11,12,9).toISOString() }, '2026-12-05')"), 'soon,later')
+check('할 일 시각 글자: 내일', run("JSON.stringify(CoupleBoardCore.todoDueText({ remindAt: new Date(2026,11,6,20).toISOString() }, '2026-12-05'))"), '{"day":"내일 (일)","time":"20:00"}')
+check('할 일 시각 글자: 어제·날짜·시각 없음', run("[CoupleBoardCore.todoDueText({ remindAt: new Date(2026,11,4,9).toISOString() }, '2026-12-05').day, CoupleBoardCore.todoDueText({ repeat: { freq: 'monthly', day: 25 } }, '2026-12-05').day + '|' + CoupleBoardCore.todoDueText({ repeat: { freq: 'monthly', day: 25 } }, '2026-12-05').time, String(CoupleBoardCore.todoDueText({ name: 'x' }, '2026-12-05'))].join(',')"), '어제,12/25 (금)|,null')
+_AN = lambda o: run("(function(){ var r = CoupleBoardCore.annLine(" + o + ", '2026-12-05'); return [r.dday.label, r.date, r.nth, r.lunar, r.group].join('|'); })()")
+check('기념일 줄: 생신은 몇 번째, 올해 요일', _AN("{ title: '어머니 생신', date: '1965-12-10', yearly: true }"), 'D-5|12월 10일 (목)|61번째||month')
+check('기념일 줄: 결혼은 주년, 반년 넘게 남으면 해 표시', _AN("{ title: '결혼기념일', date: '2025-10-18', yearly: true }"), 'D-317|2027년 10월 18일 (월)|2주년||soon')
+check('기념일 줄: 올해 처음이면 매년', _AN("{ title: '크리스마스', date: '2026-12-25', yearly: true }"), 'D-20|12월 25일 (금)|매년||month')
+check('기념일 줄: 음력 생일(진짜 태어난 해)', _AN("{ title: '도리 생일', date: '1995-11-28', yearly: true, lunar: true }"), 'D-31|1월 5일 (화)|31번째|11.28|soon')
+check('기념일 줄: 음력인데 올해로 넣었으면 매년', _AN("{ title: '할머니 생신', date: '2026-08-15', yearly: true, lunar: true }").split('|')[2], '매년')
+check('기념일 줄: 한 번짜리', _AN("{ title: '제주', date: '2027-01-16' }"), 'D-42|1월 16일 (토)|한 번||soon')
+check('기념일 줄: 지난 날은 past + 해', _AN("{ title: '만난 날', date: '2023-03-14' }"), 'D+1362|2023년 3월 14일 (화)|||past')
+
 print()
 print(f"{len(fails)} failure(s)")
 sys.exit(1 if fails else 0)

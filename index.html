@@ -15,7 +15,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="도리 보드">
-<link rel="stylesheet" href="styles.css?v=109">
+<link rel="stylesheet" href="styles.css?v=110">
 </head>
 <body>
 <!-- v1.8.76: 아이콘(Lucide, ISC 라이선스 — lucide.dev). 쓰는 것만 넣었다. <svg class="i"><use href="#i-이름"/></svg>로 쓴다. -->
@@ -171,11 +171,12 @@
         <button type="button" data-filter="mine" aria-pressed="false">내 담당</button>
         <button type="button" data-filter="anyone" aria-pressed="false">아무나</button>
       </div>
+      <div class="owner-legend" id="ownerLegend" aria-hidden="true" hidden><span class="own-m">모고도리</span><span class="own-d">도리</span><span class="own-b">둘 다</span><span class="own-any">아무나</span></div>
 
       <div id="shopList" class="list"></div>
 
       <div class="done-wrap" id="shopDoneWrap" hidden>
-        <button type="button" class="done-toggle" id="shopDoneToggle" aria-expanded="false" aria-controls="shopDoneList">완료됨 (0) ▾</button>
+        <button type="button" class="done-toggle" id="shopDoneToggle" aria-expanded="false" aria-controls="shopDoneList">✓ 완료 0 ▾</button>
         <div id="shopDoneList" class="list done-list" hidden></div>
         <div class="btn-row" id="shopClearRow" hidden>
           <button type="button" class="btn small" id="shopClearDone">완료한 것 비우기</button>
@@ -486,7 +487,7 @@
             <b>안드로이드(크롬)</b>: ⋮ → <b>앱 설치</b> · <b>홈 화면에 추가</b><br>
             <b>삼성 인터넷</b>: ≡ 메뉴 → <b>현재 페이지 추가</b> → <b>홈 화면</b>
           </p>
-          <p class="note-text">도리 보드 <span id="appVersionNote">v1.8.91</span> · 오프라인에서도 열립니다.</p>
+          <p class="note-text">도리 보드 <span id="appVersionNote">v1.8.92</span> · 오프라인에서도 열립니다.</p>
         </div>
       </div>
 
@@ -496,7 +497,7 @@
         <div class="card">
           <div class="version-line">
             <span class="version-who" id="myVersionLabel">내 버전 (모고도리):</span>
-            <span class="version-val" id="myVersionValue">v1.8.91</span>
+            <span class="version-val" id="myVersionValue">v1.8.92</span>
           </div>
           <div class="version-line">
             <span class="version-who" id="peerVersionLabel">상대 버전 (도리):</span>
@@ -654,7 +655,7 @@
   </div>
 </div>
 
-<script src="core.js?v=109"></script>
-<script src="app.js?v=109"></script>
+<script src="core.js?v=110"></script>
+<script src="app.js?v=110"></script>
 </body>
 </html>

@@ -22,7 +22,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.8.91';
+  var APP_VERSION = 'v1.8.92';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -85,7 +85,7 @@
   var ui = {
     tab: 'shopping', shopOwner: '아무나', shopRemindTo: '모두', annYearly: true, installPrompt: null, photos: {},
     annLunar: false, annLeap: false, // v1.8.43: 기념일 추가 폼의 양력/음력·윤달 선택
-    shopFilter: 'all', planFilter: 'all', doneOpen: false, // v1.7: 필터 · 완료 접기 상태
+    shopFilter: 'all', planFilter: 'all', doneOpen: false, todoLaterOpen: false, annPastOpen: false, // v1.7: 필터 · 완료 접기 상태
     reactOpen: '', replyTo: null, // v1.8.19: 이모지 고르개를 연 쪽지 id · 답장 중인 원본 인용 스냅샷
     shopRepeat: { freq: 'none', days: [], day: 1 }, // v1.8.22: 추가 폼의 반복 초안
     noteQuery: '', searchOpen: false, galleryOpen: false, // v1.8.24: 쪽지 검색·사진 모아보기
@@ -4319,35 +4319,78 @@
     });
   }
 
+  /* v1.8.92: 담당자는 칩 대신 체크 동그라미 색으로(모고도리 파랑 · 도리 분홍 · 둘 다 보라 겹테 · 아무나 회색) */
+  function ownerClass(owner) {
+    return owner === '모고도리' ? 'own-m' : owner === '도리' ? 'own-d' : owner === C.BOTH ? 'own-b' : 'own-any';
+  }
+
   function shopCard(it) {
     var mine = C.doneFor(it, cfg.user); // v1.8.89: 내 기준 완료
     var check = h('button', {
       className: 'check',
       text: '✓',
-      attrs: { type: 'button', role: 'button', 'aria-pressed': mine ? 'true' : 'false', 'aria-label': (it.name || '항목') + ' 체크' },
+      attrs: { type: 'button', role: 'button', 'aria-pressed': mine ? 'true' : 'false',
+        'aria-label': (it.name || '항목') + ' 체크' + (it.owner === '아무나' ? '' : ' (담당 ' + it.owner + ')') },
       on: { click: function () { toggleShopping(it.id); } }
     });
-    var meta = h('div', { className: 'meta' }, [
-      // v1.8.76: '아무나'(기본값)는 칩을 달지 않는다 — 담당자를 정한 항목만 눈에 띄게
-      it.owner === '아무나' ? null : h('span', { className: 'chip owner-' + (it.owner === C.BOTH ? 'both' : it.owner), text: it.owner }),
-      // v1.8.22: 반복 배지 — 매주 수 · 매달 15일 · 매일 (v1.8.76: 🔁 → 아이콘)
-      it.repeat ? h('span', { className: 'chip repeat' }, [iconSvg('repeat'), C.formatRepeatLabel(it.repeat)]) : null,
-      it.remindAt && !mine ? h('span', { className: 'chip remind' },
-        [iconSvg('alarm-clock'), fmtRemind(it.remindAt) + ' · ' + (it.remindTo || '모두')]) : null
+    // v1.8.92: 한 줄 아래 작은 글자 — 반복 · 받는 사람(모두가 아닐 때) · '둘 다' 진행 · 메모
+    var subBits = [
+      it.repeat ? h('span', { className: 'sub-repeat' }, [iconSvg('repeat'), C.formatRepeatLabel(it.repeat)]) : null,
+      it.remindAt && !mine && it.remindTo && it.remindTo !== '모두' ? h('span', { className: 'sub-to', text: '🔔 ' + it.remindTo }) : null
     ].concat(bothChips(it), [
       it.memo ? h('span', { className: 'memo', text: it.memo }) : null
-    ]));
+    ]).filter(Boolean);
+    var meta = subBits.length ? h('div', { className: 'meta' }, subBits) : null;
+    var dueTxt = mine ? null : C.todoDueText(it, C.todayKey());
+    var grp = mine ? '' : C.todoGroup(it, C.todayKey());
+    var due = dueTxt ? h('div', {
+      className: 'due' + (grp === 'over' ? ' over' : grp === 'today' ? ' today' : ''),
+      attrs: { 'aria-label': (it.remindAt ? '알림 ' : '') + dueTxt.day + (dueTxt.time ? ' ' + dueTxt.time : '') + (it.remindAt ? ' · ' + (it.remindTo || '모두') : '') }
+    }, [
+      grp === 'today' && dueTxt.time ? null : h('span', { text: dueTxt.day }),
+      dueTxt.time ? h('span', { text: dueTxt.time }) : null
+    ]) : null;
     var more = h('button', {
       className: 'icon-btn more',
       attrs: { type: 'button', 'aria-label': (it.name || '항목') + ' 수정·삭제' },
       on: { click: function () { openEdit('shopping', it.id); } }
     }, [iconSvg('ellipsis')]);
-    return h('div', { className: 'item' + (mine ? ' done' : ''), attrs: { 'data-item': it.id } }, [
+    return h('div', { className: 'item todo-row ' + ownerClass(it.owner) + (mine ? ' done' : ''), attrs: { 'data-item': it.id } }, [
       check,
       photoThumb(it.photo, it.name),
       h('div', { className: 'grow' }, [h('div', { className: 'title', text: it.name }), meta]),
+      due,
       more
     ]);
+  }
+
+  var TODO_GROUP_LABEL = { over: '⚠️ 지났어요', today: '📌 오늘', soon: '🗓 다가오는 7일', any: '📝 언제든', later: '⏳ 나중에' };
+
+  /* v1.8.92: 묶음 하나(머리 + 줄). '나중에'는 접어 두고 첫 항목 이름만 미리 보여 준다. */
+  function todoGroupBox(g, items) {
+    var fold = g === 'later';
+    var open = !fold || !!ui.todoLaterOpen;
+    var head;
+    if (fold) {
+      var first = items[0], ft = C.todoDueText(first, C.todayKey());
+      head = h('button', {
+        className: 'todo-gh fold',
+        attrs: { type: 'button', id: 'todoLaterToggle', 'aria-expanded': open ? 'true' : 'false' },
+        on: { click: function () { ui.todoLaterOpen = !ui.todoLaterOpen; renderShop(); } }
+      }, [
+        h('span', { className: 'gl', text: TODO_GROUP_LABEL[g] + ' ' + items.length }),
+        h('span', { className: 'gp', text: open ? '' : (first.name || '') + (ft ? ' ' + ft.day : '') + (items.length > 1 ? ' 외' : '') }),
+        h('span', { className: 'ga', text: open ? '▴' : '▾' })
+      ]);
+    } else {
+      head = h('div', { className: 'todo-gh' }, [
+        h('span', { className: 'gl', text: TODO_GROUP_LABEL[g] }),
+        h('span', { className: 'gn', text: String(items.length) })
+      ]);
+    }
+    var body = h('div', { className: 'todo-gb' }, items.map(shopCard));
+    body.hidden = !open;
+    return h('section', { className: 'todo-group g-' + g, attrs: { 'data-group': g, 'aria-label': TODO_GROUP_LABEL[g].replace(/^\S+\s/, '') } }, [head, body]);
   }
 
   function renderShop() {
@@ -4372,8 +4415,14 @@
     } else if (!shown.length) {
       box.appendChild(emptyBox('이 필터에 맞는 항목이 없어요', '‘전체’로 바꾸면 다른 항목도 보여요.'));
     } else {
-      shown.forEach(function (it) { box.appendChild(shopCard(it)); });
+      // v1.8.92: 언제 할지로 묶는다 — 지났어요 · 오늘 · 다가오는 7일 · 언제든 · 나중에(접힘)
+      var groups = C.groupTodos(shown, C.todayKey());
+      C.TODO_GROUPS.forEach(function (g) {
+        if (groups[g].length) box.appendChild(todoGroupBox(g, groups[g]));
+      });
     }
+    var legend = $id('ownerLegend');
+    if (legend) legend.hidden = !shown.length;
 
     // 필터 칩 상태
     setPressed('#shopFilter [data-filter]', 'data-filter', ui.shopFilter);
@@ -4391,7 +4440,7 @@
     if (wrap) wrap.hidden = done.length === 0;
     if (toggle) {
       toggle.setAttribute('aria-expanded', openDone ? 'true' : 'false');
-      toggle.textContent = '완료됨 (' + done.length + ') ' + (openDone ? '▴' : '▾');
+      toggle.textContent = '✓ 완료 ' + done.length + ' ' + (openDone ? '▴' : '▾');
     }
     if (doneBox) doneBox.hidden = !openDone;
     if (clearRow) clearRow.hidden = done.length === 0;
@@ -4693,6 +4742,30 @@
   }
 
   /* --- 기념일 --- */
+  /* v1.8.92: 기념일 한 줄 — 다음에 돌아오는 날짜(그날 요일) · 음력 · 몇 번째/몇 주년 */
+  function annRow(it, line) {
+    var d = line.dday;
+    var cls = 'ann' + (d.days === 0 ? ' today' : (d.days < 0 ? ' past' : (d.days > 60 ? ' far' : '')));
+    var sub = [line.date];
+    if (line.lunar) sub.push(' · ', h('span', { className: 'lunar-tag', text: '🌙 음력 ' + line.lunar }));
+    if (line.nth) sub.push(' · ' + line.nth);
+    var more = h('button', {
+      className: 'icon-btn more',
+      attrs: { type: 'button', 'aria-label': it.title + ' 수정·삭제' },
+      on: { click: function () { openEdit('anniversaries', it.id); } }
+    }, [iconSvg('ellipsis')]);
+    return h('div', { className: cls, attrs: { 'data-item': it.id } }, [
+      h('div', { className: 'dday', text: d.label }),
+      h('div', { className: 'grow' }, [
+        h('div', { className: 'title', text: it.title }),
+        h('div', { className: 'sub' }, sub)
+      ]),
+      more
+    ]);
+  }
+
+  var ANN_GROUP_LABEL = { month: '이번 달', soon: '다가오는', past: '지난 기념일' };
+
   function renderAnn() {
     var box = $id('annList');
     if (!box) return;
@@ -4707,34 +4780,27 @@
       box.appendChild(emptyBox('기념일을 추가해 보세요', 'D-DAY가 자동으로 계산되고 가까운 순서로 보여요.'));
       return;
     }
+    // v1.8.92: 이번 달 · 다가오는 · 지난 기념일(접힘)로 묶는다. 순서는 예전처럼 가까운 순.
+    var groups = { month: [], soon: [], past: [] };
     list.forEach(function (it) {
-      var d = C.computeDday(it.date, it.yearly, today, it.lunar, it.leap);
-      if (!d) return;
-      var cls = 'ann' + (d.days === 0 ? ' today' : (d.days < 0 ? ' past' : ''));
-      var sub = [];
-      if (it.lunar) {
-        // v1.8.43: 음력 기념일 — 음력 날짜(배지)와 그 해 바뀌는 양력 날짜를 함께 보여 준다.
-        sub.push(h('span', { className: 'lunar-tag', text: '🌙 음력 ' + C.lunarLabel(it.date, it.leap) }));
-        sub.push((it.yearly ? ' 매년 · ' : ' ') + '양력 ' + d.targetKey);
-      } else {
-        var subTxt = C.formatDateKo(it.date) + (it.yearly ? ' · 매년' : '');
-        if (it.yearly && d.isNextYear) subTxt += ' → ' + C.formatDateKo(d.targetKey).slice(0, 10) + ' 기준';
-        else if (!it.yearly && d.days > 0) subTxt += ' · ' + d.targetYear + '년';
-        sub.push(subTxt);
-      }
-      var more = h('button', {
-        className: 'icon-btn more',
-        attrs: { type: 'button', 'aria-label': it.title + ' 수정·삭제' },
-        on: { click: function () { openEdit('anniversaries', it.id); } }
-      }, [iconSvg('ellipsis')]);
-      box.appendChild(h('div', { className: cls, attrs: { 'data-item': it.id } }, [
-        h('div', { className: 'dday', text: d.label }),
-        h('div', { className: 'grow' }, [
-          h('div', { className: 'title', text: it.title }),
-          h('div', { className: 'sub' }, sub)
-        ]),
-        more
-      ]));
+      var line = C.annLine(it, today);
+      if (line) groups[line.group].push(annRow(it, line));
+    });
+    ['month', 'soon', 'past'].forEach(function (g) {
+      var rows = groups[g];
+      if (!rows.length) return;
+      var fold = g === 'past';
+      var open = !fold || !!ui.annPastOpen;
+      var head = fold
+        ? h('button', {
+          className: 'todo-gh fold',
+          attrs: { type: 'button', id: 'annPastToggle', 'aria-expanded': open ? 'true' : 'false' },
+          on: { click: function () { ui.annPastOpen = !ui.annPastOpen; renderAnn(); } }
+        }, [h('span', { className: 'gl', text: ANN_GROUP_LABEL[g] + ' ' + rows.length }), h('span', { className: 'gp' }), h('span', { className: 'ga', text: open ? '▴' : '▾' })])
+        : h('div', { className: 'todo-gh' }, [h('span', { className: 'gl', text: ANN_GROUP_LABEL[g] }), h('span', { className: 'gn', text: String(rows.length) })]);
+      var body = h('div', { className: 'todo-gb' }, rows);
+      body.hidden = !open;
+      box.appendChild(h('section', { className: 'todo-group ann-group g-' + g, attrs: { 'data-group': g, 'aria-label': ANN_GROUP_LABEL[g] } }, [head, body]));
     });
     listAnimate(box, snapAnn, 'ann'); // v1.8.76
   }

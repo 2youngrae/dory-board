@@ -64,7 +64,7 @@ function runPhase1() {
   byId('shopName').value = '계란 한 판';
   byId('shopForm').dispatchEvent({ type: 'submit' });
   eq('장보기: 담당자 도리', app().board().shopping[1].owner, '도리');
-  has('장보기: 담당자 칩', byId('shopList').textContent, '도리');
+  eq('장보기: 담당자 색(도리)', !!byId('shopList').querySelector('.todo-row.own-d'), true);
   has('장보기: 남은 개수 2', byId('shopCount').textContent, '2개 남음');
   byId('shopOptToggle').click(); // 다시 접기
 
@@ -131,7 +131,7 @@ function checkPhase1b() {
   eq('기념일: 매년 반복 기본값', ann[0].yearly, true);
   var expDday = CoupleBoardCore.computeDday('2024-05-20', true);
   has('기념일: D-Day 계산 표시', byId('annList').textContent, expDday.label);
-  has('기념일: 매년 표시', byId('annList').textContent, '매년');
+  has('기념일: 몇 주년 표시', byId('annList').textContent, '주년');
 
   byId('annToggle').click();
   // 날짜가 흘러도 '내일(D-1)'이 유지되도록 실행일 기준으로 계산한다.
@@ -1955,7 +1955,7 @@ function runPhase9() {
   // ---- 완료 접기 ----
   eq('접기: 완료된 항목은 본 목록에서 빠짐', byId('shopList').textContent.indexOf('끝난 우유'), -1);
   eq('접기: 완료 영역 보임', byId('shopDoneWrap').hidden, false);
-  has('접기: 완료 개수 문구', byId('shopDoneToggle').textContent, '완료됨 (1)');
+  has('접기: 완료 개수 문구', byId('shopDoneToggle').textContent, '✓ 완료 1');
   eq('접기: 기본은 접힘', byId('shopDoneList').hidden, true);
   eq('접기: 비우기 버튼 보임', byId('shopClearRow').hidden, false);
   has('접기: 화살표 ▾', byId('shopDoneToggle').textContent, '▾');
@@ -2123,7 +2123,7 @@ function runPhase11() {
   eq('수정: 시트 닫힘', app().edit.isOpen(), false);
   eq('수정: 지우지 않고 고침', app().board().shopping.filter(function (x) { return !x.deleted; }).length, 1);
   eq('수정: 목록에 반영', byId('shopList').querySelector('.item .title').textContent, '우유 2L');
-  has('수정: 담당자 칩 갱신', byId('shopList').textContent, '도리');
+  eq('수정: 담당자 색 갱신(도리)', !!byId('shopList').querySelector('.todo-row.own-d'), true);
 
   // 취소하면 그대로
   byId('shopList').querySelector('.icon-btn.more').click();
@@ -2307,7 +2307,7 @@ function runPhase13() {
     var want = Date.parse('2026-11-29T21:00');
     return { ok: !!it && Date.parse(it.remindAt) === want && it.remindTo === '모고도리', info: JSON.stringify({ at: it && it.remindAt, to: it && it.remindTo }) };
   });
-  eq('알림: 카드 칩', !!byId('shopList').querySelector('.remind'), true);
+  eq('알림: 카드 칩', !!byId('shopList').querySelector('.due'), true);
   has('알림: 카드에 받을 사람', byId('shopList').textContent, '모고도리');
   eq('알림: 추가 뒤 입력 비움', byId('shopRemind').value, '');
   eq('알림: 추가 뒤 받을 사람 줄 숨김', byId('shopRemindToRow').hidden, true);
@@ -2315,10 +2315,10 @@ function runPhase13() {
   // 완료하면 알림 예약도 취소된다(칩 숨김)
   byId('shopList').querySelector('.check').click();
   t('알림: 완료하면 칩 숨김', function () {
-    return { ok: !byId('shopList').querySelector('.remind'), info: byId('shopList').textContent.slice(0, 120) };
+    return { ok: !byId('shopList').querySelector('.due'), info: byId('shopList').textContent.slice(0, 120) };
   });
   byId('shopDoneList').querySelector('.check').click();
-  eq('알림: 완료 풀면 칩 다시', !!byId('shopList').querySelector('.remind'), true);
+  eq('알림: 완료 풀면 칩 다시', !!byId('shopList').querySelector('.due'), true);
 
   // 수정 시트에서 시각·대상 바꾸기
   byId('shopList').querySelector('.icon-btn.more').click();
@@ -2345,7 +2345,7 @@ function runPhase13() {
   byId('editSave').click();
   t('알림: 비우면 항목에서 제거', function () {
     var x = app().board().shopping[0];
-    return { ok: !x.remindAt && !x.remindTo && !byId('shopList').querySelector('.remind'), info: JSON.stringify(x) };
+    return { ok: !x.remindAt && !x.remindTo && !byId('shopList').querySelector('.due'), info: JSON.stringify(x) };
   });
 
   // 지우면 목록에서도 사라진다 (v1.8.8 커스텀 확인)
@@ -2365,7 +2365,7 @@ function checkPhase13b() {
   // 알림 없는 항목은 칩이 없다
   app().setBoard({ shopping: [{ id: 'nr', name: '빨래', owner: '아무나', memo: '', done: false, createdAt: 1, updatedAt: 1 }] });
   t('알림: 없는 항목엔 칩 없음', function () {
-    return { ok: !byId('shopList').querySelector('.remind'), info: byId('shopList').textContent.slice(0, 80) };
+    return { ok: !byId('shopList').querySelector('.due'), info: byId('shopList').textContent.slice(0, 80) };
   });
   return __T;
 }
@@ -4915,7 +4915,7 @@ function runPhase33() {
   })(), CoupleBoardCore.nextRepeatDate(nextVit.repeat, CoupleBoardCore.todayKey()));
   eq('v1.8.22 다음 회차: 같은 내용의 새 미완료 카드', !!cardIn('shopList', '영양제 먹기'), true);
   eq('v1.8.22 다음 회차: 다음 회차 알림 배지(완료된 카드는 알림 숨김)',
-     !!cardIn('shopList', '영양제 먹기').querySelector('.remind'), true);
+     !!cardIn('shopList', '영양제 먹기').querySelector('.due'), true);
   has('v1.8.22 다음 회차: 안내', byId('toast').textContent, '다음 회차');
 
   /* 체크 해제 후 다시 체크해도 같은 회차가 두 개 생기지 않는다 */
@@ -6756,7 +6756,7 @@ function runPhaseV1843() {
   eq('v1.8.43 저장: 날짜는 고른 음력 월·일', one && one.date, '2026-08-15');
   eq('v1.8.43 저장: 매년 반복', one && one.yearly, true);
   has('v1.8.43 카드: 음력 배지', byId('annList').textContent, '🌙 음력 8.15');
-  has('v1.8.43 카드: 다음 양력 날짜', byId('annList').textContent, '양력 ' + pv.solar);
+  has('v1.8.43 카드: 다음 양력 날짜', byId('annList').textContent, Number(pv.solar.slice(5, 7)) + '월 ' + Number(pv.solar.slice(8)) + '일');
   eq('v1.8.43 저장: 폼 닫힘', byId('annForm').hidden, true);
 
   // 윤달까지 켜서 등록
@@ -6830,7 +6830,7 @@ function checkPhaseV1843b() {
   });
   app().setTab('ann');
   var exp = CoupleBoardCore.lunarPreview('2026-01-01', true, false, today);
-  has('v1.8.43 목록: 음력설은 다음 설날 양력', byId('annList').textContent, '양력 ' + exp.solar);
+  has('v1.8.43 목록: 음력설은 다음 설날 양력', byId('annList').textContent, Number(exp.solar.slice(5, 7)) + '월 ' + Number(exp.solar.slice(8)) + '일');
   t('v1.8.43 목록: 양력 변환 날짜로 정렬', function () {
     var txt = byId('annList').textContent;
     var li = txt.indexOf('음력설'), si = txt.indexOf('양력연말');
@@ -6846,5 +6846,62 @@ function checkPhaseV1843b() {
     var hit = anns.filter(function (x) { return x.title === '음력설'; })[0];
     return { ok: !!hit && hit.lunar === true, info: JSON.stringify(anns) };
   });
+  return __T;
+}
+
+/* ================= v1.8.92: 할 일 묶음 · 기념일 날짜 줄 ================= */
+function runPhase92() {
+  __T = [];
+  var C9 = CoupleBoardCore, today = C9.todayKey();
+  var at = function (days, hh) { var d = new Date(); d.setDate(d.getDate() + days); d.setHours(hh, 0, 0, 0); return d.toISOString(); };
+  app().setBoard({ shopping: [
+    { id: 'o1', name: '보험 확인', owner: '모고도리', remindAt: at(-1, 9), createdAt: 1, updatedAt: 1 },
+    { id: 't1', name: '영양제', owner: '도리', repeat: { freq: 'daily' }, createdAt: 2, updatedAt: 2 },
+    { id: 's1', name: '선물 고르기', owner: '둘 다', remindAt: at(3, 19), createdAt: 3, updatedAt: 3 },
+    { id: 'a1', name: '우유', owner: '아무나', memo: '저지방', createdAt: 4, updatedAt: 4 },
+    { id: 'l1', name: '관리비', owner: '모고도리', remindAt: at(20, 9), createdAt: 5, updatedAt: 5 },
+    { id: 'd1', name: '끝낸 일', owner: '아무나', done: true, createdAt: 6, updatedAt: 6 }
+  ], anniversaries: [
+    { id: 'n1', title: '지난 여행', date: C9.addDaysKey(today, -40), yearly: false, createdAt: 1, updatedAt: 1 },
+    { id: 'n2', title: '엄마 생신', date: '1965' + C9.addDaysKey(today, 2).slice(4), yearly: true, createdAt: 1, updatedAt: 1 },
+    { id: 'n3', title: '먼 약속', date: C9.addDaysKey(today, 90), yearly: false, createdAt: 1, updatedAt: 1 }
+  ], plans: [], notes: [] });
+  app().setTab('shopping');
+  return __T;
+}
+
+function checkPhase92() {
+  __T = [];
+  var groups = Array.prototype.map.call(document.querySelectorAll('#shopList .todo-group'), function (g) { return g.getAttribute('data-group'); });
+  eq('v1.8.92 할 일: 묶음 순서', groups.join(','), 'over,today,soon,any,later');
+  var inG = function (g) { return Array.prototype.map.call(document.querySelectorAll('#shopList .todo-group[data-group=' + g + '] [data-item]'), function (x) { return x.getAttribute('data-item'); }).join(','); };
+  eq('v1.8.92 할 일: 지났어요', inG('over'), 'o1');
+  eq('v1.8.92 할 일: 오늘(반복)', inG('today'), 't1');
+  eq('v1.8.92 할 일: 다가오는 7일', inG('soon'), 's1');
+  eq('v1.8.92 할 일: 언제든', inG('any'), 'a1');
+  eq('v1.8.92 할 일: 나중에 접힘', document.querySelector('#shopList .g-later .todo-gb').hidden, true);
+  has('v1.8.92 할 일: 접힌 머리에 첫 항목 미리보기', byId('todoLaterToggle').textContent, '관리비');
+  has('v1.8.92 할 일: 지난 알림은 어제', document.querySelector('[data-item=o1] .due').textContent, '어제');
+  eq('v1.8.92 할 일: 지난 알림은 빨간 글자', document.querySelector('[data-item=o1] .due').classList.contains('over'), true);
+  eq('v1.8.92 할 일: 담당 색(모고도리·도리·둘 다·아무나)',
+     ['o1', 't1', 's1', 'a1'].map(function (id) { return /own-(m|d|b|any)/.exec(document.querySelector('[data-item=' + id + ']').className)[1]; }).join(','), 'm,d,b,any');
+  has('v1.8.92 할 일: 체크 이름에 담당자', document.querySelector('[data-item=s1] .check').getAttribute('aria-label'), '담당 둘 다');
+  eq('v1.8.92 할 일: 담당 색 안내', byId('ownerLegend').hidden, false);
+  byId('todoLaterToggle').click();
+  eq('v1.8.92 할 일: 나중에 펼침', document.querySelector('#shopList .g-later .todo-gb').hidden, false);
+  has('v1.8.92 할 일: 완료 접기 문구', byId('shopDoneToggle').textContent, '✓ 완료 1');
+  /* 기념일 */
+  app().setTab('ann');
+  var ag = Array.prototype.map.call(document.querySelectorAll('#annList .todo-group'), function (g) { return g.getAttribute('data-group'); }).join(',');
+  t('v1.8.92 기념일: 묶음(이번 달 또는 다가오는) · 지난 기념일은 마지막', function () {
+    return { ok: /^(month,)?(soon,)?past$/.test(ag) && ag.indexOf('soon') >= 0, info: ag };
+  });
+  has('v1.8.92 기념일: 생신은 몇 번째', document.querySelector('[data-item=n2] .sub').textContent, '번째');
+  has('v1.8.92 기념일: 한 번짜리', document.querySelector('[data-item=n3] .sub').textContent, '한 번');
+  eq('v1.8.92 기념일: 두 달 넘게 남으면 흐린 D-day', document.querySelector('[data-item=n3]').classList.contains('far'), true);
+  eq('v1.8.92 기념일: 지난 기념일 접힘', document.querySelector('#annList .g-past .todo-gb').hidden, true);
+  byId('annPastToggle').click();
+  eq('v1.8.92 기념일: 지난 기념일 펼침', document.querySelector('#annList .g-past .todo-gb').hidden, false);
+  has('v1.8.92 기념일: 지난 날은 해까지', document.querySelector('[data-item=n1] .sub').textContent, '년 ');
   return __T;
 }

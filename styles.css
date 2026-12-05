@@ -2653,3 +2653,78 @@ textarea.one-line,
 .msg-menu { animation: menu-pop-b .28s var(--spring); }
 .photo-menu:not([hidden]) { animation: menu-pop-b .26s var(--spring); }
 @keyframes menu-pop-b { from { opacity: 0; transform: scale(.8); } 50% { opacity: 1; } to { opacity: 1; transform: none; } }
+
+/* ===== v1.8.92: 할 일 · 기념일 묶음 목록 =====
+   할 일: 지났어요 · 오늘 · 다가오는 7일 · 언제든 · 나중에(접힘). 묶음 하나가 카드 한 장, 안의 할 일은 한 줄씩.
+   담당자는 체크 동그라미 테두리 색(모고도리 파랑 · 도리 분홍 · 둘 다 보라 겹테 · 아무나 회색). */
+:root { --own-m: #4a7fd6; --own-d: #e8556d; --own-b: #8b5cd6; --own-any: #d6c6cb; --due-over: #cf3b4e; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) { --own-m: #7aa6f0; --own-d: #ff7a90; --own-b: #b28cf0; --own-any: #5d5055; --due-over: #ff6b7d; }
+}
+:root[data-theme="dark"] { --own-m: #7aa6f0; --own-d: #ff7a90; --own-b: #b28cf0; --own-any: #5d5055; --due-over: #ff6b7d; }
+
+.owner-legend { display: flex; gap: 10px; flex-wrap: wrap; font-size: 11px; color: var(--muted); margin: -2px 2px 8px; }
+.owner-legend span::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 4px; vertical-align: 0; background: var(--oc); }
+.owner-legend .own-m { --oc: var(--own-m); }
+.owner-legend .own-d { --oc: var(--own-d); }
+.owner-legend .own-b { --oc: var(--own-b); }
+.owner-legend .own-any { --oc: var(--own-any); }
+
+.todo-group {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+.todo-gh {
+  display: flex; align-items: center; gap: 8px;
+  padding: 9px 13px 3px;
+  font-size: 12px; font-weight: 700; color: var(--muted);
+}
+.todo-gh .gl { flex: none; }
+.todo-gh .gn { margin-left: auto; }
+.todo-gh.fold {
+  width: 100%; min-height: 42px; padding: 9px 13px;
+  background: transparent; border: 0; color: var(--muted); text-align: left; font: inherit; font-size: 12.5px; font-weight: 700;
+}
+.todo-gh.fold .gp { flex: 1; min-width: 0; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.todo-gh.fold .ga { flex: none; margin-left: auto; }
+.g-over > .todo-gh { color: var(--due-over); }
+.g-today > .todo-gh { color: var(--accent); }
+.g-later, .ann-group.g-past { border-style: dashed; box-shadow: none; background: color-mix(in srgb, var(--surface) 55%, transparent); }
+.g-later .todo-gb:not([hidden]), .ann-group.g-past .todo-gb:not([hidden]) { border-top: 1px solid var(--line); }
+
+/* 묶음 안의 할 일·기념일 한 줄: 카드 테두리 없이 줄로 나눈다 */
+.todo-group .item, .todo-group .ann {
+  background: transparent; border: 0; border-radius: 0; box-shadow: none;
+  border-top: 1px solid var(--line);
+}
+.todo-group .todo-gb > :first-child { border-top: 0; }
+.todo-row { align-items: center; gap: 10px; padding: 8px 8px 8px 12px; min-height: 52px; }
+.todo-row .title { font-size: 14.5px; line-height: 1.3; }
+.todo-row .meta { margin-top: 2px; gap: 4px 8px; font-size: 11.5px; }
+.todo-row .meta .memo { min-width: 0; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.todo-row .meta .sub-repeat { display: inline-flex; align-items: center; gap: 3px; color: var(--warn); font-weight: 600; }
+.todo-row .meta .sub-repeat .i { width: 12px; height: 12px; }
+.todo-row .meta .chip { font-size: 10.5px; padding: 1px 6px; }
+.todo-row .check { width: 26px; height: 26px; min-height: 26px; margin-top: 0; border-width: 2.5px; border-color: var(--own-any); }
+.todo-row.own-m .check { border-color: var(--own-m); }
+.todo-row.own-d .check { border-color: var(--own-d); }
+.todo-row.own-b .check { border-color: var(--own-b); border-style: double; border-width: 4px; }
+.todo-row .check[aria-pressed="true"] { border-color: var(--ok); border-style: solid; border-width: 2.5px; }
+.todo-row .due {
+  flex: none; display: flex; flex-direction: column; align-items: flex-end;
+  font-size: 11.5px; line-height: 1.35; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums;
+}
+.todo-row .due.over { color: var(--due-over); font-weight: 700; }
+.todo-row .due.today { color: var(--accent); font-weight: 700; }
+.todo-row .icon-btn.more { width: 30px; height: 30px; min-height: 30px; margin-left: -4px; }
+#shopDoneList .todo-row { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; }
+#shopDoneList.list { gap: 6px; }
+
+/* 기념일 묶음 */
+.ann-group .ann { padding: 9px 10px 9px 12px; gap: 11px; }
+.ann-group .ann .dday { min-width: 58px; font-size: 14px; padding: 6px 4px; }
+.ann-group .ann.far .dday { color: var(--muted); background: var(--surface-2); }
+.ann-group .ann .sub .lunar-tag { margin-right: 0; padding: 0 5px; }

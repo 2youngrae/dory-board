@@ -672,6 +672,11 @@ c5e = boot_with_tests()
 collect('JSON.stringify(runPhase5e())', c5e)
 collect('JSON.stringify(checkPhase5e())', c5e)
 
+# v1.8.92: 할 일 묶음 · 기념일 날짜 줄 (새 화면에서)
+c92 = boot_with_tests()
+collect('JSON.stringify(runPhase92())', c92)
+collect('JSON.stringify(checkPhase92())', c92)
+
 # 첫 화면 스크립트(깜박임 방지)가 index.html에 있고 같은 저장 키를 쓴다
 _first = (ROOT/'index.html').read_text()
 results.append({'name': 'v1.8.12 테마: 첫 화면 스크립트가 테마를 먼저 맞춤',

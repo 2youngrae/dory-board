@@ -1679,6 +1679,91 @@
     return p.y + '.' + pad2(p.m) + '.' + pad2(p.d) + ' (' + wd + ')';
   }
 
+  /* ---------- v1.8.92: 할 일 묶음 · 기념일 날짜 줄 ----------
+     할 일은 '언제 할지'로 묶는다.
+       over  지났어요  : 알림(또는 반복 차례) 날짜가 오늘보다 앞
+       today 오늘
+       soon  다가오는 7일 : 내일~6일 뒤
+       later 나중에     : 7일 뒤부터(접어 둔다)
+       any   언제든     : 알림도 반복도 없음
+     날짜는 알림 시각이 있으면 그 시각(기기 지역 날짜), 없고 반복만 있으면 오늘 포함 가장 가까운 반복 날. */
+  var TODO_GROUPS = ['over', 'today', 'soon', 'any', 'later'];
+  function todoDue(it, todayStr) {
+    var today = parseDateKey(todayStr) ? todayStr : todayKey();
+    if (it && it.remindAt) {
+      var t = Date.parse(it.remindAt);
+      if (isFinite(t)) return { key: todayKey(t), t: t, timed: true };
+    }
+    if (it && it.repeat) {
+      var k = nextRepeatDate(it.repeat, addDaysKey(today, -1));
+      if (k) { var p = parseDateKey(k); return { key: k, t: new Date(p.y, p.m - 1, p.d).getTime(), timed: false }; }
+    }
+    return null;
+  }
+  function todoGroup(it, todayStr) {
+    var today = parseDateKey(todayStr) ? todayStr : todayKey();
+    var due = todoDue(it, today);
+    if (!due) return 'any';
+    if (due.key < today) return 'over';
+    if (due.key === today) return 'today';
+    if (due.key <= addDaysKey(today, 6)) return 'soon';
+    return 'later';
+  }
+  /* 묶음별 목록. 날짜가 있는 묶음은 이른 순, '언제든'은 받은 순서 그대로. */
+  function groupTodos(list, todayStr) {
+    var today = parseDateKey(todayStr) ? todayStr : todayKey();
+    var out = { over: [], today: [], soon: [], any: [], later: [] };
+    (list || []).forEach(function (it) { out[todoGroup(it, today)].push(it); });
+    ['over', 'today', 'soon', 'later'].forEach(function (g) {
+      out[g] = out[g].map(function (it, i) { return { it: it, d: todoDue(it, today), i: i }; })
+        .sort(function (a, b) { return (a.d.t - b.d.t) || (a.i - b.i); })
+        .map(function (x) { return x.it; });
+    });
+    return out;
+  }
+  /* 할 일 오른쪽 시각 글자: 오늘 18:00 → '18:00', 내일 → '내일 (일)', 어제 → '어제', 그 밖 '12/10 (목)'.
+     알림 시각이 있으면 둘째 값(time)으로 'HH:MM'을 준다. */
+  function todoDueText(it, todayStr) {
+    var today = parseDateKey(todayStr) ? todayStr : todayKey();
+    var due = todoDue(it, today);
+    if (!due) return null;
+    var p = parseDateKey(due.key);
+    var wd = WEEKDAY_KO[new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay()];
+    var day;
+    if (due.key === today) day = '오늘';
+    else if (due.key === addDaysKey(today, 1)) day = '내일 (' + wd + ')';
+    else if (due.key === addDaysKey(today, -1)) day = '어제';
+    else day = p.m + '/' + p.d + ' (' + wd + ')';
+    var time = '';
+    if (due.timed) { var d = new Date(due.t); time = pad2(d.getHours()) + ':' + pad2(d.getMinutes()); }
+    return { day: day, time: time };
+  }
+
+  /* 기념일 한 줄: 다음에 돌아오는 날짜(그날 요일) · 몇 번째/몇 주년.
+     group: month(이번 달) / soon(다가오는) / past(지난 한 번짜리) */
+  var BIRTHDAY_RE = /생일|생신|탄신|birthday/i;
+  function annLine(it, todayStr) {
+    var today = parseDateKey(todayStr) ? todayStr : todayKey();
+    var t = parseDateKey(today);
+    var d = computeDday(it && it.date, !!(it && it.yearly), today, !!(it && it.lunar), !!(it && it.leap));
+    if (!d) return null;
+    var p = parseDateKey(d.targetKey);
+    var wd = WEEKDAY_KO[new Date(Date.UTC(p.y, p.m - 1, p.d)).getUTCDay()];
+    var showYear = d.days < 0 || (p.y !== t.y && d.days > 180);
+    var date = (showYear ? p.y + '년 ' : '') + p.m + '월 ' + p.d + '일 (' + wd + ')';
+    var nth = '';
+    if (it.yearly) {
+      var n = d.targetYear - parseDateKey(it.date).y;
+      var baseY = parseDateKey(it.date).y;
+      // 음력은 날짜 칸의 해가 입력한 해일 때가 많아, 2년 넘게 지난 해일 때만 '몇 번째'를 붙인다.
+      if (it.lunar && baseY >= t.y - 1) n = 0;
+      if (n > 0) nth = BIRTHDAY_RE.test(it.title || '') ? n + '번째' : n + '주년';
+      else nth = '매년';
+    } else if (d.days > 0) nth = '한 번';
+    var group = d.days < 0 ? 'past' : (p.y === t.y && p.m === t.m ? 'month' : 'soon');
+    return { dday: d, date: date, nth: nth, lunar: it.lunar ? lunarLabel(it.date, it.leap) : '', group: group };
+  }
+
   /* ---------- 헤더 날짜·날씨 (v1.8.11) ----------
      상단 '실시간 동기화' 배지 자리에 오늘 날짜와 지금 위치의 날씨를 보여 준다.
      날짜는 기기의 지역 시각, 날씨는 Open-Meteo의 WMO weather_code를 쓴다. */
@@ -1894,6 +1979,12 @@
     fmtTemp: fmtTemp,
     weatherDetail: weatherDetail,
     weatherHeadline: weatherHeadline,
+    TODO_GROUPS: TODO_GROUPS,
+    todoDue: todoDue,
+    todoGroup: todoGroup,
+    groupTodos: groupTodos,
+    todoDueText: todoDueText,
+    annLine: annLine,
     detectDeviceUser: detectDeviceUser,
     REMIND_TO: REMIND_TO,
     REPEAT_FREQS: REPEAT_FREQS,
