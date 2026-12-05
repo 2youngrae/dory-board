@@ -15,7 +15,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="도리 보드">
-<link rel="stylesheet" href="styles.css?v=110">
+<link rel="stylesheet" href="styles.css?v=112">
 </head>
 <body>
 <!-- v1.8.76: 아이콘(Lucide, ISC 라이선스 — lucide.dev). 쓰는 것만 넣었다. <svg class="i"><use href="#i-이름"/></svg>로 쓴다. -->
@@ -352,11 +352,47 @@
                v1.8.66: 이제는 화면 속 카메라(#noteCamSheet)가 기본이고, 카메라를 못 쓸 때만 이 입력으로 카메라 앱을 연다 -->
           <input type="file" id="noteCameraInput" class="photo-input" accept="image/*" capture="environment" hidden>
           <button type="button" class="icon-btn photo-icon" id="notePhotoBtn" aria-pressed="false" aria-haspopup="menu" aria-expanded="false" aria-label="사진 붙이기"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-camera"/></svg></button>
+          <!-- v1.8.94: 내 위치 보내기(누를 때 한 번만 위치 확인 → 보내기 전 확인 창) -->
+          <button type="button" class="icon-btn photo-icon loc-icon" id="noteLocBtn" aria-haspopup="dialog" aria-label="내 위치 보내기"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-map-pin"/></svg></button>
           <!-- v1.8.16: input → textarea(한 줄에서 시작해 두 줄까지 늘어남 · Enter는 전송) -->
           <textarea id="noteText" rows="1" maxlength="300" autocomplete="off" data-lpignore="true" data-1p-ignore="true" enterkeyhint="send" aria-label="메시지" placeholder="메시지 입력…"></textarea>
           <button class="btn primary send" type="submit">전송</button>
         </div>
       </form>
+      <!-- v1.8.94: 내 위치 보내기 — 보내기 전 확인 창 -->
+      <div class="loc-dim" id="locDim" hidden></div>
+      <div class="loc-sheet" id="locSheet" role="dialog" aria-modal="true" aria-labelledby="locSheetTitle" hidden>
+        <div class="loc-grab" aria-hidden="true"></div>
+        <h3 id="locSheetTitle"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-map-pin"/></svg>내 위치 보내기</h3>
+        <div class="loc-map"><div class="loc-map-canvas" id="locMap"></div><p class="loc-map-msg" id="locMapMsg">위치를 확인하는 중…</p></div>
+        <div class="loc-place">
+          <div class="loc-name" id="locName">위치를 확인하는 중…</div>
+          <div class="loc-addr" id="locAddr"></div>
+        </div>
+        <p class="loc-note">지금 이 순간 위치를 한 번만 보내요. 계속 따라가지 않고, 보낸 뒤에도 일반 채팅처럼 지울 수 있어요.</p>
+        <div class="loc-acts">
+          <button type="button" class="btn" id="locCancel">취소</button>
+          <button type="button" class="btn primary" id="locSend" disabled>위치 보내기</button>
+        </div>
+      </div>
+      <!-- v1.8.94: 받은(보낸) 위치를 전체 화면 지도로 -->
+      <div class="map-sheet loc-view" id="locView" role="dialog" aria-modal="true" aria-labelledby="locViewTitle" hidden>
+        <div class="map-canvas" id="locViewMap"></div>
+        <p class="map-status" id="locViewStatus" hidden></p>
+        <div class="loc-view-top">
+          <button type="button" class="icon-btn" id="locViewClose" aria-label="위치 지도 닫기">✕</button>
+          <div><b id="locViewTitle">보낸 위치</b><small id="locViewSub"></small></div>
+        </div>
+        <div class="loc-view-card">
+          <div class="loc-name" id="locViewName"></div>
+          <div class="loc-addr" id="locViewAddr"></div>
+          <div class="loc-dist" id="locViewDist" hidden></div>
+          <div class="loc-acts">
+            <a class="btn" id="locViewKakao" href="#" target="_blank" rel="noopener">카카오맵</a>
+            <a class="btn primary" id="locViewRoute" href="#" target="_blank" rel="noopener">길찾기</a>
+          </div>
+        </div>
+      </div>
       <!-- v1.8.66: 화면 속 카메라 — 채팅은 위에 그대로 보이고, 아래쪽 창에서 바로 찍는다 -->
       <div class="cam-sheet" id="noteCamSheet" role="dialog" aria-label="사진 촬영" hidden>
         <div class="cam-view" id="noteCamView">
@@ -376,6 +412,15 @@
     <section class="view" id="view-settings" role="tabpanel" aria-labelledby="h-settings">
       <div class="view-head">
         <h2 id="h-settings"><svg class="i h-ico" aria-hidden="true" focusable="false"><use href="#i-settings"/></svg>설정</h2>
+      </div>
+
+      <!-- v1.8.93: 상태 한눈에 — 동기화 · 내 알림 · 상대 알림 · 상대 버전 -->
+      <div class="section status-section" id="statusSection">
+        <h3>상태 한눈에</h3>
+        <div class="card status-card">
+          <div id="statusRows" role="list" aria-label="상태 한눈에"></div>
+          <p class="status-alert" id="statusAlert" role="status" hidden></p>
+        </div>
       </div>
 
       <!-- v1.8.39: 현재 사용자·화면 테마를 좌우 2열(1fr 1fr)로 나란히 — 세로 길이를 줄여 한 화면에 -->
@@ -460,7 +505,8 @@
 
       <div class="section">
         <h3>데이터</h3>
-        <div class="card">
+        <div class="card data-card">
+          <span class="backup-age" id="backupAge" hidden></span>
           <button type="button" class="acc-toggle" id="dataMoreToggle" aria-expanded="false" aria-controls="dataMore">📦 데이터 백업·초기화 ▾</button>
           <div id="dataMore" hidden>
             <div class="btn-row">
@@ -476,7 +522,7 @@
         </div>
       </div>
 
-      <div class="section">
+      <div class="section" id="installSection">
         <h3>앱 설치</h3>
         <div class="card">
           <div class="btn-row">
@@ -487,7 +533,7 @@
             <b>안드로이드(크롬)</b>: ⋮ → <b>앱 설치</b> · <b>홈 화면에 추가</b><br>
             <b>삼성 인터넷</b>: ≡ 메뉴 → <b>현재 페이지 추가</b> → <b>홈 화면</b>
           </p>
-          <p class="note-text">도리 보드 <span id="appVersionNote">v1.8.92</span> · 오프라인에서도 열립니다.</p>
+          <p class="note-text">도리 보드 <span id="appVersionNote">v1.8.94</span> · 오프라인에서도 열립니다.</p>
         </div>
       </div>
 
@@ -497,7 +543,7 @@
         <div class="card">
           <div class="version-line">
             <span class="version-who" id="myVersionLabel">내 버전 (모고도리):</span>
-            <span class="version-val" id="myVersionValue">v1.8.92</span>
+            <span class="version-val" id="myVersionValue">v1.8.94</span>
           </div>
           <div class="version-line">
             <span class="version-who" id="peerVersionLabel">상대 버전 (도리):</span>
@@ -655,7 +701,7 @@
   </div>
 </div>
 
-<script src="core.js?v=110"></script>
-<script src="app.js?v=110"></script>
+<script src="core.js?v=112"></script>
+<script src="app.js?v=112"></script>
 </body>
 </html>

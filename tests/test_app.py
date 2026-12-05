@@ -677,6 +677,16 @@ c92 = boot_with_tests()
 collect('JSON.stringify(runPhase92())', c92)
 collect('JSON.stringify(checkPhase92())', c92)
 
+# v1.8.93: 설정 '상태 한눈에' (새 화면에서)
+c93 = boot_with_tests()
+for _p in ('runPhase93a', 'checkPhase93a', 'checkPhase93b', 'checkPhase93c', 'checkPhase93d', 'checkPhase93e', 'checkPhase93f'):
+    collect('JSON.stringify(' + _p + '())', c93)
+
+# v1.8.94: 채팅 '내 위치 보내기' (새 화면에서)
+c94 = boot_with_tests()
+for _p in ('runPhase94a', 'checkPhase94a', 'checkPhase94b', 'checkPhase94c'):
+    collect('JSON.stringify(' + _p + '())', c94)
+
 # 첫 화면 스크립트(깜박임 방지)가 index.html에 있고 같은 저장 키를 쓴다
 _first = (ROOT/'index.html').read_text()
 results.append({'name': 'v1.8.12 테마: 첫 화면 스크립트가 테마를 먼저 맞춤',

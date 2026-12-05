@@ -10,7 +10,7 @@ import os as _os, time as _time
 _os.environ['TZ'] = 'Asia/Seoul'
 if hasattr(_time, 'tzset'):
     _time.tzset()
-import json, pathlib, quickjs
+import json, pathlib, quickjs, re
 import common
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -85,7 +85,7 @@ assert ctx.eval("document.getElementById('summaryBanner').hidden === false"), 's
 assert ctx.eval("document.getElementById('sumShopping').textContent.indexOf('1') >= 0")
 assert ctx.eval("document.getElementById('tabBadgeShopping').textContent === '1'")
 assert ctx.eval("document.getElementById('shopDoneWrap').hidden === true"), 'done wrap'
-assert ctx.eval("document.getElementById('shopDoneToggle').textContent.indexOf('완료됨 (0)') === 0")
+assert ctx.eval("document.getElementById('shopDoneToggle').textContent.indexOf('✓ 완료 0') === 0")  # v1.8.92부터 '✓ 완료 N'
 ctx.eval("CoupleBoardApp._debug.edit.open('shopping','s1')")
 assert ctx.eval("document.getElementById('editSheet').classList.contains('open')")
 assert ctx.eval("document.getElementById('editName').value === '우유'")
@@ -269,8 +269,10 @@ document.querySelector('[data-tab="shopping"]').click();
   var opts = document.getElementById('shopOptions');
   if (opts.hidden) document.getElementById('shopOptToggle').click();
   document.querySelector('#shopRepeat [data-repeat="weekly"]').click();
-  document.querySelector('#shopRepeatDays [data-day="3"]').click();
-  document.querySelector('#shopRepeatDays [data-day="6"]').click();
+  // 오늘 요일은 처음부터 골라져 있으니(누르면 꺼짐) 오늘과 다른 두 요일을 고른다.
+  var td = new Date().getDay(); globalThis.__D1 = (td + 3) % 7; globalThis.__D2 = (td + 5) % 7;
+  document.querySelector('#shopRepeatDays [data-day="' + __D1 + '"]').click();
+  document.querySelector('#shopRepeatDays [data-day="' + __D2 + '"]').click();
   document.getElementById('shopName').value = '쓰레기 버리기';
   document.getElementById('shopMemo').value = '현관 앞';
   document.getElementById('shopForm').dispatchEvent({ type: 'submit' });
@@ -278,7 +280,7 @@ document.querySelector('[data-tab="shopping"]').click();
 """)
 assert ctx.eval("CoupleBoardCore.formatRepeatLabel(CoupleBoardApp._debug.board().shopping[0].repeat).indexOf('매주 ') === 0"), \
     ctx.eval("CoupleBoardCore.formatRepeatLabel(CoupleBoardApp._debug.board().shopping[0].repeat)")
-assert ctx.eval("CoupleBoardApp._debug.board().shopping[0].repeat.days.indexOf(3) >= 0 && CoupleBoardApp._debug.board().shopping[0].repeat.days.indexOf(6) >= 0")
+assert ctx.eval("CoupleBoardApp._debug.board().shopping[0].repeat.days.indexOf(__D1) >= 0 && CoupleBoardApp._debug.board().shopping[0].repeat.days.indexOf(__D2) >= 0")
 assert ctx.eval("document.getElementById('shopList').textContent.indexOf('매주') >= 0"), 'v1.8.22: 반복 배지가 카드에 없음'
 assert ctx.eval("CoupleBoardApp._debug.repeat.draft().freq === 'none'"), 'v1.8.22: 추가 후 반복 초기화 안 됨'
 ctx.eval("""
@@ -1163,5 +1165,5 @@ assert '변환된 양력' in ctx.eval("document.getElementById('annLunarPreview'
 ctx.eval("document.getElementById('annForm').dispatchEvent({ type: 'submit' });")
 assert ctx.eval("CoupleBoardApp._debug.board().anniversaries[0].lunar") is True, 'v1.8.44: lunar 저장'
 assert '🌙 음력 8.15' in ctx.eval("document.getElementById('annList').textContent"), 'v1.8.44: 카드 음력 배지'
-assert '양력 ' in ctx.eval("document.getElementById('annList').textContent"), 'v1.8.44: 카드 양력 날짜'
+assert re.search(r'\d+월 \d+일 \(.\)', ctx.eval("document.getElementById('annList').textContent")), 'v1.8.44 → v1.8.92: 카드 양력 날짜(M월 D일 (요일))'
 print('v1.8.44 lunar anniversary (solar/lunar pick, preview, yearly auto conversion) ok')

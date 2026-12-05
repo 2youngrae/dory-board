@@ -289,6 +289,17 @@ run(f"insert into couple_board(room, data) values ('due-room', {J(due_board)}) o
 due = run("select todo_id || '=' || target_user from dory_due_reminders(now(), 100) where room = 'due-room' order by todo_id;").split('\n')
 ok(due == ['b1=도리', 'b3=모두', 'b4=모두', 'b6=도리', 'b7=모고도리'], "v1.8.89 '둘 다' 알림: 끝낸 사람 빼고 남은 사람에게만 " + ','.join(due))
 
+# --- v1.8.93: 사람별 알림 등록 상태(기기 수·마지막 확인). 주소·키는 돌려주지 않는다 ---
+run("delete from push_subscriptions where room in ('ps-room','ps-other');")
+run("select dory_upsert_push_sub('ps-room','모고도리','https://push.example/a','k1','a1');", role='anon')
+run("select dory_upsert_push_sub('ps-room','모고도리','https://push.example/b','k2','a2');", role='anon')
+run("select dory_upsert_push_sub('ps-other','도리','https://push.example/c','k3','a3');", role='anon')
+run("update push_subscriptions set updated_at = '2026-11-01T00:00:00Z' where endpoint = 'https://push.example/a';")
+st = run("select user_name || '=' || devices || '@' || to_char(last_at at time zone 'UTC','MM-DD') from dory_push_status('ps-room');", role='anon')
+ok(st.startswith('모고도리=2@') and '도리' not in st.replace('모고도리', ''), f'v1.8.93 알림 상태: 이 방 사람별 기기 수, 다른 방 제외 ({st})')
+ok(run("select count(*) from dory_push_status('')", role='anon') == '0', 'v1.8.93 알림 상태: 빈 방 코드면 행 없음')
+ok('endpoint' not in run("select row_to_json(x)::text from dory_push_status('ps-room') x", role='anon'), 'v1.8.93 알림 상태: 주소·키는 안 돌려줌')
+
 fails = [n for c, n in results if not c]
 print(f'\n{len(results)} checks, {len(fails)} failure(s)')
 sys.exit(1 if fails else 0)

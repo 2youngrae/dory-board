@@ -2722,7 +2722,7 @@ ok(_pair39.count('aria-pressed=') == 5, 'v1.8.39 index: aria-pressed 5개 유지
 ok('id="userHint"' in _pair39[_pair39.index('id="userSwitch"'):_pair39.index('id="themeSwitch"')] and
    _pair39.index('id="themeHint"') > _pair39.index('id="themeSwitch"'),
    'v1.8.39 index: 안내 문구는 각 카드 안')
-ok(_settings39.count('class="section') - _settings39.count('id="adminSection"') == 7, 'v1.8.39 index: 설정 섹션 7개(2열 묶음 2 + 푸시·동기화·데이터·설치·버전, 숨은 관리자 칸 제외)',
+ok(_settings39.count('class="section') - _settings39.count('id="adminSection"') == 8, 'v1.8.39 → v1.8.93 index: 설정 섹션 8개(상태 한눈에 + 2열 묶음 2 + 푸시·동기화·데이터·설치·버전, 숨은 관리자 칸 제외)',
    _settings39.count('class="section'))
 
 # CSS: 2열 그리드 · 컴팩트 여백
@@ -3235,5 +3235,20 @@ ok("const FN_VERSION = 'v1.8.82';" in _up82 and "json({ error: 'room_blocked' },
 ok("if (first && room !== mine)" in app and "lower.indexOf('dory: blocked room')" in app and 'id="adminGuard"' in html, 'v1.8.82 app: 처음 허용은 이 폰의 방만, 막힌 방 오류 문구')
 
 print()
+
+# v1.8.93: 설정 '상태 한눈에' · 상대 알림 상태 · 하루 한 번 구독 다시 적기
+ok('id="statusRows"' in html and 'id="statusAlert"' in html and html.index('id="statusSection"') < html.index('id="userSwitch"'), "v1.8.93 index: 상태 한눈에는 설정 맨 위")
+ok("rpcCall('dory_push_status'" in app and 'create or replace function public.dory_push_status(p_room text)' in open(ROOT / 'schema.sql', encoding='utf-8').read(), 'v1.8.93: 상대 알림 상태 RPC와 schema 17절')
+ok('LS_PUSH_SYNCED' in app and '24 * 3600 * 1000' in app, 'v1.8.93 app: 하루 한 번 구독 다시 저장')
+ok("inst.hidden = isStandalone()" in app, 'v1.8.93 app: 홈 화면 앱이면 설치 안내 숨김')
+
+# v1.8.94: 채팅 '내 위치 보내기'
+ok('id="noteLocBtn"' in html and 'id="locSheet"' in html and 'id="locView"' in html and html.index('id="noteLocBtn"') < html.index('id="noteText"'), 'v1.8.94 index: 📍 버튼·확인 창·위치 지도')
+ok('function openLocSheet(' in app and 'getCurrentPosition' in app and "backOpen('loc'" in app and "backOpen('locview'" in app, 'v1.8.94 app: 누를 때 한 번만 위치 · 뒤로 가기로 닫힘')
+ok('watchPosition' not in app, 'v1.8.94 app: 위치를 계속 따라가지 않음(watchPosition 없음)')
+ok('var text = C.locNoteText(loc);' in app and 'text: text, loc: loc' in app and 'var lc = normNoteLoc(raw.loc);' in core, 'v1.8.94: loc 저장과 예전 앱용 글')
+ok("'📍 ' + who + ' · 위치를 보냈어요'" in app, 'v1.8.94 app: 위치 알림 문구')
+ok('.msg-loc-art' in css and '.loc-sheet' in css and '.loc-view-card' in css, 'v1.8.94 css: 위치 카드·확인 창·지도 카드')
+
 print(f'{len(fails)} failure(s)')
 sys.exit(1 if fails else 0)

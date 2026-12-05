@@ -36,5 +36,7 @@
   }
   window.kakao = { maps: { load: cb => cb(), LatLng, LatLngBounds: Bounds, Map, CustomOverlay, Marker: function () {},
     event: { addListener() {} },
-    services: { Status: { OK: 'OK', ZERO_RESULT: 'ZERO_RESULT' }, Places: function () { this.keywordSearch = (q, cb) => cb([], 'ZERO_RESULT'); } } } };
+    services: { Status: { OK: 'OK', ZERO_RESULT: 'ZERO_RESULT' }, Places: function () { this.keywordSearch = (q, cb) => cb([], 'ZERO_RESULT'); },
+      // v1.8.94: 좌표 → 주소
+      Geocoder: function () { this.coord2Address = (lng, lat, cb) => setTimeout(() => cb([{ address: { address_name: '서울 성동구 성수동2가 289-10', region_3depth_name: '성수동2가' }, road_address: { address_name: '서울 성동구 성수이로 113', building_name: '' } }], 'OK'), 200); } } } };
 })();

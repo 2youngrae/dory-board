@@ -22,7 +22,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.8.92';
+  var APP_VERSION = 'v1.8.94';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -3542,6 +3542,261 @@
     }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
   }
 
+  /* ---------- v1.8.94: 채팅 '내 위치 보내기' ----------
+     - 📍 버튼을 누른 그 순간에만 위치를 한 번 읽는다(계속 따라가지 않음 · 백그라운드 없음).
+     - 보내기 전 확인 창에서 작은 지도·동네 이름·주소를 보여 주고, '위치 보내기'를 눌러야 보낸다.
+     - 카카오 SDK·주소 변환이 안 되면 '내 위치'와 좌표만으로도 보낼 수 있다.
+     - 받은 위치는 말풍선(📍 무늬 카드)으로, 누르면 전체 화면 지도(locView)로 연다. */
+  var LOC_GEO_OPTS = { enableHighAccuracy: true, timeout: 12000, maximumAge: 30000 };
+  var locState = { seq: 0, loc: null, map: null, me: null, viewMap: null, viewPin: null, viewMe: null, viewItem: null };
+
+  function locSheetOpen() { var s = $id('locSheet'); return !!(s && !s.hidden); }
+  function locViewOpen() { var s = $id('locView'); return !!(s && !s.hidden); }
+
+  function locHHMM(ts) {
+    var d = new Date(ts || Date.now());
+    return pad(d.getHours()) + ':' + pad(d.getMinutes());
+  }
+
+  function setLocSheetText(name, addr) {
+    var n = $id('locName'), a = $id('locAddr');
+    if (n) n.textContent = name || '';
+    if (a) { a.textContent = addr || ''; a.hidden = !addr; }
+  }
+  function setLocMapMsg(msg) {
+    var m = $id('locMapMsg');
+    if (!m) return;
+    m.textContent = msg || '';
+    m.hidden = !msg;
+  }
+
+  function locGeoError(err) {
+    var code = err && err.code;
+    if (code === 1) return '위치 권한이 꺼져 있어요. 폰 설정에서 이 앱(브라우저)의 위치 권한을 켜 주세요';
+    if (code === 3) return '위치를 찾는 데 시간이 너무 걸려요. 잠시 뒤 다시 해 주세요';
+    return '내 위치를 가져오지 못했어요. 위치 서비스가 켜져 있는지 확인해 주세요';
+  }
+
+  function openLocSheet() {
+    var geo = root.navigator && root.navigator.geolocation;
+    if (!geo || typeof geo.getCurrentPosition !== 'function') { toast('이 기기에서는 위치를 쓸 수 없어요'); return false; }
+    var sheet = $id('locSheet'), dim = $id('locDim'), send = $id('locSend');
+    if (!sheet) return false;
+    if (notePhotoMenuOpen()) closeNotePhotoMenu();
+    var seq = ++locState.seq;
+    locState.loc = null;
+    sheet.hidden = false;
+    if (dim) dim.hidden = false;
+    if (send) send.disabled = true;
+    setLocSheetText('위치를 확인하는 중…', '');
+    setLocMapMsg('위치를 확인하는 중…');
+    var mapEl = $id('locMap');
+    if (mapEl) mapEl.classList.remove('has-map');
+    backOpen('loc', function (fromBack) { closeLocSheet(fromBack); });
+    geo.getCurrentPosition(function (p) {
+      if (seq !== locState.seq || !locSheetOpen()) return;
+      var c = p && p.coords;
+      var loc = C.normNoteLoc({ lat: c && c.latitude, lng: c && c.longitude, name: '내 위치', acc: c && c.accuracy });
+      if (!loc) { setLocSheetText('위치를 읽지 못했어요', ''); setLocMapMsg('위치를 읽지 못했어요'); return; }
+      locState.loc = loc;
+      setLocSheetText('내 위치', '');
+      if (send) send.disabled = false; // 주소를 못 찾아도 좌표로 보낼 수 있다
+      drawLocSheetMap(loc, seq);
+    }, function (err) {
+      if (seq !== locState.seq || !locSheetOpen()) return;
+      var msg = locGeoError(err);
+      setLocSheetText('위치를 가져오지 못했어요', '');
+      setLocMapMsg(msg);
+    }, LOC_GEO_OPTS);
+    return true;
+  }
+
+  /* 확인 창의 작은 지도 + 주소(동네 이름) 찾기. 실패해도 보내기는 막지 않는다. */
+  function drawLocSheetMap(loc, seq) {
+    if (isOffline()) { setLocMapMsg('인터넷이 없어 지도는 못 보여 줘요 · 좌표로 보낼 수 있어요'); return; }
+    setLocMapMsg('지도를 불러오는 중…');
+    loadKakaoSDK().then(function (kakao) {
+      if (seq !== locState.seq || !locSheetOpen()) return;
+      var el = $id('locMap');
+      if (!el) return;
+      var pos = new kakao.maps.LatLng(loc.lat, loc.lng);
+      setLocMapMsg('');
+      el.classList.add('has-map');
+      if (!locState.map) {
+        locState.map = new kakao.maps.Map(el, { center: pos, level: 3, draggable: false, scrollwheel: false, disableDoubleClickZoom: true });
+      } else {
+        if (locState.map.relayout) { try { locState.map.relayout(); } catch (e) { /* 무시 */ } }
+        if (locState.map.setCenter) locState.map.setCenter(pos);
+      }
+      if (kakao.maps.CustomOverlay) {
+        if (!locState.me) locState.me = new kakao.maps.CustomOverlay({ position: pos, content: h('div', { className: 'map-me', attrs: { 'aria-label': '내 위치' } }), zIndex: 4 });
+        else if (locState.me.setPosition) locState.me.setPosition(pos);
+        if (locState.me.setMap) locState.me.setMap(locState.map);
+      }
+      var svc = kakao.maps.services;
+      if (!svc || typeof svc.Geocoder !== 'function') return;
+      var gc = new svc.Geocoder();
+      gc.coord2Address(loc.lng, loc.lat, function (res, status) {
+        if (seq !== locState.seq || !locSheetOpen() || !locState.loc) return;
+        var ok = svc.Status ? status === svc.Status.OK : !!res;
+        var got = ok ? C.locNameFromAddress(res) : null;
+        if (!got) return;
+        var next = C.normNoteLoc({ lat: loc.lat, lng: loc.lng, acc: loc.acc, name: got.name, addr: got.addr });
+        if (!next) return;
+        locState.loc = next;
+        setLocSheetText(next.name, next.addr || '');
+      });
+    }).then(null, function () {
+      if (seq !== locState.seq || !locSheetOpen()) return;
+      setLocMapMsg('지도를 불러오지 못했어요 · 좌표로 보낼 수 있어요');
+    });
+  }
+
+  function closeLocSheet(fromBack) {
+    var sheet = $id('locSheet'), dim = $id('locDim');
+    if (!sheet || sheet.hidden) return false;
+    locState.seq++;
+    sheet.hidden = true;
+    if (dim) dim.hidden = true;
+    if (locState.me && locState.me.setMap) { try { locState.me.setMap(null); } catch (e) { /* 무시 */ } }
+    if (!fromBack) backClosed('loc');
+    return true;
+  }
+
+  function sendLocNote() {
+    var loc = locState.loc;
+    if (!loc) return false;
+    var text = C.locNoteText(loc);
+    if (!text) return false;
+    closeLocSheet();
+    var item = addNoteOptimistic({ author: cfg.user, text: text, loc: loc });
+    markChatReadIfVisible({ defer: true, noPush: true });
+    rtSendNote(item);
+    outboxQueue(item);
+    return item;
+  }
+
+  /* 말풍선 안 위치 카드(📍 무늬 · 이름 · 주소 · 지도에서 보기 / 길찾기) */
+  function locBubbleCard(it) {
+    var l = it.loc;
+    return h('div', { className: 'msg-loc' }, [
+      h('button', {
+        className: 'msg-loc-art',
+        attrs: { type: 'button', 'aria-label': l.name + ' 지도에서 보기' },
+        on: { click: function () { openLocView(it); } }
+      }, [h('span', { className: 'msg-loc-pin', text: '📍', attrs: { 'aria-hidden': 'true' } })]),
+      h('div', { className: 'msg-loc-body' }, [
+        h('div', { className: 'msg-loc-name', text: l.name }),
+        l.addr ? h('div', { className: 'msg-loc-addr', text: l.addr }) : null,
+        h('div', { className: 'msg-loc-time', text: locHHMM(it.createdAt) + ' 기준 위치' })
+      ]),
+      h('div', { className: 'msg-loc-acts' }, [
+        h('button', { className: 'msg-loc-btn', text: '지도에서 보기', attrs: { type: 'button', 'data-loc-view': it.id }, on: { click: function () { openLocView(it); } } }),
+        h('a', { className: 'msg-loc-btn', text: '길찾기', attrs: { href: C.locRouteLink(l), target: '_blank', rel: 'noopener' } })
+      ])
+    ]);
+  }
+
+  function setLocViewStatus(msg) {
+    var s = $id('locViewStatus');
+    if (!s) return;
+    s.textContent = msg || '';
+    s.hidden = !msg;
+  }
+
+  function openLocView(it) {
+    var l = it && C.normNoteLoc(it.loc);
+    var view = $id('locView');
+    if (!l || !view) return false;
+    locState.viewItem = { id: it.id, author: it.author, createdAt: it.createdAt, loc: l };
+    var mine = it.author === cfg.user;
+    var t = $id('locViewTitle'), sub = $id('locViewSub');
+    if (t) t.textContent = (mine ? '내가' : (it.author || '상대')) + ' 보낸 위치';
+    if (sub) sub.textContent = locHHMM(it.createdAt) + ' 기준 · 지금 위치와 다를 수 있어요';
+    if ($id('locViewName')) $id('locViewName').textContent = l.name;
+    var ad = $id('locViewAddr');
+    if (ad) { ad.textContent = l.addr || ''; ad.hidden = !l.addr; }
+    var dist = $id('locViewDist');
+    if (dist) { dist.textContent = ''; dist.hidden = true; }
+    var k = $id('locViewKakao'), r = $id('locViewRoute');
+    if (k) k.setAttribute('href', C.locMapLink(l));
+    if (r) r.setAttribute('href', C.locRouteLink(l));
+    var wasHidden = view.hidden;
+    view.hidden = false;
+    view.setAttribute('aria-hidden', 'false');
+    document.body.style.overflow = 'hidden';
+    if (wasHidden) backOpen('locview', function (fromBack) { closeLocView(fromBack); });
+    drawLocView(l, it);
+    locViewDistance(l, !mine);
+    var c = $id('locViewClose');
+    if (c && c.focus) { try { c.focus({ preventScroll: true }); } catch (e) { /* 무시 */ } }
+    return true;
+  }
+
+  function drawLocView(l, it) {
+    if (isOffline()) { setLocViewStatus(MAP_OFFLINE_MSG); return; }
+    setLocViewStatus('지도를 불러오는 중…');
+    loadKakaoSDK().then(function (kakao) {
+      if (!locViewOpen()) return;
+      var el = $id('locViewMap');
+      if (!el) return;
+      setLocViewStatus('');
+      var pos = new kakao.maps.LatLng(l.lat, l.lng);
+      if (!locState.viewMap) locState.viewMap = new kakao.maps.Map(el, { center: pos, level: 4 });
+      else {
+        if (locState.viewMap.relayout) { try { locState.viewMap.relayout(); } catch (e) { /* 무시 */ } }
+        if (locState.viewMap.setCenter) locState.viewMap.setCenter(pos);
+      }
+      if (locState.viewPin && locState.viewPin.setMap) { try { locState.viewPin.setMap(null); } catch (e) { /* 무시 */ } }
+      var label = (it.author || '') + ' · ' + locHHMM(it.createdAt);
+      if (kakao.maps.CustomOverlay) {
+        var pin = h('div', { className: 'map-pin loc-pin sel' }, [h('b', {}, [h('i', { text: '📍' })]), h('em', { text: label })]);
+        locState.viewPin = new kakao.maps.CustomOverlay({ position: pos, content: pin, yAnchor: 1, zIndex: 3 });
+      } else {
+        locState.viewPin = new kakao.maps.Marker({ position: pos, title: label });
+      }
+      if (locState.viewPin.setMap) locState.viewPin.setMap(locState.viewMap);
+    }).then(null, function (err) {
+      if (!locViewOpen()) return;
+      setLocViewStatus((err && err.message === 'offline') ? MAP_OFFLINE_MSG : '지도를 불러오지 못했어요 · 아래 카카오맵 버튼으로 열 수 있어요');
+    });
+  }
+
+  /* 받은 위치면 내 지금 위치를 한 번 읽어 '나와 약 1.2km'와 지도의 파란 점을 보여 준다. */
+  function locViewDistance(l, wantMe) {
+    var geo = root.navigator && root.navigator.geolocation;
+    if (!wantMe || !geo || typeof geo.getCurrentPosition !== 'function') return;
+    var forId = locState.viewItem && locState.viewItem.id;
+    geo.getCurrentPosition(function (p) {
+      if (!locViewOpen() || !locState.viewItem || locState.viewItem.id !== forId) return;
+      var me = { lat: p.coords.latitude, lng: p.coords.longitude };
+      var txt = C.fmtDistance(C.distanceM(me, l));
+      var dist = $id('locViewDist');
+      if (dist && txt) { dist.textContent = '나와 ' + txt; dist.hidden = false; }
+      var kakao = root.kakao;
+      if (locState.viewMap && kakao && kakao.maps && kakao.maps.CustomOverlay) {
+        var pos = new kakao.maps.LatLng(me.lat, me.lng);
+        if (!locState.viewMe) locState.viewMe = new kakao.maps.CustomOverlay({ position: pos, content: h('div', { className: 'map-me', attrs: { 'aria-label': '내 위치' } }), zIndex: 4 });
+        else if (locState.viewMe.setPosition) locState.viewMe.setPosition(pos);
+        if (locState.viewMe.setMap) locState.viewMe.setMap(locState.viewMap);
+      }
+    }, function () { /* 거리 없이 둔다 */ }, { enableHighAccuracy: false, timeout: 10000, maximumAge: 60000 });
+  }
+
+  function closeLocView(fromBack) {
+    var view = $id('locView');
+    if (!view || view.hidden) return false;
+    view.hidden = true;
+    view.setAttribute('aria-hidden', 'true');
+    locState.viewItem = null;
+    if (locState.viewMe && locState.viewMe.setMap) { try { locState.viewMe.setMap(null); } catch (e) { /* 무시 */ } }
+    var sheet = $id('editSheet'), light = $id('lightbox'), wrap = $id('planMapWrap');
+    var otherOpen = (sheet && sheet.classList.contains('open')) || (light && light.classList.contains('open')) || (wrap && !wrap.hidden);
+    if (!otherOpen) document.body.style.overflow = '';
+    if (!fromBack) backClosed('locview');
+    return true;
+  }
+
   /* 지도 시트를 열었을 때(처음이면 SDK부터) 핀을 그린다. */
   function ensurePlanMap(focusId) {
     var wrap = $id('planMapWrap');
@@ -4863,6 +5118,7 @@
 
   /* 쪽지 미리보기 한 줄: 글 → 없으면 사진 장수 */
   function notePreviewText(it, max) {
+    if (it && it.loc && it.loc.name) return '📍 ' + it.loc.name; // v1.8.94
     var t = String((it && it.text) || '').replace(/\s+/g, ' ').trim();
     if (t) return t.length > max ? t.slice(0, max).trim() + '…' : t;
     var n = C.notePhotos(it).length;
@@ -5342,13 +5598,15 @@
       bubbleKids.push((!live && photos[0]) ? applyPhotoPlaceholder(one, photoPlaceholderOf(it.id, 0)) : one); // v1.8.55
     }
     // v1.8.73: 글 속 링크는 누르면 열리고, 첫 링크는 미리보기 카드(제목·사진)를 말풍선 안에 붙인다.
-    var link = it.text ? firstLinkOf(it.text) : '';
-    if (it.text) bubbleKids.push(link
+    var locCard = it.loc ? locBubbleCard(it) : null; // v1.8.94: 위치 쪽지는 글(예전 앱용) 대신 위치 카드
+    if (locCard) bubbleKids.push(locCard);
+    var link = (it.text && !locCard) ? firstLinkOf(it.text) : '';
+    if (it.text && !locCard) bubbleKids.push(link
       ? h('div', { className: 'body' }, linkifyText(it.text))
       : h('div', { className: 'body', text: it.text }));
     var card = link ? linkCardFor(link, it) : null;
     if (card) bubbleKids.push(card);
-    var bubble = h('div', { className: 'bubble' + (photos.length ? ' photo' : '') + (photos.length && !it.text && !rx ? ' photo-only' : '') + (card ? ' has-link' : '') }, bubbleKids);
+    var bubble = h('div', { className: 'bubble' + (photos.length ? ' photo' : '') + (photos.length && !it.text && !rx ? ' photo-only' : '') + (card ? ' has-link' : '') + (locCard ? ' has-loc' : '') }, bubbleKids);
     /* v1.8.20: 꾹 누르면(0.45초) 이 쪽지의 이모지 고르개가 열린다.
        v1.8.30: 좌우로 밀면 답장 — 미는 동안 뒤에 ↩ 힌트가 보이도록 말풍선을 감싼다.
        v1.8.33: 아직 보드에 없는 전송 준비 중인 말풍선은 메뉴·답장을 달지 않는다. */
@@ -6161,7 +6419,7 @@
             attrs: { type: 'button', 'data-act': 'notice', 'aria-label': noticeIsNote(it.id) ? '공지 내리기' : '채팅방 공지로 올리기' },
             on: { click: function () { noticeFromMenu(it.id); } }
           }),
-          isMyNote(it) ? h('button', {
+          (isMyNote(it) && !it.loc) ? h('button', { // v1.8.94: 위치 쪽지는 글을 고치지 않는다
             className: 'msg-act act-edit', text: '수정', // v1.8.70: 이모지 없이
             attrs: { type: 'button', 'data-act': 'edit', 'aria-label': '채팅 수정' },
             on: { click: function () { editNoteFromMenu(it.id); } }
@@ -7580,13 +7838,156 @@
       if (!syncConfigured()) detail.textContent = '이 폰에만 저장 중';
       else if (sync.state === 'live') detail.textContent = '마지막 동기화 ' + timeHM(cfg.lastSyncAt || Date.now());
       else if (sync.state === 'syncing') detail.textContent = '서버와 맞추는 중…';
-      else if (sync.state === 'error') detail.textContent = sync.lastError || '연결을 확인해 주세요';
+      else if (sync.state === 'error') { var fe = C.friendlySyncError(sync.lastError); detail.textContent = fe.length > 44 ? fe.split('. ')[0] : fe; } // v1.8.93: 영어 오류 대신 사람 말로(긴 안내는 위 '상태 한눈에'에)
       else detail.textContent = '곧 연결합니다';
       renderSyncHealth(); // v1.8.58
     }
     // 연결된 뒤에는 '지금 동기화' 한 줄만 두고, 입력칸은 '연결 설정' 접기 안에 둔다.
     var quick = $id('syncQuickRow');
     if (quick) quick.hidden = !syncConfigured();
+    renderStatusCard(); // v1.8.93
+  }
+
+  /* ================= v1.8.93: 설정 '상태 한눈에' =================
+     동기화 · 내 알림 · 상대 알림 · 상대 버전을 맨 위 한 카드에 점 색(초록 정상 · 노랑 주의 · 빨강 문제)으로.
+     문제가 있으면 그 줄에 바로 누를 버튼(다시 시도·켜기·방법)을 붙이고, 카드 아래에 할 일을 사람 말로 적는다.
+     상대 알림은 서버 함수 dory_push_status(schema.sql 17절)로 사람별 기기 수와 마지막 확인 시각만 받는다. */
+  var LS_BACKUP_AT = 'couple-board:backup-at:v1';
+  var LS_PUSH_SYNCED = 'couple-board:push-synced:v1';
+  var PEER_PUSH_TTL = 10 * 60 * 1000;
+  var PEER_PUSH_OLD_DAYS = 14;
+  var BACKUP_WARN_DAYS = 30;
+  var peerPush = { at: 0, busy: false, rows: null, missing: false, failed: false, help: false };
+
+  function loadPeerPush(force) {
+    if (!syncConfigured() || peerPush.busy) return Promise.resolve(false);
+    if (!force && peerPush.at && Date.now() - peerPush.at < PEER_PUSH_TTL) return Promise.resolve(false);
+    peerPush.busy = true;
+    renderStatusCard();
+    return rpcCall('dory_push_status', { p_room: roomCode() }, 8000).then(function (res) {
+      peerPush.busy = false;
+      peerPush.at = Date.now();
+      var txt = '';
+      try { txt = JSON.stringify(res.data || ''); } catch (e) { txt = ''; }
+      if (res.ok && Array.isArray(res.data)) { peerPush.rows = res.data; peerPush.missing = false; peerPush.failed = false; }
+      else if (res.status === 404 || /could not find the function|dory_push_status/i.test(txt)) peerPush.missing = true;
+      else peerPush.failed = true;
+      renderStatusCard();
+      return true;
+    }, function () {
+      peerPush.busy = false;
+      peerPush.at = Date.now();
+      peerPush.failed = true;
+      renderStatusCard();
+      return false;
+    });
+  }
+
+  function peerPushHelp(other) {
+    return other + ' 폰에서 도리 보드 → 설정 → ‘이 기기에서 푸시 알림 받기’를 눌러 주세요. ' +
+      '아이폰은 사파리가 아니라 홈 화면에 추가한 앱에서만 켤 수 있고, 아이폰 설정 > 알림 > 도리 보드도 켜져 있어야 해요. ' +
+      '켜져 있는데도 안 오면 한 번 껐다가 다시 켜 주세요.';
+  }
+
+  /* 상태 한 줄의 모양: { key, level: ok|warn|err|idle, label, value, sub, fix: { text, run } } */
+  function statusRows() {
+    var rows = [];
+    var other = OTHER[cfg.user] || '상대';
+    var on = syncConfigured();
+    // 동기화
+    if (!on) rows.push({ key: 'sync', level: 'warn', label: '동기화', value: '이 폰에만 저장', sub: '',
+      fix: { text: '연결', run: function () { setAccordion('syncMoreToggle', 'syncMore', true, '연결 설정 ▾', '연결 설정 ▴'); var u = $id('sbUrl'); if (u && u.focus) u.focus(); } } });
+    else if (sync.state === 'error') rows.push({ key: 'sync', level: 'err', label: '동기화', value: '연결 안 됨', sub: '',
+      fix: { text: '다시 시도', run: function () { syncNow({ force: true }); } } });
+    else if (sync.state === 'live') {
+      var last = Number(cfg.lastSyncAt) || 0;
+      rows.push({ key: 'sync', level: 'ok', label: '동기화', value: '연결됨', sub: !last || Date.now() - last < 120000 ? '방금' : timeHM(last) });
+    } else if (sync.state === 'syncing') rows.push({ key: 'sync', level: 'ok', label: '동기화', value: '맞추는 중', sub: '' });
+    else rows.push({ key: 'sync', level: 'idle', label: '동기화', value: '연결 준비 중', sub: '' });
+    // 내 알림
+    var ps = push.state;
+    if (ps === 'on') {
+      var pw = permissionWarn('on');
+      rows.push({ key: 'mypush', level: pw ? 'warn' : 'ok', label: '내 알림', value: '켜짐', sub: pw ? '권한 확인 필요' : '이 폰' });
+    } else if (ps === 'blocked') rows.push({ key: 'mypush', level: 'err', label: '내 알림', value: '차단됨', sub: '브라우저 설정에서 허용' });
+    else if (ps === 'ios') rows.push({ key: 'mypush', level: 'warn', label: '내 알림', value: '꺼짐', sub: '홈 화면 앱에서 켜기' });
+    else if (ps === 'unsupported') rows.push({ key: 'mypush', level: 'idle', label: '내 알림', value: '지원 안 됨', sub: '' });
+    else if (ps === 'busy') rows.push({ key: 'mypush', level: 'idle', label: '내 알림', value: '켜는 중', sub: '' });
+    else rows.push({ key: 'mypush', level: 'warn', label: '내 알림', value: '꺼짐', sub: '',
+      fix: on && pushSupported() ? { text: '켜기', run: function () { enablePush(); } } : null });
+    // 상대 알림 (동기화가 켜져 있을 때만)
+    if (on) {
+      var lab = other + ' 알림';
+      var helpFix = { text: '방법', run: function () { peerPush.help = !peerPush.help; renderStatusCard(); } };
+      if (peerPush.missing) rows.push({ key: 'peerpush', level: 'warn', label: lab, value: '서버 준비 전', sub: 'schema.sql 17절' });
+      else if (!peerPush.rows) rows.push({ key: 'peerpush', level: 'idle', label: lab, value: peerPush.failed ? '확인 못 함' : '확인 중…', sub: '',
+        fix: peerPush.failed ? { text: '다시', run: function () { loadPeerPush(true); } } : null });
+      else {
+        var r = peerPush.rows.filter(function (x) { return x && x.user_name === other; })[0];
+        var n = r ? Number(r.devices) || 0 : 0;
+        if (!n) rows.push({ key: 'peerpush', level: 'err', label: lab, value: '꺼짐', sub: '등록된 기기 없음', fix: helpFix, help: true });
+        else {
+          var lastAt = Date.parse(r.last_at);
+          var ago = C.daysAgo(lastAt);
+          var old = ago !== null && ago > PEER_PUSH_OLD_DAYS;
+          rows.push({ key: 'peerpush', level: old ? 'warn' : 'ok', label: lab, value: '켜짐',
+            sub: (ago === null ? '' : C.daysAgoText(lastAt) + ' 확인') + (old ? ' · 오래됨' : '') + (n > 1 ? ' · 기기 ' + n + '대' : ''),
+            fix: old ? helpFix : null });
+        }
+      }
+    }
+    // 상대 버전
+    var pv = peerVersionNow();
+    if (!pv.text) rows.push({ key: 'peerver', level: 'idle', label: other + ' 버전', value: '확인 전', sub: '' });
+    else {
+      var cmp = C.versionScore(pv.text) - C.versionScore(APP_VERSION);
+      if (cmp === 0) rows.push({ key: 'peerver', level: 'ok', label: other + ' 버전', value: pv.text, sub: '같음' });
+      else if (cmp < 0) rows.push({ key: 'peerver', level: 'warn', label: other + ' 버전', value: pv.text, sub: '업데이트 필요' });
+      else rows.push({ key: 'peerver', level: 'warn', label: other + ' 버전', value: pv.text, sub: '내 앱이 예전 버전',
+        fix: { text: '업데이트', run: function () { var b = $id('updateCheckBtn'); if (b) b.click(); } } });
+    }
+    return rows;
+  }
+
+  function renderStatusCard() {
+    var box = $id('statusRows');
+    if (!box || ui.tab !== 'settings' || !peerPush || !push) return; // 시작 중(아직 값이 없을 때)에는 건너뛴다
+    var rows = statusRows();
+    clear(box);
+    rows.forEach(function (r) {
+      box.appendChild(h('div', { className: 'st-row', attrs: { role: 'listitem', 'data-st': r.key, 'data-level': r.level } }, [
+        h('span', { className: 'st-dot', attrs: { 'aria-hidden': 'true' } }),
+        h('span', { className: 'st-k', text: r.label }),
+        h('span', { className: 'st-v' }, [h('b', { text: r.value }), r.sub ? h('small', { text: ' · ' + r.sub }) : null]),
+        r.fix ? h('button', { className: 'st-fix', text: r.fix.text, attrs: { type: 'button', 'data-st-fix': r.key }, on: { click: r.fix.run } }) : null
+      ]));
+    });
+    // 카드 아래 한 마디: 동기화 오류가 먼저, 그다음 상대 알림 꺼짐(또는 '방법'을 누른 경우)
+    var alert = $id('statusAlert');
+    if (!alert) return;
+    var other = OTHER[cfg.user] || '상대';
+    var msg = '';
+    var peerRow = rows.filter(function (r) { return r.key === 'peerpush'; })[0];
+    if (syncConfigured() && sync.state === 'error') msg = C.friendlySyncError(sync.lastError);
+    else if (peerRow && (peerRow.help || (peerPush.help && peerRow.fix))) msg = peerPushHelp(other);
+    alert.textContent = msg;
+    alert.hidden = !msg;
+  }
+
+  /* 데이터 칸: 마지막 백업(JSON 내보내기·공유 링크 복사) 날짜. 30일 넘었거나 한 번도 안 했으면 노랗게. */
+  function renderBackupAge() {
+    var el = $id('backupAge');
+    if (!el) return;
+    var at = Number(readLS(LS_BACKUP_AT)) || 0;
+    var n = visible(board.shopping).length + visible(board.plans).length + visible(board.anniversaries).length + visible(board.notes).length;
+    var ago = C.daysAgo(at);
+    if (!at) { el.textContent = n ? '백업한 적 없음' : ''; el.setAttribute('data-warn', n ? 'true' : 'false'); }
+    else {
+      var old = ago > BACKUP_WARN_DAYS;
+      el.textContent = '마지막 백업 ' + C.daysAgoText(at) + (old ? ' · 해 두세요' : '');
+      el.setAttribute('data-warn', old ? 'true' : 'false');
+    }
+    el.hidden = !el.textContent;
   }
 
   /* ================= 설정 화면 ================= */
@@ -7607,6 +8008,11 @@
     setAccordion('syncMoreToggle', 'syncMore', !syncConfigured(), '연결 설정 ▾', '연결 설정 ▴');
     setAccordion('dataMoreToggle', 'dataMore', false, '📦 데이터 백업·초기화 ▾', '📦 데이터 백업·초기화 ▴');
     renderSettingsVersions();
+    renderBackupAge(); // v1.8.93: 마지막 백업
+    var inst = $id('installSection'); // v1.8.93: 홈 화면 앱으로 열었으면 설치 안내는 숨긴다
+    if (inst) inst.hidden = isStandalone();
+    renderStatusCard();
+    loadPeerPush(false); // v1.8.93: 상대 알림 등록 상태(10분에 한 번)
     loadPhotoUsage(); // v1.8.80: 사진 저장 공간(6시간마다 새로)
     renderAdmin(); // v1.8.81: 관리자 칸(열어 둔 폰에서만)
     if (admin.key && !admin.rooms.length) adminLoadRooms();
@@ -7669,6 +8075,7 @@
       if (v.text) peerVal.removeAttribute('data-unknown'); else peerVal.setAttribute('data-unknown', '1');
       if (v.live) peerVal.setAttribute('data-live', '1'); else peerVal.removeAttribute('data-live');
     }
+    renderStatusCard(); // v1.8.93
     return true;
   }
 
@@ -10133,6 +10540,7 @@
     if (tester) tester.hidden = state !== 'on';
     var iosHelp = $id('pushIosHelp');
     if (iosHelp) iosHelp.hidden = !(isIos() && !isStandalone());
+    renderStatusCard(); // v1.8.93
   }
 
   /* v1.8.5: 켜짐인데 브라우저 권한이 'granted'가 아닌 경우(삼성 인터넷에서 requestPermission()이
@@ -10181,7 +10589,10 @@
       setPushUI(push.busy ? 'busy' : (sub ? 'on' : 'off'));
       /* v1.8.11: 기기 OS로 고른 사용자가 구독에 적힌 이름과 다르면 한 번 맞춰 둔다.
          (개인 알림 대상이 이 기기를 찾을 수 있도록. 다음 열람부터는 건너뛴다) */
-      if (sub && syncConfigured() && readLS(LS_PUSH_USER) !== cfg.user) {
+      /* v1.8.93: 하루 한 번은 구독을 서버에 다시 적는다 — 상대 폰 설정의 '마지막 확인' 날짜가 되고,
+         아이폰처럼 구독 주소가 바뀌었는데 서버에는 옛 주소만 남은 경우도 저절로 고쳐진다. */
+      var staleSub = Date.now() - (Number(readLS(LS_PUSH_SYNCED)) || 0) > 24 * 3600 * 1000;
+      if (sub && syncConfigured() && (readLS(LS_PUSH_USER) !== cfg.user || staleSub)) {
         savePushSubscription(sub).then(null, function () { /* 다음에 다시 시도 */ });
       }
       return push.sub;
@@ -10220,6 +10631,7 @@
     }, PUSH_STEP_TIMEOUT).then(function (res) {
       if (!res.ok) throw new Error(pushError(res.status, res.data));
       writeLS(LS_PUSH_USER, cfg.user);
+      writeLS(LS_PUSH_SYNCED, String(Date.now())); // v1.8.93
       return true;
     }, function (err) {
       if (err && err.message === 'timeout') throw new Error(PUSH_SAVE_TIMEOUT_MSG);
@@ -10505,6 +10917,13 @@
     }
     // 쪽지: 사진만 보낸 경우도 알린다. 글자가 없으면 사진 장수로 미리보기를 채운다(v1.8.14).
     // v1.8.29: 화면 문구를 '채팅'으로 바꾸면서 알림 제목도 💬 · 새 채팅으로 맞춘다.
+    // v1.8.94: 위치 쪽지 — '📍 모고도리 · 위치를 보냈어요' / '성수동2가 근처'
+    if (item.loc && item.loc.name) {
+      base.title = '📍 ' + who + ' · 위치를 보냈어요';
+      base.body = pushBrief(item.loc.name, 60);
+      base.url = noteUrl(item.id);
+      return base;
+    }
     var text = pushBrief(item.text, 80);
     var photos = C.notePhotos(item);
     if (!text && !photos.length) return null;
@@ -10766,6 +11185,8 @@
   function exportJSON() {
     var obj = C.exportObject(board);
     download('도리보드-' + C.todayKey() + '.json', JSON.stringify(obj, null, 2));
+    writeLS(LS_BACKUP_AT, String(Date.now())); // v1.8.93: 마지막 백업 날짜
+    renderBackupAge();
     toast('JSON 파일로 내보냈어요');
   }
 
@@ -11304,6 +11725,13 @@
       submitNote();
     });
 
+    // v1.8.94: 내 위치 보내기 · 받은 위치 지도
+    if ($id('noteLocBtn')) $id('noteLocBtn').addEventListener('click', function () { openLocSheet(); });
+    if ($id('locSend')) $id('locSend').addEventListener('click', function () { sendLocNote(); });
+    if ($id('locCancel')) $id('locCancel').addEventListener('click', function () { closeLocSheet(); });
+    if ($id('locDim')) $id('locDim').addEventListener('click', function () { closeLocSheet(); });
+    if ($id('locViewClose')) $id('locViewClose').addEventListener('click', function () { closeLocView(); });
+
     // v1.8.24: 쪽지 검색 · 사진 모아보기
     if ($id('noteSearchBtn')) {
       $id('noteSearchBtn').addEventListener('click', function () {
@@ -11449,6 +11877,9 @@
       if (confirmUI.open || e.doryConfirmClosed) return;
       // v1.8.42: 사진 붙이기 메뉴가 떠 있으면 Escape는 그것만 닫는다.
       if (notePhotoMenuOpen()) { closeNotePhotoMenu(); return; }
+      // v1.8.94: 위치 지도·위치 보내기 창은 Escape로 그것만 닫는다.
+      if (locViewOpen()) { closeLocView(); return; }
+      if (locSheetOpen()) { closeLocSheet(); return; }
       // v1.8.31: 미니 수정창이 떠 있으면 Escape는 그것만 닫는다.
       if (noteEditOpen()) { closeNoteEdit(); return; }
       closeLightbox();
@@ -11810,6 +12241,7 @@
     $id('dataShare').addEventListener('click', function () {
       var link = shareLink();
       copyText(link).then(function () {
+        writeLS(LS_BACKUP_AT, String(Date.now())); renderBackupAge(); // v1.8.93: 공유 링크도 백업으로 친다
         toast(link.length > 12000 ? '링크를 복사했어요 (길어서 메신저에서는 잘릴 수 있어요)' : '공유 링크를 복사했어요');
       }, function () {
         root.prompt('아래 링크를 복사해 주세요', link);
@@ -12496,6 +12928,24 @@
         queued: function () { return !!saveDefer.queued; }
       },
       /* v1.8.11: 헤더 날짜·날씨 */
+      // v1.8.93: 설정 '상태 한눈에'
+      status: {
+        rows: function () { return statusRows().map(function (r) { return { key: r.key, level: r.level, value: r.value, sub: r.sub, fix: r.fix ? r.fix.text : '' }; }); },
+        loadPeer: loadPeerPush,
+        peer: function () { return peerPush; },
+        backup: renderBackupAge
+      },
+      // v1.8.94: 채팅 내 위치 보내기
+      loc: {
+        open: openLocSheet,
+        send: sendLocNote,
+        close: closeLocSheet,
+        view: openLocView,
+        closeView: closeLocView,
+        sheetOpen: locSheetOpen,
+        viewOpen: locViewOpen,
+        current: function () { return locState.loc; }
+      },
       dateWeather: {
         dateText: function (ts) { return C.headerDateKo(ts === undefined ? new Date() : ts); },
         line: function () {

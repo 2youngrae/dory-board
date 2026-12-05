@@ -391,6 +391,7 @@ function setupFetchStub() {
           resolve(reply(204));
           return;
         }
+        if (fn === 'dory_push_status' && __REMOTE.pushStatus) { resolve(reply(200, __REMOTE.pushStatus)); return; } // v1.8.93
         resolve(reply(404, { message: 'Could not find the function public.' + fn }));
         return;
       }
@@ -1539,6 +1540,15 @@ function makeKakaoStub(cfg) {
       },
       services: {
         Status: { OK: 'OK', ZERO_RESULT: 'ZERO_RESULT', ERROR: 'ERROR' },
+        // v1.8.94: 좌표 → 주소(채팅 내 위치 보내기)
+        Geocoder: function () {
+          this.coord2Address = function (lng, lat, cb) {
+            __KAKAO.geocodes = (__KAKAO.geocodes || 0) + 1;
+            if (cfg.geoFail) { cb([], 'ZERO_RESULT'); return; }
+            cb([{ address: { address_name: '서울 성동구 성수동2가 289-10', region_3depth_name: '성수동2가' },
+                  road_address: { address_name: '서울 성동구 성수이로 113', building_name: '' } }], 'OK');
+          };
+        },
         Places: function () {
           var self = this;
           self.keywordSearch = function (q, cb, opts) {
@@ -6903,5 +6913,187 @@ function checkPhase92() {
   byId('annPastToggle').click();
   eq('v1.8.92 기념일: 지난 기념일 펼침', document.querySelector('#annList .g-past .todo-gb').hidden, false);
   has('v1.8.92 기념일: 지난 날은 해까지', document.querySelector('[data-item=n1] .sub').textContent, '년 ');
+  return __T;
+}
+
+
+/* ================= v1.8.93: 설정 '상태 한눈에' ================= */
+function st93(key) { return (app().status.rows().filter(function (r) { return r.key === key; })[0]) || {}; }
+function other93() { return app().cfg().user === '도리' ? '모고도리' : '도리'; }
+function runPhase93a() {
+  __T = [];
+  setupFetchStub();
+  __REMOTE.pushStatus = [];
+  document.querySelector('[data-tab="settings"]').click();
+  eq('v1.8.93 연결 전: 동기화 줄은 노랑 · 연결 버튼', st93('sync').level + '|' + st93('sync').fix, 'warn|연결');
+  eq('v1.8.93 연결 전: 상대 알림 줄 없음', st93('peerpush').key, undefined);
+  eq('v1.8.93 설치 안내: 브라우저면 보임', byId('installSection').hidden, false);
+  byId('sbUrl').value = 'https://testproj.supabase.co';
+  byId('sbKey').value = 'anon-key-for-test-0123456789abcdef';
+  byId('sbRoom').value = 'st-room';
+  byId('sbSave').click();
+  return __T;
+}
+function checkPhase93a() {
+  __T = [];
+  eq('v1.8.93 연결 뒤: 동기화 초록', st93('sync').level + '|' + st93('sync').value, 'ok|연결됨');
+  eq('v1.8.93 상태 카드: 네 줄', document.querySelectorAll('#statusRows .st-row').length, 4);
+  app().status.loadPeer(true);
+  return __T;
+}
+function checkPhase93b() {
+  __T = [];
+  var r = st93('peerpush');
+  eq('v1.8.93 상대 알림: 등록 기기 없으면 빨강 · 방법', r.level + '|' + r.value + '|' + r.fix, 'err|꺼짐|방법');
+  has('v1.8.93 상대 알림: 줄 이름은 상대 이름', document.querySelector('[data-st=peerpush] .st-k').textContent, other93());
+  eq('v1.8.93 상대 알림: 켜는 방법 안내가 보임', byId('statusAlert').hidden, false);
+  has('v1.8.93 상대 알림: 안내에 홈 화면 앱', byId('statusAlert').textContent, '홈 화면에 추가한 앱');
+  t('v1.8.93 상대 알림: 서버에 방 코드만 보냄', function () {
+    var c = __REMOTE.calls.filter(function (x) { return String(x.url).indexOf('dory_push_status') >= 0; }).pop();
+    return { ok: !!c && /"p_room":"st-room"/.test(c.body || ''), info: c ? c.body : 'no call' };
+  });
+  __REMOTE.pushStatus = [{ user_name: other93(), devices: 2, last_at: new Date(Date.now() - 86400000).toISOString() }];
+  app().status.loadPeer(true);
+  return __T;
+}
+function checkPhase93c() {
+  __T = [];
+  var r = st93('peerpush');
+  eq('v1.8.93 상대 알림: 켜짐 · 어제 확인 · 기기 2대', r.level + '|' + r.value + '|' + r.sub, 'ok|켜짐|어제 확인 · 기기 2대');
+  eq('v1.8.93 상대 알림: 정상이면 안내 숨김', byId('statusAlert').hidden, true);
+  __REMOTE.pushStatus = [{ user_name: other93(), devices: 1, last_at: new Date(Date.now() - 20 * 86400000).toISOString() }];
+  app().status.loadPeer(true);
+  return __T;
+}
+function checkPhase93d() {
+  __T = [];
+  var r = st93('peerpush');
+  eq('v1.8.93 상대 알림: 2주 넘게 확인 없으면 노랑', r.level + '|' + r.fix, 'warn|방법');
+  has('v1.8.93 상대 알림: 오래됨 표시', r.sub, '오래됨');
+  eq('v1.8.93 상대 알림: 노랑은 방법을 눌러야 안내', byId('statusAlert').hidden, true);
+  document.querySelector('[data-st-fix=peerpush]').click();
+  eq('v1.8.93 상대 알림: 방법 누르면 안내', byId('statusAlert').hidden, false);
+  __REMOTE.pushStatus = null;
+  app().status.loadPeer(true);
+  return __T;
+}
+function checkPhase93e() {
+  __T = [];
+  eq('v1.8.93 상대 알림: 서버 함수가 없으면 준비 전', st93('peerpush').value, '서버 준비 전');
+  var vr = st93('peerver');
+  t('v1.8.93 상대 버전 줄', function () { return { ok: vr.key === 'peerver' && /확인 전|같음|업데이트/.test(vr.value + vr.sub), info: JSON.stringify(vr) }; });
+  /* 마지막 백업 */
+  localStorage.setItem('couple-board:backup-at:v1', String(Date.now() - 40 * 86400000));
+  app().status.backup();
+  has('v1.8.93 백업: 40일 전이면 해 두세요', byId('backupAge').textContent, '40일 전 · 해 두세요');
+  eq('v1.8.93 백업: 노랗게', byId('backupAge').getAttribute('data-warn'), 'true');
+  localStorage.setItem('couple-board:backup-at:v1', String(Date.now()));
+  app().status.backup();
+  eq('v1.8.93 백업: 오늘', byId('backupAge').textContent, '마지막 백업 오늘');
+  /* 동기화 오류는 사람 말로 */
+  __REMOTE.mode = 'neterr';
+  byId('sbNow').click();
+  return __T;
+}
+function checkPhase93f() {
+  __T = [];
+  eq('v1.8.93 동기화 오류: 빨강 · 다시 시도', st93('sync').level + '|' + st93('sync').fix, 'err|다시 시도');
+  has('v1.8.93 동기화 오류: 영어 대신 안내', byId('statusAlert').textContent, '인터넷이나 서버에 연결하지 못했어요');
+  eq('v1.8.93 동기화 오류: 아래 줄에도 영어 없음', /failed to fetch/i.test(byId('syncDetail').textContent), false);
+  __REMOTE.mode = 'ok';
+  return __T;
+}
+
+
+/* ================= phase94: v1.8.94 채팅 '내 위치 보내기' ================= */
+function geo94(opts) {
+  opts = opts || {};
+  globalThis.__GEO94 = 0;
+  globalThis.navigator.geolocation = {
+    getCurrentPosition: function (ok, err) {
+      __GEO94++;
+      if (opts.deny) { if (err) err({ code: 1, message: 'denied' }); return; }
+      ok({ coords: { latitude: opts.lat || 37.5446, longitude: opts.lng || 127.0559, accuracy: 18 } });
+    }
+  };
+}
+function runPhase94a() {
+  __T = [];
+  setupFetchStub();
+  document.querySelector('[data-tab="notes"]').click();
+  /* 권한 거부: 안내만, 보내기 버튼은 잠김 */
+  geo94({ deny: true });
+  globalThis.kakao = makeKakaoStub({});
+  byId('noteLocBtn').click();
+  eq('v1.8.94 위치: 버튼 누르면 확인 창', byId('locSheet').hidden, false);
+  has('v1.8.94 위치: 권한 거부 안내', byId('locMapMsg').textContent, '위치 권한');
+  eq('v1.8.94 위치: 거부면 보내기 잠김', byId('locSend').disabled, true);
+  byId('locCancel').click();
+  eq('v1.8.94 위치: 취소로 닫힘', byId('locSheet').hidden, true);
+  /* 정상: 위치 → 지도 → 동네 이름 */
+  geo94({});
+  var before = app().board().notes.length;
+  globalThis.__N94 = before;
+  byId('noteLocBtn').click();
+  eq('v1.8.94 위치: 누를 때 한 번만 위치 읽기', __GEO94, 1);
+  eq('v1.8.94 위치: 받으면 보내기 열림', byId('locSend').disabled, false);
+  eq('v1.8.94 위치: 아직 보내지 않음(확인 먼저)', app().board().notes.length, before);
+  return __T;
+}
+function checkPhase94a() {
+  __T = [];
+  eq('v1.8.94 위치: 동네 이름', byId('locName').textContent, '성수동2가 근처');
+  eq('v1.8.94 위치: 도로명 주소', byId('locAddr').textContent, '서울 성동구 성수이로 113');
+  t('v1.8.94 위치: 작은 지도에 내 점', function () {
+    var m = __KAKAO.maps.filter(function (x) { return x.el === byId('locMap'); })[0];
+    return { ok: !!m && byId('locMap').classList.contains('has-map'), info: String(!!m) };
+  });
+  byId('locSend').click();
+  eq('v1.8.94 위치: 보내면 창 닫힘', byId('locSheet').hidden, true);
+  var notes = app().board().notes;
+  var n = notes[notes.length - 1];
+  eq('v1.8.94 위치: 쪽지 하나 추가', notes.length, __N94 + 1);
+  eq('v1.8.94 위치: loc 저장', n.loc && [n.loc.name, n.loc.lat, n.loc.lng, n.loc.acc].join('|'), '성수동2가 근처|37.5446|127.0559|18');
+  has('v1.8.94 위치: 예전 앱용 글(카카오맵 링크)', n.text, 'https://map.kakao.com/link/map/');
+  has('v1.8.94 위치: 예전 앱용 글(이름)', n.text, '📍 성수동2가 근처');
+  var node = document.querySelector('[data-note-id="' + n.id + '"]');
+  eq('v1.8.94 위치: 말풍선은 위치 카드', !!(node && node.querySelector('.msg-loc')), true);
+  eq('v1.8.94 위치: 말풍선에 링크 글은 안 보임', !!(node && node.querySelector('.body')), false);
+  has('v1.8.94 위치: 길찾기 링크', node.querySelector('a.msg-loc-btn').getAttribute('href'), 'https://map.kakao.com/link/to/');
+  var m = app().pushMessageFor('notes', n);
+  eq('v1.8.94 위치 알림: 제목', m.title, '📍 ' + n.author + ' · 위치를 보냈어요');
+  eq('v1.8.94 위치 알림: 동네 이름', m.body, '성수동2가 근처');
+  /* 받은 위치 보기: 상대 쪽지 */
+  var other = n.author === '도리' ? '모고도리' : '도리';
+  geo94({ lat: 37.5547, lng: 127.0559 });
+  app().loc.view({ id: 'peer94', author: other, createdAt: Date.now(), loc: { lat: 37.5446, lng: 127.0559, name: '성수역 근처', addr: '서울 성동구' } });
+  eq('v1.8.94 위치 지도: 열림', byId('locView').hidden, false);
+  eq('v1.8.94 위치 지도: 제목', byId('locViewTitle').textContent, other + ' 보낸 위치');
+  has('v1.8.94 위치 지도: 기준 시각 안내', byId('locViewSub').textContent, '지금 위치와 다를 수 있어요');
+  return __T;
+}
+function checkPhase94b() {
+  __T = [];
+  eq('v1.8.94 위치 지도: 나와 거리', byId('locViewDist').textContent, '나와 약 1.1km');
+  t('v1.8.94 위치 지도: 핀에 보낸 사람·시각', function () {
+    var o = __KAKAO.overlays.filter(function (x) { return x.content && x.content.className && x.content.className.indexOf('loc-pin') >= 0; }).pop();
+    return { ok: !!o && /· \d\d:\d\d$/.test(o.content.textContent), info: o ? o.content.textContent : 'none' };
+  });
+  has('v1.8.94 위치 지도: 카카오맵 링크', byId('locViewKakao').getAttribute('href'), 'https://map.kakao.com/link/map/');
+  byId('locViewClose').click();
+  eq('v1.8.94 위치 지도: 닫힘', byId('locView').hidden, true);
+  /* 주소를 못 찾아도 좌표로 보낼 수 있다 */
+  globalThis.kakao = makeKakaoStub({ geoFail: true });
+  geo94({});
+  byId('noteLocBtn').click();
+  return __T;
+}
+function checkPhase94c() {
+  __T = [];
+  eq('v1.8.94 위치: 주소 없으면 내 위치', byId('locName').textContent, '내 위치');
+  eq('v1.8.94 위치: 주소 없어도 보낼 수 있음', byId('locSend').disabled, false);
+  var sent = app().loc.send();
+  eq('v1.8.94 위치: 좌표만으로 보냄', sent && sent.loc && sent.loc.name, '내 위치');
+  eq('v1.8.94 위치 미리보기 글', app().board().notes.filter(function (x) { return x.id === sent.id; })[0].loc.name, '내 위치');
   return __T;
 }

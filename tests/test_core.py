@@ -1200,6 +1200,26 @@ check('기념일 줄: 음력인데 올해로 넣었으면 매년', _AN("{ title:
 check('기념일 줄: 한 번짜리', _AN("{ title: '제주', date: '2027-01-16' }"), 'D-42|1월 16일 (토)|한 번||soon')
 check('기념일 줄: 지난 날은 past + 해', _AN("{ title: '만난 날', date: '2023-03-14' }"), 'D+1362|2023년 3월 14일 (화)|||past')
 
+# ---- v1.8.93: 설정 상태 도움 함수 ----
+for _m in ('TypeError: Failed to fetch', 'Load failed', 'NetworkError when attempting to fetch resource.'):
+    check('동기화 오류 사람 말: ' + _m, run("CoupleBoardCore.friendlySyncError(" + json.dumps(_m) + ").indexOf('인터넷이나 서버에 연결하지 못했어요') === 0"), True)
+check('동기화 오류 사람 말: 401은 키 확인', run("CoupleBoardCore.friendlySyncError('401 Invalid API key').indexOf('Anon 키') >= 0"), True)
+check('동기화 오류 사람 말: 한국어는 그대로', run("CoupleBoardCore.friendlySyncError('서버 응답이 없어요 (시간 초과)')"), '서버 응답이 없어요 (시간 초과)')
+check('지난 날 글자: 오늘·어제·N일 전·없음', run("(function(){ var n = new Date(2026, 11, 5, 9).getTime(); var C = CoupleBoardCore; return [C.daysAgoText(n - 3600000, n), C.daysAgoText(new Date(2026, 11, 4, 23).getTime(), n), C.daysAgoText(n - 23 * 86400000, n), C.daysAgoText(0, n)].join(','); })()"), '오늘,어제,23일 전,')
+
+# ---- v1.8.94: 채팅 내 위치 보내기 ----
+check('위치: 정리(이름·주소·정확도)', run("JSON.stringify(CoupleBoardCore.normNoteLoc({ lat: '37.5446', lng: 127.0559, name: '  성수동2가 근처 ', addr: '서울 성동구', acc: 18.4, x: 1 }))"), '{"lat":37.5446,"lng":127.0559,"name":"성수동2가 근처","addr":"서울 성동구","acc":18}')
+check('위치: 좌표가 이상하면 버림', run("[CoupleBoardCore.normNoteLoc({ lat: 91, lng: 0 }), CoupleBoardCore.normNoteLoc({ lat: 'x', lng: 1 }), CoupleBoardCore.normNoteLoc(null)].join(',')"), ',,')
+check('위치: 이름 없으면 보낸 위치', run("CoupleBoardCore.normNoteLoc({ lat: 1, lng: 2 }).name"), '보낸 위치')
+check('위치: 예전 앱용 글', run("CoupleBoardCore.locNoteText({ lat: 37.5, lng: 127, name: '성수역 근처', addr: '서울 성동구 아차산로 100' })"), '📍 성수역 근처\n서울 성동구 아차산로 100\nhttps://map.kakao.com/link/map/' + '%EC%84%B1%EC%88%98%EC%97%AD%20%EA%B7%BC%EC%B2%98' + ',37.5,127')
+check('위치: 길찾기 링크', run("CoupleBoardCore.locRouteLink({ lat: 37.5, lng: 127, name: 'A' })"), 'https://map.kakao.com/link/to/A,37.5,127')
+check('위치: 주소 → 건물 이름 근처', run("JSON.stringify(CoupleBoardCore.locNameFromAddress([{ road_address: { address_name: '서울 성동구 성수이로 113', building_name: '제강빌딩' }, address: { address_name: '서울 성동구 성수동2가 289-10', region_3depth_name: '성수동2가' } }]))"), '{"name":"제강빌딩 근처","addr":"서울 성동구 성수이로 113"}')
+check('위치: 주소 → 동 이름 근처', run("CoupleBoardCore.locNameFromAddress([{ road_address: null, address: { address_name: '서울 성동구 성수동2가 289-10', region_3depth_name: '성수동2가' } }]).name"), '성수동2가 근처')
+check('위치: 결과 없으면 null', run("String(CoupleBoardCore.locNameFromAddress([]))"), 'null')
+check('위치: 거리 글자', run("(function(){ var C = CoupleBoardCore; return [C.fmtDistance(20), C.fmtDistance(123), C.fmtDistance(1234), C.fmtDistance(12345), C.fmtDistance(NaN)].join(','); })()"), '바로 근처,약 120m,약 1.2km,약 12km,')
+check('위치: 하버사인(위도 0.01도 ≈ 1.1km)', run("Math.round(CoupleBoardCore.distanceM({ lat: 37.5, lng: 127 }, { lat: 37.51, lng: 127 }))"), 1112)
+check('위치: 보드 정리에서 loc 유지·불량은 제거', run("(function(){ var b = CoupleBoardCore.normalizeBoard({ notes: [{ id: 'a', author: '도리', text: 'x', loc: { lat: 1, lng: 2, name: 'n' } }, { id: 'b', author: '도리', text: 'y', loc: { lat: 'q' } }] }); return JSON.stringify(b.notes.map(function (n) { return n.loc || null; })); })()"), '[{"lat":1,"lng":2,"name":"n"},null]')
+
 print()
 print(f"{len(fails)} failure(s)")
 sys.exit(1 if fails else 0)

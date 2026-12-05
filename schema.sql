@@ -1471,3 +1471,31 @@ revoke all on function public.dory_admin_allow_room(text, text, boolean) from pu
 grant execute on function public.dory_room_allowed(text) to service_role;
 grant execute on function public.dory_admin_allowed(text) to anon, authenticated;
 grant execute on function public.dory_admin_allow_room(text, text, boolean) to anon, authenticated;
+
+-- ============================================================
+-- 17) 두 사람의 알림 등록 상태 (v1.8.93) ----------------------------
+--  설정 > '상태 한눈에'의 '상대 알림' 줄이 부릅니다.
+--  · 이 방에 사람별로 알림 받는 기기가 몇 대이고, 가장 최근에 언제 확인됐는지만 돌려줍니다.
+--  · 기기 주소(endpoint)·키는 돌려주지 않습니다.
+--  · 앱은 켤 때 하루 한 번 자기 구독을 다시 저장(dory_upsert_push_sub)하므로 updated_at이 '마지막 확인'입니다.
+--    알림 발송이 410(만료)로 실패해 구독이 지워지면 기기 수가 0이 됩니다.
+create or replace function public.dory_push_status(p_room text)
+returns table (user_name text, devices integer, last_at timestamptz)
+language sql
+stable
+security definer
+set search_path = public
+as $fn$
+  select coalesce(ps.user_name, '') as user_name,
+         count(*)::integer as devices,
+         max(ps.updated_at) as last_at
+    from public.push_subscriptions ps
+   where p_room is not null and btrim(p_room) <> '' and ps.room = p_room
+   group by coalesce(ps.user_name, '')
+   order by 1;
+$fn$;
+
+revoke all on function public.dory_push_status(text) from public;
+grant execute on function public.dory_push_status(text) to anon, authenticated;
+
+--  확인: select * from public.dory_push_status('mogo-dori');

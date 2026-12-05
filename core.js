@@ -728,6 +728,70 @@
     return 'https://map.kakao.com/link/map/' + encodeURIComponent(p.name) + ',' + p.lat + ',' + p.lng;
   }
 
+  /* ---------- v1.8.94: 채팅 '내 위치 보내기' ----------
+     쪽지 한 건에 loc = { lat, lng, name, addr, acc } 를 담는다.
+       name: '성수동2가 근처'처럼 짧은 이름, addr: 도로명(없으면 지번) 주소, acc: 정확도(m, 선택)
+     글(text)에는 같은 내용을 글자 + 카카오맵 링크로 넣어 둔다 → 예전 앱은 링크 달린 글로 보인다. */
+  function normNoteLoc(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    var lat = coord(raw.lat, -90, 90), lng = coord(raw.lng, -180, 180);
+    if (lat === null || lng === null) return null;
+    var out = { lat: lat, lng: lng, name: str(raw.name, 40).trim() || '보낸 위치', addr: str(raw.addr, 120).trim() };
+    var acc = Number(raw.acc);
+    if (isFinite(acc) && acc > 0) out.acc = Math.min(100000, Math.round(acc));
+    if (!out.addr) delete out.addr;
+    return out;
+  }
+  function locMapLink(loc) {
+    var l = normNoteLoc(loc);
+    if (!l) return '';
+    return 'https://map.kakao.com/link/map/' + encodeURIComponent(l.name.slice(0, 16)) + ',' + l.lat + ',' + l.lng;
+  }
+  function locRouteLink(loc) {
+    var l = normNoteLoc(loc);
+    if (!l) return '';
+    return 'https://map.kakao.com/link/to/' + encodeURIComponent(l.name.slice(0, 16)) + ',' + l.lat + ',' + l.lng;
+  }
+  /* 예전 앱·검색·알림 미리보기용 글: '📍 성수동2가 근처\n서울 성동구 …\nhttps://map.kakao.com/link/map/…' (300자 안) */
+  function locNoteText(loc) {
+    var l = normNoteLoc(loc);
+    if (!l) return '';
+    var lines = ['📍 ' + l.name];
+    if (l.addr && l.addr !== l.name) lines.push(l.addr);
+    lines.push(locMapLink(l));
+    return lines.join('\n').slice(0, 300);
+  }
+  /* 카카오 coord2Address 결과 → { name, addr }. 건물 이름이 있으면 그것, 없으면 '○○동 근처'. */
+  function locNameFromAddress(res) {
+    var r = Array.isArray(res) ? res[0] : res;
+    if (!r || typeof r !== 'object') return null;
+    var road = r.road_address || null, jibun = r.address || null;
+    var addr = str((road && road.address_name) || (jibun && jibun.address_name), 120).trim();
+    var bld = str(road && road.building_name, 30).trim();
+    var dong = str((jibun && jibun.region_3depth_name) || (road && road.region_3depth_name), 20).trim();
+    var name = bld ? bld + ' 근처' : (dong ? dong + ' 근처' : '');
+    if (!name && !addr) return null;
+    return { name: name || addr, addr: addr };
+  }
+  /* 두 점 사이 거리(m) — 하버사인 */
+  function distanceM(a, b) {
+    var la1 = Number(a && a.lat), lo1 = Number(a && a.lng), la2 = Number(b && b.lat), lo2 = Number(b && b.lng);
+    if (![la1, lo1, la2, lo2].every(isFinite)) return null;
+    var R = 6371000, rad = Math.PI / 180;
+    var dLa = (la2 - la1) * rad, dLo = (lo2 - lo1) * rad;
+    var x = Math.sin(dLa / 2) * Math.sin(dLa / 2) + Math.cos(la1 * rad) * Math.cos(la2 * rad) * Math.sin(dLo / 2) * Math.sin(dLo / 2);
+    return 2 * R * Math.asin(Math.min(1, Math.sqrt(x)));
+  }
+  /* 120 → '약 120m', 1234 → '약 1.2km', 12345 → '약 12km', 50m 안 → '바로 근처' */
+  function fmtDistance(m) {
+    var d = Number(m);
+    if (!isFinite(d) || d < 0) return '';
+    if (d < 50) return '바로 근처';
+    if (d < 1000) return '약 ' + (Math.round(d / 10) * 10) + 'm';
+    if (d < 10000) return '약 ' + (Math.round(d / 100) / 10) + 'km';
+    return '약 ' + Math.round(d / 1000) + 'km';
+  }
+
   function normItem(sec, raw) {
     var now = Date.now();
     var it = {};
@@ -791,6 +855,9 @@
       if (hasReactions(rx)) it.reactions = rx;
       var rp = normReplyTo(raw.replyTo);
       if (rp) it.replyTo = rp;
+      // v1.8.94: 채팅으로 보낸 내 위치(한 번). 없으면 키를 만들지 않는다.
+      var lc = normNoteLoc(raw.loc);
+      if (lc) it.loc = lc;
     }
     // 사진(선택). 쪽지는 v1.8.13부터 여러 장(최대 6장)을 photos 배열로 담고,
     // 예전처럼 photo 한 장만 있는 쪽지·할 일·데이트도 그대로 읽는다.
@@ -1764,6 +1831,34 @@
     return { dday: d, date: date, nth: nth, lunar: it.lunar ? lunarLabel(it.date, it.leap) : '', group: group };
   }
 
+  /* ---------- v1.8.93: 설정 '상태 한눈에' 도움 함수 ---------- */
+  /* 동기화 오류를 사람 말로. 브라우저마다 다른 네트워크 오류 글자(Failed to fetch · Load failed ·
+     NetworkError …)는 '연결하지 못했어요'로 모은다. 이미 한국어면 그대로. */
+  function friendlySyncError(msg) {
+    var m = String(msg === null || msg === undefined ? '' : msg).trim();
+    var low = m.toLowerCase();
+    if (!m) return '서버와 맞추지 못했어요. 잠시 뒤 다시 시도해 주세요';
+    if (/failed to fetch|load failed|networkerror|network request failed|network error|err_internet|err_network|the internet connection appears to be offline/.test(low)) {
+      return '인터넷이나 서버에 연결하지 못했어요. 와이파이·데이터를 확인해 주세요. 그동안 적은 내용은 이 폰에 저장되고, 연결되면 자동으로 보내요';
+    }
+    if (low === 'timeout' || low.indexOf('timed out') >= 0) return '서버 응답이 없어요 (시간 초과). 잠시 뒤 다시 시도해 주세요';
+    if (/\b(401|403)\b/.test(low) || low.indexOf('jwt') >= 0 || low.indexOf('invalid api key') >= 0) return '서버가 접속을 거절했어요. 연결 설정의 Anon 키를 확인해 주세요';
+    if (/\b5\d\d\b/.test(low)) return '서버에 잠시 문제가 있어요. 조금 뒤 저절로 다시 시도해요';
+    return m;
+  }
+  /* 지난 날 수를 글자로: 오늘 · 어제 · N일 전 (기기 지역 날짜 기준). 값이 없으면 '' */
+  function daysAgo(ts, now) {
+    var t = Number(ts);
+    if (!isFinite(t) || t <= 0) return null;
+    var a = parseDateKey(todayKey(t)), b = parseDateKey(todayKey(now === undefined ? Date.now() : now));
+    return Math.round((Date.UTC(b.y, b.m - 1, b.d) - Date.UTC(a.y, a.m - 1, a.d)) / DAY);
+  }
+  function daysAgoText(ts, now) {
+    var n = daysAgo(ts, now);
+    if (n === null) return '';
+    return n <= 0 ? '오늘' : n === 1 ? '어제' : n + '일 전';
+  }
+
   /* ---------- 헤더 날짜·날씨 (v1.8.11) ----------
      상단 '실시간 동기화' 배지 자리에 오늘 날짜와 지금 위치의 날씨를 보여 준다.
      날짜는 기기의 지역 시각, 날씨는 Open-Meteo의 WMO weather_code를 쓴다. */
@@ -1985,6 +2080,16 @@
     groupTodos: groupTodos,
     todoDueText: todoDueText,
     annLine: annLine,
+    normNoteLoc: normNoteLoc,
+    locMapLink: locMapLink,
+    locRouteLink: locRouteLink,
+    locNoteText: locNoteText,
+    locNameFromAddress: locNameFromAddress,
+    distanceM: distanceM,
+    fmtDistance: fmtDistance,
+    friendlySyncError: friendlySyncError,
+    daysAgo: daysAgo,
+    daysAgoText: daysAgoText,
     detectDeviceUser: detectDeviceUser,
     REMIND_TO: REMIND_TO,
     REPEAT_FREQS: REPEAT_FREQS,
