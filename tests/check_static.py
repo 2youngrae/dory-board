@@ -837,6 +837,8 @@ ok('id="sumShopping"' not in html and "$id('sumShopping')" not in app, 'v1.9.7: 
 # v1.9.8: 도트 캐릭터는 늘 상대 쪽을 본다(그림을 뒤집지 않음)
 ok('function lookAt(c)' in _cjs and 'look: lookAt(c)' in _cjs and _cjs.count('scale(-1, 1)') == 1, 'v1.9.8 couple.js: 상대 쪽 보기(사람은 그림을 뒤집지 않음)')
 ok('function paintPet(o)' in _cjs and 'function updatePet(dt, speed)' in _cjs and "api.react('tap', 'pet')" in _cjs, 'v1.9.8 couple.js: 고슴도치 펫(따라다님·누르기)')
+# v1.9.9: 고슴도치 세밀한 도트(사람보다 작은 칸, 기기 화소 정수)
+ok('var PW = 24, PH = 17;' in _cjs and 'QD = Math.max(1, Math.round(S * dpr * 0.6)); Q = QD / dpr;' in _cjs, 'v1.9.9 couple.js: 고슴도치 24×17칸·기기 화소 정수 칸')
 
 ok('create table if not exists public.push_photos' in sql, 'v1.8.9 schema: push_photos 표')
 ok('alter table public.push_photos enable row level security' in sql, 'v1.8.9 schema: push_photos RLS')

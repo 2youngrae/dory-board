@@ -95,31 +95,69 @@
     }
     return out;
   }
-  /* ---------- 고슴도치(펫, v1.9.8) ----------
-     옆모습(오른쪽을 봄) 12×9칸 + 테두리 여백 1칸 = 14×11. 왼쪽으로 갈 때는 그림을 좌우로 뒤집는다(옆모습이라 맞음).
-     t 가시 끝 · S 가시 · s 밝은 가시 · F 얼굴 · B 배 · e 눈 · c 볼 · N 코 · f 발 */
-  var PW = 14, PH = 11;
+  /* ---------- 고슴도치(펫, v1.9.8 · 세밀하게 다시 v1.9.9) ----------
+     옆모습(오른쪽을 봄) 22×13칸 몸 + 다리, 테두리 여백 포함 24×17칸. 사람보다 칸을 작게(사람 칸의 약 0.6) 그려
+     크기는 비슷하게 두고 더 세세하게: 가시 결(진한·중간·밝은·끝), 귀, 눈 하이라이트, 볼, 코, 입, 배, 살구색 다리.
+     왼쪽으로 갈 때는 그림을 좌우로 뒤집는다(옆모습이라 맞음).
+     L 가시 끝 · M 가시 · D 진한 가시 · H 밝은 가시 · F 얼굴 · f 얼굴 그늘·다리 · B 배 · R 귀 안쪽 · E 눈 · w 눈 빛 · P 볼 · N 코 · m 입 · T 발 */
+  var PW = 24, PH = 17;
   var PET_ART = {
-    body: ['..t.t.t.....', '.SSSSSSS....', 'SSsSSsSSFF..', 'SsSSsSSFFFF.', 'SSSsSSSFFeFF', 'SSSSSSSFcFFN', '.SSSSSSBFFF.', '..BBBBBBBB..'],
-    ball: ['............', '...t.t.t....', '..SSSSSSS...', '.SSsSSsSSS..', '.SsSSsSSsS..', '.SSSsSSsSS..', '.SsSSSsSSS..', '..SSSSSSS...']
+    body: [
+      '......L..L..L.........',
+      '...L.MMMMMMMMM.L......',
+      '..MMMDMMDMMDMMMM......',
+      '.LMDMMHMMDMMHMMMM.RR..',
+      '.MDMMDMMMMDMMDMMFFRF..',
+      'LMMMHMMDMMMHMMMFFFFFF.',
+      'MMDMMMMMDMMMMFFFFwEFF.',
+      'MDMMHMMDMMMHMFFFFEEFFF',
+      'MMMDMMMMMDMMMFFPPFFFFN',
+      'LMMMMDMMMMMMMFFFFFFmF.',
+      '.MDMMMMHMMDMMfFFFFf...',
+      '..MMDMMMMMMMMBfff.....',
+      '...BBBBBBBBBBBB.......'],
+    ball: [
+      '......................',
+      '......L..L..L.........',
+      '....L.MMMMMMMM.L......',
+      '...MMMDMMDMMDMMM......',
+      '..LMDMMHMMDMMHMMM.....',
+      '..MDMMDMMMMDMMDMMM....',
+      '..MMMHMMDMMMHMMMMM....',
+      '..MDMMMMMDMMMMDMMM....',
+      '..MMMDMMHMMMDMMMML....',
+      '...MDMMMMMDMMHMMM.....',
+      '....MMMDMMMMMMMM......',
+      '.....LMMMMMMMML.......',
+      '......................']
   };
-  var PET_COL = { t: '#5c3b26', S: '#8a5a3a', s: '#b07a52', F: '#f6d9b4', B: '#efc79c', e: '#2b2030', c: '#ff9db0', N: '#2b2030', f: '#c98d6a' };
+  var PET_COL = { L: '#c99766', M: '#8d5c3c', D: '#6a4230', H: '#d8aa7c', F: '#f7dcb8', f: '#e7c096', B: '#f0cda4', R: '#e9a48a', E: '#241820', w: '#ffffff', P: '#ff9db0', N: '#3a2028', m: '#b5606e', T: '#c9876a' };
   var PET_LINES = ['킁킁', '♪', '꼬물꼬물', '!', '헤헤'];
   /* pose: 'walk' | 'idle' | 'happy' | 'ball',  frame: 걷기 0/1, 킁킁(idle) 0/1 */
   function paintPet(o) {
+    var C = PET_COL;
     var g = []; for (var y = 0; y < PH; y++) g.push(new Array(PW).fill(null));
     var art = o.pose === 'ball' ? PET_ART.ball : PET_ART.body;
-    var dy = (o.pose === 'walk' && o.frame) ? -1 : 0;   // 총총: 걸음마다 한 칸 들썩
     for (var j = 0; j < art.length; j++) for (var i = 0; i < art[j].length; i++) {
-      var k = art[j][i]; if (k === '.') continue;
-      var yy = j + 1 + dy, xx = i + 1;
-      if (o.pose === 'idle' && o.frame && (k === 'N' || (k === 'F' && i >= 10))) yy -= 1; // 코를 킁킁
-      if (yy >= 0 && yy < PH) g[yy][xx] = PET_COL[k];
+      var k = art[j][i]; if (k !== '.') g[j + (o.pose === 'ball' ? 4 : 1)][i + 1] = C[k];   // 몸 만 공은 바닥까지 내림
     }
-    if (o.pose === 'happy' || o.blink) { if (g[5 + dy]) { g[5 + dy][10] = PET_COL.F; g[5 + dy][10] = PET_COL.e; g[5 + dy][11] = PET_COL.e; } }
-    if (o.pose !== 'ball') { // 발
-      var fy = 9 + dy, a = o.pose === 'walk' && o.frame;
-      [[3, a], [5, !a], [8, a], [10, !a]].forEach(function (f) { var y2 = f[1] ? fy : fy + 1; if (y2 < PH) g[y2][f[0]] = PET_COL.f; });
+    if (o.pose !== 'ball') {
+      if (o.pose === 'happy' || o.blink) {           // 눈: 웃는 눈(^) / 깜빡
+        g[6][18] = g[6][19] = g[7][18] = g[7][19] = C.F;
+        if (o.pose === 'happy') { g[7][17] = C.E; g[6][18] = C.E; g[7][19] = C.E; }
+        else { g[7][18] = g[7][19] = C.E; }
+      }
+      if (o.pose === 'idle' && o.frame) { g[9][22] = null; g[8][22] = C.N; }   // 코를 킁킁(살짝 들기)
+      // 다리 네 개(앞뒤로 번갈아 한 칸 들기): 살구색 두 칸 + 발 한 칸
+      var a = o.pose === 'walk' && o.frame;
+      [[3, a], [6, !a], [11, a], [14, !a]].forEach(function (lg) {
+        var t = lg[1] ? 13 : 14;
+        for (var dx = 0; dx < 2; dx++) {
+          var x = lg[0] + dx;
+          if (!g[t - 1][x]) g[t - 1][x] = C.f;
+          g[t][x] = C.f; g[t + 1][x] = C.T;
+        }
+      });
     }
     var out = []; for (var y3 = 0; y3 < PH; y3++) out.push(new Array(PW).fill(null));
     for (var y4 = 0; y4 < PH; y4++) for (var x4 = 0; x4 < PW; x4++) {
@@ -165,6 +203,7 @@
     var still = reducedMotion();
     var me = opts.me || '모고도리';
     var cw = 0, ch = 0, dpr = 1;
+    var QD = 1, Q = 1;   // v1.9.9: 고슴도치 한 칸(기기 화소 QD, css Q) — 사람 칸의 약 0.6, 기기 화소 정수라 흐리지 않음
     var chars = ['모고도리', '도리'].map(function (who, i) {
       return { who: who, x: 0, tx: 0, dir: i ? -1 : 1, pose: 'idle', frame: 0, ft: 0, wait: 0.5 + i, jump: 0, vy: 0, busy: 0, say: '', sayT: 0, blinkT: 2 + i * 1.3, blink: 0 };
     });
@@ -175,6 +214,7 @@
 
     function size() {
       dpr = Math.max(1, Math.min(3, root.devicePixelRatio || 1));
+      QD = Math.max(1, Math.round(S * dpr * 0.6)); Q = QD / dpr;
       var r = el.getBoundingClientRect ? el.getBoundingClientRect() : { width: 120, height: 40 };
       cw = Math.max(60, Math.round(r.width || 120)); ch = Math.max(GH * S, Math.round(r.height || GH * S));
       canvas.width = Math.round(cw * dpr); canvas.height = Math.round(ch * dpr);
@@ -183,14 +223,14 @@
         var w = GW * S;
         chars[0].x = cw * 0.3 - w / 2; chars[1].x = cw * 0.7 - w / 2;
         chars[0].tx = chars[0].x; chars[1].tx = chars[1].x;
-        pet.x = pet.tx = cw * 0.5 - PW * S / 2;
+        pet.x = pet.tx = cw * 0.5 - PW * Q / 2;
         state.placed = true;
       }
       clampAll();
     }
     function minX() { return 0; }
     function maxX() { return Math.max(0, cw - GW * S); }
-    function petMax() { return Math.max(0, cw - PW * S); }
+    function petMax() { return Math.max(0, cw - PW * Q); }
     function clampAll() { pet.x = Math.min(petMax(), Math.max(0, pet.x)); pet.tx = Math.min(petMax(), Math.max(0, pet.tx)); chars.forEach(function (c) { c.x = Math.min(maxX(), Math.max(minX(), c.x)); c.tx = Math.min(maxX(), Math.max(minX(), c.tx)); }); }
     function rnd(a, b) { return a + Math.random() * (b - a); }
     function pick(list) { return list[Math.floor(Math.random() * list.length)]; }
@@ -285,7 +325,7 @@
       if (!still) {
         if (state.mode === 'hold') {
           // 손잡은 두 사람 발치 가운데로 와서 좋아한다
-          p.tx = Math.min(petMax(), Math.max(0, state.meetX - PW * S / 2));
+          p.tx = Math.min(petMax(), Math.max(0, state.meetX - PW * Q / 2));
         } else if (p.roam > 0) {
           p.roam -= dt;
         } else {
@@ -297,7 +337,7 @@
           }
           if (p.roam <= 0) {
             var o = chars[p.owner];
-            var want = o.x + GW * S / 2 + p.side * GW * S * 0.55 - PW * S / 2;
+            var want = o.x + GW * S / 2 + p.side * GW * S * 0.55 - PW * Q / 2;
             want = Math.min(petMax(), Math.max(0, want));
             if (Math.abs(want - p.x) > 5 * S || Math.abs(p.tx - p.x) >= 1) p.tx = want; // 조금 떨어지면 그제야 따라감
           }
@@ -309,9 +349,9 @@
         p.x += p.dir * Math.min(Math.abs(d), (speed + 4 * S) * dt);   // 사람보다 살짝 빠른 총총걸음
         moving = true;
       } else if (!moving && state.mode === 'hold') {
-        p.dir = (chars[0].x + chars[1].x) / 2 + GW * S / 2 > p.x + PW * S / 2 ? 1 : -1;
+        p.dir = (chars[0].x + chars[1].x) / 2 + GW * S / 2 > p.x + PW * Q / 2 ? 1 : -1;
       } else if (!moving && p.roam <= 0) {
-        var oc = chars[p.owner].x + GW * S / 2, pc = p.x + PW * S / 2;
+        var oc = chars[p.owner].x + GW * S / 2, pc = p.x + PW * Q / 2;
         if (Math.abs(oc - pc) > S) p.dir = oc > pc ? 1 : -1;      // 서 있으면 주인 쪽을 본다
       }
       if (p.ball > 0) p.pose = 'ball';
@@ -321,10 +361,10 @@
       p.frame = p.pose === 'walk' ? Math.floor(p.ft / 0.11) % 2 : (p.pose === 'idle' ? (Math.floor(p.ft / 0.35) % 6 < 2 ? 1 : 0) : 0);
     }
     function petReact(kind) {
-      var top = ch - PH * S;
+      var top = ch - PH * Q;
       if (kind === 'tap') {
         p_hop(10 * S); pet.ball = 0.9; pet.busy = 0.3; say(pet, pick(PET_LINES), 1.4);
-        heartAt(pet.x + PW * S / 2, top - 2, 1, 0);
+        heartAt(pet.x + PW * Q / 2, top - 2, 1, 0);
       } else { p_hop(6 * S); pet.busy = 0.8; }
     }
     function p_hop(h) { if (pet.jump <= 0) { pet.vy = -Math.sqrt(2 * 420 * (S / 2) * h); pet.jump = 0.01; } }
@@ -351,7 +391,7 @@
         ctx.fillRect(Math.round(c.x + 4 * S), ch - S, 8 * S, S);
       });
       ctx.fillStyle = 'rgba(60, 30, 50, ' + (pet.jump > 0 ? 0.08 : 0.14) + ')';
-      ctx.fillRect(Math.round(pet.x + 3 * S), ch - S, 8 * S, S);
+      ctx.fillRect(Math.round(pet.x + 4 * Q), ch - S, 16 * Q, S);
       // 손잡기 때 오른쪽 사람(도리)이 위에 오게: x 순서로 그림
       chars.slice().sort(function (a, b) { return a.x - b.x; }).forEach(function (c) {
         // v1.9.8: 걸을 때도 서 있을 때도 늘 상대 쪽을 본다(예전엔 왼쪽으로 걸을 때 그림을 뒤집어 눈이 도로 오른쪽을 봤다)
@@ -363,9 +403,12 @@
       // 고슴도치는 두 사람 앞(발치)에. 옆모습이라 왼쪽으로 갈 땐 뒤집는다.
       var ps = sprite('pet', { pose: pet.pose, frame: pet.frame, blink: pet.blink > 0 });
       if (ps) {
-        var px0 = Math.round(pet.x), py0 = Math.round(ch - PH * S + S - pet.jump);   // 바닥 테두리 한 칸은 그림자와 겹치게
-        if (pet.dir < 0) { ctx.save(); ctx.translate(px0 + PW * S, py0); ctx.scale(-1, 1); ctx.drawImage(ps, 0, 0, PW * S, PH * S); ctx.restore(); }
-        else ctx.drawImage(ps, px0, py0, PW * S, PH * S);
+        // 기기 화소 좌표로 그려 칸마다 정확히 QD 화소(맨 아래 빈 줄 한 칸은 그림자와 겹치게)
+        var px0 = Math.round(pet.x * dpr), py0 = Math.round((ch - pet.jump) * dpr) - (PH - 1) * QD;
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        if (pet.dir < 0) { ctx.translate(px0 + PW * QD, py0); ctx.scale(-1, 1); ctx.drawImage(ps, 0, 0, PW * QD, PH * QD); }
+        else ctx.drawImage(ps, px0, py0, PW * QD, PH * QD);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       }
       hearts.forEach(function (hh) {
         ctx.globalAlpha = Math.min(1, hh.life / 0.5);
@@ -386,7 +429,7 @@
         ctx.font = '700 ' + fs + 'px ui-rounded, "Apple SD Gothic Neo", system-ui, sans-serif';
         var tw = ctx.measureText(c.say).width, bw = tw + 12, bh = fs + 8;
         var bx = Math.min(cw - bw - 1, Math.max(1, c.x + (isPet ? PW : GW) * S / 2 - bw / 2));
-        var by = Math.max(1, (isPet ? ch - PH * S : baseY) - c.jump - bh - 2);
+        var by = Math.max(1, (isPet ? ch - PH * Q : baseY) - c.jump - bh - 2);
         ctx.fillStyle = 'rgba(255,255,255,.96)';
         ctx.strokeStyle = OUTLINE; ctx.lineWidth = 1;
         if (ctx.roundRect) { ctx.beginPath(); ctx.roundRect(bx + 0.5, by + 0.5, bw, bh, 6); ctx.fill(); ctx.stroke(); }
@@ -427,8 +470,8 @@
     function hit(ev) {
       var r = canvas.getBoundingClientRect();
       var x = ev.clientX - r.left, y = ev.clientY - r.top;
-      var pc = pet.x + PW * S / 2;
-      if (Math.abs(pc - x) < PW * S * 0.6 && y > ch - PH * S * 1.5) {
+      var pc = pet.x + PW * Q / 2;
+      if (Math.abs(pc - x) < PW * Q * 0.6 && y > ch - PH * Q * 1.5) {
         if (ev.cancelable) ev.preventDefault();
         api.react('tap', 'pet');
         return;

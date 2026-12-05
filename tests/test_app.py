@@ -716,6 +716,7 @@ collect('JSON.stringify(runPhase191())', c191)
 # v1.9.4: 미니게임(기록·상대 점수·🎮 점·시트). 게임 놀이 자체는 tests/e2e/game_check.js
 c194 = boot_with_tests()
 collect('JSON.stringify(runPhase194())', c194)
+# v1.9.9: 고슴도치를 세밀한 도트로 다시 그림(tests/e2e/couple_check.js).
 # v1.9.8: 도트 캐릭터가 늘 상대 쪽을 봄·고슴도치 펫(tests/e2e/couple_check.js).
 # v1.9.7: 머리줄 할 일 배지 없앰(계획·기념일 배지만).
 # v1.9.6: 도트 캐릭터(couple.js)는 tests/e2e/couple_check.js와 check_static에서 본다.

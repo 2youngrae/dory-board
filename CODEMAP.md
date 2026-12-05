@@ -40,7 +40,7 @@
 | `supabase/functions/upload-photo/index.ts` | 285 | Edge Function · v1.8.82 |
 | `README.md` | 213 | 설치·설정 안내 |
 | `CLAUDE.md` | 25 | AI 작업 규칙(Claude Code가 자동으로 읽음) |
-| `CHANGELOG.md` | 1813 | 버전별 변경 이력(필요할 때만 검색) |
+| `CHANGELOG.md` | 1823 | 버전별 변경 이력(필요할 때만 검색) |
 
 ## 테스트 (tests/)
 
