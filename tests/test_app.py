@@ -718,6 +718,9 @@ c194 = boot_with_tests()
 collect('JSON.stringify(runPhase194())', c194)
 # v1.9.11: 키보드만 내려가도 하단 탭바 복귀(tests/e2e/keyboard_back_check.js).
 # v1.9.12: 사람 도트도 세밀하고 귀엽게(27×34칸)·둘이 알아서 주고받는 말(tests/e2e/couple_check.js).
+# v1.9.13: 말풍선은 빈 곳 쪽으로(얼굴·고슴도치를 가리지 않게, tests/e2e/couple_check.js).
+# v1.9.14: 무작위 움직임·고슴도치 몸 말고 가만히/굴러다니기(tests/e2e/couple_check.js).
+# v1.9.15: 먼저 말할 사람이 정해진 대화(오늘 예쁘다 → 모고도리 먼저).
 # v1.9.10: 상대 '입력 중' 말풍선 떨림 없애기(입력 그침 0.8초 유예·부드럽게 자라고 접힘·다시 그릴 때 깜빡임 없음).
 # v1.9.9: 고슴도치를 세밀한 도트로 다시 그림(tests/e2e/couple_check.js).
 # v1.9.8: 도트 캐릭터가 늘 상대 쪽을 봄·고슴도치 펫(tests/e2e/couple_check.js).

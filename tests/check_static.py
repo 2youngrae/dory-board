@@ -848,7 +848,14 @@ ok('function keyboardClosedWhileTyping()' in app and 'if (keyboardClosedWhileTyp
 # v1.9.12: 사람 도트도 세밀하게·둘이 알아서 주고받는 말(말풍선은 겹친 캔버스, 말하는 캐릭터를 따라감)
 ok('var GW = 27, GH = 34;' in _cjs and 'var HOLD_GAP = 20;' in _cjs and 'MW = GW * Q; MH = GH * Q;' in _cjs, 'v1.9.12 couple.js: 사람 27×34칸·같은 작은 칸·손잡기 간격')
 ok('function updateTalk(dt)' in _cjs and 'var TALKS = [' in _cjs and 'talkQ = []; state.talkT = rnd(6, 10);' in _cjs, 'v1.9.12 couple.js: 둘이 주고받는 말·누르면 이야기 접기')
-ok("bcan.className = 'couple-bubbles';" in _cjs and '.couple-stage canvas.couple-bubbles { position: absolute; pointer-events: none;' in _css and "bleed: { l: 64, r: 10 }" in app, 'v1.9.12: 말풍선 캔버스(터치 통과·머리줄은 왼쪽으로 넘쳐 그림)')
+ok("bcan.className = 'couple-bubbles';" in _cjs and '.couple-stage canvas.couple-bubbles { position: absolute; pointer-events: none;' in _css and "bleed: { l: 96, r: 10 }" in app, 'v1.9.12: 말풍선 캔버스(터치 통과·머리줄은 왼쪽으로 넘쳐 그림)')
+# v1.9.13: 말풍선은 빈 곳 쪽으로(자리 후보마다 얼굴·고슴도치와 겹치는 넓이를 재서 가장 덜 가리는 곳)
+ok('function cover(sp)' in _cjs and 'cands.unshift({ sd: 0 });' in _cjs and 'best.n < cur * 0.5' in _cjs, 'v1.9.13 couple.js: 말풍선 자리 고르기(얼굴 피하기·옮기기)')
+# v1.9.14: 무작위 움직임(사람 행동 무게 뽑기·손잡기는 확률), 고슴도치 따라가기·산책·몸 말기·굴러다니기
+ok('function nextMove(c)' in _cjs and 'function wpick(list)' in _cjs and 'Math.random() < 0.3) && chars.every' in _cjs, 'v1.9.14 couple.js: 사람 무작위 행동·손잡기 확률')
+ok("[[40, 'follow'], [22, 'roam'], [20, 'curl'], [18, 'roll']]" in _cjs and 'function paintBall(g, frame)' in _cjs and 'var BALL_FRAMES = 8;' in _cjs, 'v1.9.14 couple.js: 고슴도치 행동 4가지·굴러가는 공 8모습')
+# v1.9.15: 먼저 말할 사람이 정해진 대화
+ok("{ first: '모고도리', lines: ['오늘 예쁘다', '오늘만?', '맨날!'] }" in _cjs and 'if (lines && !lines.length && lines.lines)' in _cjs, "v1.9.15 couple.js: '오늘 예쁘다'는 모고도리가 먼저")
 
 ok('create table if not exists public.push_photos' in sql, 'v1.8.9 schema: push_photos 표')
 ok('alter table public.push_photos enable row level security' in sql, 'v1.8.9 schema: push_photos RLS')

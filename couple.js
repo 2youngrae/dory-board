@@ -27,10 +27,11 @@
   var LINES = ['사랑해!', '헤헤', '오늘도 화이팅!', '배고파…', '같이 놀자!', '보고 싶었어', '최고야 👍', '뭐 해?', '산책 갈래?'];
   var LINES_DONE = ['해냈다!', '끝!', '잘했지?', '최고야!'];
   var LINES_CHAT = ['안녕!', '나 왔어~', '톡 왔어!', '여기 봐!'];
-  /* v1.9.12: 둘이 걸어 다니며 주고받는 말(첫 줄을 한 사람이, 다음 줄을 다른 사람이 번갈아) */
+  /* v1.9.12: 둘이 걸어 다니며 주고받는 말(첫 줄을 한 사람이, 다음 줄을 다른 사람이 번갈아). 먼저 말하는 사람은 무작위.
+     v1.9.15: { first: '모고도리' | '도리', lines: [...] } 로 쓰면 그 사람이 늘 먼저 말한다. */
   var TALKS = [
     ['오늘 뭐 먹을까?', '떡볶이!'], ['나 보고 싶었어?', '맨날 보고 싶지'], ['산책 갈래?', '좋아!'],
-    ['사랑해', '나도 사랑해'], ['배고파…', '뭐 시켜 먹자'], ['오늘 예쁘다', '오늘만?', '맨날!'],
+    ['사랑해', '나도 사랑해'], ['배고파…', '뭐 시켜 먹자'], { first: '모고도리', lines: ['오늘 예쁘다', '오늘만?', '맨날!'] },
     ['주말에 뭐 해?', '데이트하자!'], ['손 시려', '내 주머니에 넣어'], ['고슴도치 귀엽다', '너만큼?'],
     ['오늘 고마웠어', '내가 더 고마워'], ['심심해', '나랑 놀자!'], ['우리 어디 갈까?', '너 가는 데면 다 좋아'],
     ['나 오늘 열심히 했다', '잘했어 👍'], ['커피 마실래?', '달달한 걸로!']
@@ -156,31 +157,46 @@
       'LMMMMDMMMMMMMFFFFFFmF.',
       '.MDMMMMHMMDMMfFFFFf...',
       '..MMDMMMMMMMMBfff.....',
-      '...BBBBBBBBBBBB.......'],
-    ball: [
-      '......................',
-      '......L..L..L.........',
-      '....L.MMMMMMMM.L......',
-      '...MMMDMMDMMDMMM......',
-      '..LMDMMHMMDMMHMMM.....',
-      '..MDMMDMMMMDMMDMMM....',
-      '..MMMHMMDMMMHMMMMM....',
-      '..MDMMMMMDMMMMDMMM....',
-      '..MMMDMMHMMMDMMMML....',
-      '...MDMMMMMDMMHMMM.....',
-      '....MMMDMMMMMMMM......',
-      '.....LMMMMMMMML.......',
-      '......................']
+      '...BBBBBBBBBBBB.......']
   };
   var PET_COL = { L: '#c99766', M: '#8d5c3c', D: '#6a4230', H: '#d8aa7c', F: '#f7dcb8', f: '#e7c096', B: '#f0cda4', R: '#e9a48a', E: '#241820', w: '#ffffff', P: '#ff9db0', N: '#3a2028', m: '#b5606e', T: '#c9876a' };
   var PET_LINES = ['킁킁', '♪', '꼬물꼬물', '!', '헤헤'];
-  /* pose: 'walk' | 'idle' | 'happy' | 'ball',  frame: 걷기 0/1, 킁킁(idle) 0/1 */
+  /* v1.9.14: 몸을 만 공 — 둥근 공에 가시가 소용돌이로 나 있고, 얼굴(코·발)이 살짝 보인다.
+     frame 0~7: 굴러갈 때 1/8바퀴씩 돌린 모습(가시 결·얼굴이 함께 돈다). 가만히 있을 땐 0(얼굴이 오른쪽 아래). */
+  var BALL_FRAMES = 8;
+  var BALL_TEX = ['MDMMHMMDMMMHM', 'MMHMMDMMMHMMD', 'DMMMDMMHMMDMM', 'MMDMMMHMMDMMH', 'HMMDMMMMDMMHM', 'MDMMHMDMMMHMM', 'MMMDMMMMHMDMM'];
+  function paintBall(g, frame) {
+    var C = PET_COL, TAU = Math.PI * 2, ph = (frame % BALL_FRAMES) / BALL_FRAMES * TAU;
+    var cx = 12, cy = 10, R = 6, cs = Math.cos(-ph), sn = Math.sin(-ph), a = Math.PI / 4 + ph;
+    function angDiff(t1, t2) { var d = ((t1 - t2) % TAU + TAU * 1.5) % TAU - TAU / 2; return Math.abs(d); }
+    for (var y = 2; y <= 15; y++) for (var x = 3; x < 21; x++) {
+      var dx = x + 0.5 - cx, dy = y + 0.5 - cy, r = Math.sqrt(dx * dx + dy * dy), t = Math.atan2(dy, dx);
+      if (r <= R) {
+        if (r > 2.6 && angDiff(t, a) < 0.62) { g[y][x] = r > 5.2 ? C.f : C.F; continue; }   // 웅크린 얼굴(배 쪽)
+        // 가시 무늬는 공과 함께 돈다(거꾸로 돌려 무늬 칸을 찾음)
+        var tx = Math.floor(dx * cs - dy * sn + 6.5), ty = Math.floor(dx * sn + dy * cs + 6.5);
+        var row = BALL_TEX[((ty % 7) + 7) % 7], k = row[((tx % 13) + 13) % 13];
+        g[y][x] = r > 5.3 && k === 'M' ? C.M : C[k];
+      } else if (r <= R + 1.2 && angDiff(t, a) > 0.8) {
+        var u = (((t - ph) / TAU * 10) % 1 + 1) % 1;
+        if (u < 0.38) g[y][x] = C.L;                                                           // 가시 끝(얼굴 쪽엔 없음)
+      }
+    }
+    function polar(rr, da, col) { var px2 = Math.floor(cx + Math.cos(a + da) * rr), py2 = Math.floor(cy + Math.sin(a + da) * rr); if (py2 >= 0 && py2 < PH && px2 >= 0 && px2 < PW) g[py2][px2] = col; }
+    polar(6.3, 0, C.N);                       // 코
+    polar(4.3, -0.42, C.E); polar(4.3, 0.42, C.E);   // 감은 눈 두 개(쿨쿨)
+    polar(3.4, 0, C.P);                       // 볼
+  }
+  /* pose: 'walk' | 'idle' | 'happy' | 'ball',  frame: 걷기 0/1, 킁킁(idle) 0/1, 공 0~7 */
   function paintPet(o) {
     var C = PET_COL;
     var g = []; for (var y = 0; y < PH; y++) g.push(new Array(PW).fill(null));
-    var art = o.pose === 'ball' ? PET_ART.ball : PET_ART.body;
-    for (var j = 0; j < art.length; j++) for (var i = 0; i < art[j].length; i++) {
-      var k = art[j][i]; if (k !== '.') g[j + (o.pose === 'ball' ? 4 : 1)][i + 1] = C[k];   // 몸 만 공은 바닥까지 내림
+    if (o.pose === 'ball') paintBall(g, o.frame || 0);
+    else {
+      var art = PET_ART.body;
+      for (var j = 0; j < art.length; j++) for (var i = 0; i < art[j].length; i++) {
+        var k = art[j][i]; if (k !== '.') g[j + 1][i + 1] = C[k];
+      }
     }
     if (o.pose !== 'ball') {
       if (o.pose === 'happy' || o.blink) {           // 눈: 웃는 눈(^) / 깜빡
@@ -256,10 +272,10 @@
     var QD = 1, Q = 1;   // v1.9.9: 고슴도치 한 칸(기기 화소 QD, css Q) — 예전 사람 칸의 약 0.6, 기기 화소 정수라 흐리지 않음
     var MW = GW, MH = GH; // v1.9.12: 사람도 같은 칸 → 사람 한 명의 css 너비·높이(MW=GW·Q, MH=GH·Q)
     var chars = ['모고도리', '도리'].map(function (who, i) {
-      return { who: who, x: 0, tx: 0, dir: i ? -1 : 1, pose: 'idle', frame: 0, ft: 0, wait: 0.5 + i, jump: 0, vy: 0, busy: 0, say: '', sayT: 0, blinkT: 2 + i * 1.3, blink: 0 };
+      return { who: who, x: 0, tx: 0, dir: i ? -1 : 1, act: 'rest', spd: 1, pose: 'idle', frame: 0, ft: 0, wait: 0.5 + i, jump: 0, vy: 0, busy: 0, say: '', sayT: 0, blinkT: 2 + i * 1.3, blink: 0 };
     });
     // 고슴도치: 두 사람 중 한 명(owner)을 졸졸 따라다니고, 가끔 혼자 킁킁 돌아다닌다
-    var pet = { x: 0, tx: 0, dir: 1, pose: 'idle', frame: 0, ft: 0, jump: 0, vy: 0, busy: 0, ball: 0, owner: 0, side: -1, followT: 6, roam: 0, say: '', sayT: 0, blinkT: 3, blink: 0 };
+    var pet = { x: 0, tx: 0, dir: 1, pose: 'idle', frame: 0, ft: 0, jump: 0, vy: 0, busy: 0, ball: 0, owner: 0, side: -1, st: 'follow', stT: rnd0(3, 7), rollA: 0, pause: 0, say: '', sayT: 0, blinkT: 3, blink: 0 };
     var hearts = [], sparks = [];
     var state = { mode: 'wander', modeT: 6, meetX: 0, holdT: 0, alive: true, visible: true, raf: 0, last: 0, placed: false, cycles: 0, talkT: rnd0(3, 6) };
 
@@ -292,6 +308,7 @@
     /* v1.9.12: 둘이 알아서 주고받는 말. 줄마다 번갈아 말하고, 앞 말풍선이 사라진 뒤 다음 줄(한 번에 말풍선 하나) */
     var talkQ = [], talkGap = 0;
     function talk(lines, delay, first) {
+      if (lines && !lines.length && lines.lines) { if (first == null && lines.first) first = lines.first === '도리' ? 1 : 0; lines = lines.lines; }   // v1.9.15: 먼저 말할 사람이 정해진 대화
       var f = first == null ? (Math.random() < 0.5 ? 0 : 1) : first;
       talkQ = lines.map(function (t, i) { return { c: chars[(f + i) % 2], text: t }; });
       talkGap = delay || 0;
@@ -316,14 +333,35 @@
       state.talkT -= dt;
       if (state.talkT > 0) return;
       state.talkT = rnd(8, 15);
-      if (Math.random() < 0.15) say(pet, pick(TALKS_PET), 1.2);
+      // 고슴도치 혼잣말은 두 사람과 떨어져 있을 때만(바로 옆이면 말풍선이 사람 얼굴을 가린다)
+      var pc = pet.x + PW * Q / 2, clear = chars.every(function (k) { return Math.abs(k.x + MW / 2 - pc) > MW * 1.1; });
+      if (clear && Math.random() < 0.25) say(pet, pick(TALKS_PET), 1.2);
       else talk(pick(talkPool()));
     }
     function heartAt(x, y, n, spread) {
       for (var i = 0; i < (n || 1); i++) hearts.push({ x: x + (spread ? rnd(-spread, spread) : 0), y: y, vy: -rnd(14, 26), life: rnd(1.2, 1.9), max: 1.9, sway: rnd(0, 6) });
     }
 
-    /* 평소 움직임: 걷다가 쉬다가, 몇 번에 한 번은 가운데서 만나 손잡기 */
+    /* v1.9.14: 평소 움직임은 사람마다 따로, 매번 무작위로 고른다(정해진 순서 없음).
+       멀리 걷기·조금 걷기·한참 서 있기·상대 곁으로 가기·제자리 폴짝·손 흔들기 중 하나를 무게대로 뽑고, 걷는 빠르기도 그때그때.
+       가운데서 만나 손잡기도 정해진 차례가 아니라 가끔(확률). */
+    function wpick(list) {   // [[무게, 값], ...]
+      var sum = 0, i; for (i = 0; i < list.length; i++) sum += list[i][0];
+      var r = Math.random() * sum; for (i = 0; i < list.length; i++) { r -= list[i][0]; if (r < 0) return list[i][1]; }
+      return list[list.length - 1][1];
+    }
+    function nextMove(c) {
+      var o = chars[0] === c ? chars[1] : chars[0];
+      var act = wpick([[34, 'far'], [20, 'step'], [18, 'rest'], [12, 'near'], [8, 'hop'], [5, 'wave'], [3, 'pace']]);
+      c.act = act; c.spd = rnd(0.7, 1.35);
+      if (act === 'far') { c.tx = rnd(minX(), maxX()); c.wait = rnd(0.6, 3); }
+      else if (act === 'step') { c.tx = Math.min(maxX(), Math.max(minX(), c.x + (Math.random() < 0.5 ? -1 : 1) * rnd(6, 22) * Q)); c.wait = rnd(0.8, 2.5); c.spd = rnd(0.5, 0.9); }
+      else if (act === 'rest') { c.wait = rnd(3, 7); }
+      else if (act === 'near') { var sd = c.x < o.x ? -1 : 1; c.tx = Math.min(maxX(), Math.max(minX(), o.x + sd * rnd(24, 34) * Q)); c.wait = rnd(1.5, 4); }
+      else if (act === 'hop') { hop(c, rnd(4, 8) * S); c.wait = rnd(0.8, 2); }
+      else if (act === 'wave') { c.react = 'wave'; c.busy = rnd(1, 1.6); c.ft = 0; c.wait = rnd(0.6, 1.5); }
+      else { c.tx = c.x < cw / 2 ? maxX() : minX(); c.spd = rnd(1.3, 1.6); c.wait = rnd(0.5, 1.5); }   // 끝까지 총총
+    }
     function director(dt) {
       if (still) return;
       state.modeT -= dt;
@@ -332,33 +370,32 @@
           if (c.busy > 0) return;
           if (Math.abs(c.tx - c.x) < 1) {
             c.wait -= dt;
-            if (c.wait <= 0) { c.tx = rnd(minX(), maxX()); c.wait = rnd(1.2, 3.5); }
+            if (c.wait <= 0) nextMove(c);
           }
         });
         if (state.modeT <= 0) {
           state.cycles++;
-          if (state.cycles % 2 === 0 && chars.every(function (c) { return c.busy <= 0; })) {
+          if ((state.cycles === 1 || Math.random() < 0.3) && chars.every(function (c) { return c.busy <= 0; })) {
             state.mode = 'meet';
             var mid = cw / 2, gap = HOLD_GAP * Q;   // 두 사람 사이 HOLD_GAP칸: 내민 손끼리 맞닿는 거리
             state.meetX = mid;
             chars[0].tx = Math.max(minX(), mid - (MW + gap) / 2);
             chars[1].tx = Math.min(maxX(), chars[0].tx + gap);
-            if (Math.random() < 0.5) talk(pick(TALKS_MEET), 0.3);
+            if (!talkQ.length && !saying() && Math.random() < 0.5) talk(pick(TALKS_MEET), 0.3);   // v1.9.15: 하던 이야기는 끊지 않음
             state.modeT = 8;
-          } else state.modeT = rnd(5, 9);
+          } else state.modeT = rnd(4, 12);
         }
       } else if (state.mode === 'meet') {
         var arrived = chars.every(function (c) { return Math.abs(c.tx - c.x) < 1; });
         if (arrived) { chars.forEach(function (c) { c.x = c.tx; }); state.mode = 'hold';   // 손이 정확히 맞닿게 자리 맞춤
- state.holdT = 2.8; heartAt(state.meetX, ch - MH - 2, 1, 0); }
-        else if (state.modeT <= 0) { state.mode = 'wander'; state.modeT = rnd(5, 9); }
+ state.holdT = rnd(2.2, 4); heartAt(state.meetX, ch - MH - 2, 1, 0); }
+        else if (state.modeT <= 0) { state.mode = 'wander'; state.modeT = rnd(4, 12); }
       } else if (state.mode === 'hold') {
         state.holdT -= dt;
         if (state.holdT > 0.8 && Math.random() < dt * 0.9) heartAt(state.meetX, ch - MH - 4, 1, 6);
         if (state.holdT <= 0) {
-          state.mode = 'wander'; state.modeT = rnd(6, 10);
-          chars[0].tx = rnd(minX(), cw / 2 - MW); chars[1].tx = rnd(cw / 2, maxX());
-          chars.forEach(function (c) { c.wait = rnd(0.5, 1.5); });
+          state.mode = 'wander'; state.modeT = rnd(5, 12);
+          chars.forEach(function (c) { c.wait = rnd(0.3, 2.5); });   // 손을 놓고 각자 아무 데로(다음 움직임은 무작위)
         }
       }
     }
@@ -382,7 +419,7 @@
         if (!still && c.busy <= 0 && Math.abs(c.tx - c.x) >= 1) {
           var d = c.tx - c.x;
           c.dir = d > 0 ? 1 : -1;
-          c.x += c.dir * Math.min(Math.abs(d), speed * dt);
+          c.x += c.dir * Math.min(Math.abs(d), speed * (state.mode === 'wander' ? (c.spd || 1) : 1) * dt);
           moving = true;
         }
         if (c.jump > 0) c.pose = 'jump';
@@ -408,40 +445,53 @@
       if (p.jump > 0 || p.vy) { p.vy += 420 * (S / 2) * dt; p.jump -= p.vy * dt; if (p.jump <= 0) { p.jump = 0; p.vy = 0; } }
       if (p.busy > 0) p.busy -= dt;
       if (p.ball > 0) p.ball -= dt;
+      /* v1.9.14: 고슴도치 행동도 무작위 — 주인 따라가기 / 혼자 킁킁 산책 / 몸 말고 가만히 / 몸 말고 굴러다니기.
+         행동마다 길이도 그때그때, 끝나면 무게대로 다음 행동을 뽑는다. */
       if (!still) {
         if (state.mode === 'hold') {
-          // 손잡은 두 사람 발치 가운데로 와서 좋아한다
+          // 손잡은 두 사람 발치 가운데로 와서 좋아한다(말았던 몸도 편다)
+          if (p.st === 'curl' || p.st === 'roll') p.st = 'follow';
           p.tx = Math.min(petMax(), Math.max(0, state.meetX - PW * Q / 2));
-        } else if (p.roam > 0) {
-          p.roam -= dt;
         } else {
-          p.followT -= dt;
-          if (p.followT <= 0) {
-            p.followT = rnd(6, 11);
-            if (Math.random() < 0.3) { p.roam = rnd(2.5, 4); p.tx = rnd(0, petMax()); }   // 혼자 킁킁 산책
-            else { p.owner = Math.random() < 0.5 ? 0 : 1; p.side = Math.random() < 0.5 ? -1 : 1; }
+          p.stT -= dt;
+          if (p.stT <= 0) {
+            p.st = wpick([[40, 'follow'], [22, 'roam'], [20, 'curl'], [18, 'roll']].filter(function (w) { return w[1] !== p.st || w[1] === 'follow'; }));
+            p.stT = p.st === 'follow' ? rnd(4, 10) : p.st === 'roam' ? rnd(3, 7) : p.st === 'curl' ? rnd(2.5, 6) : rnd(2.5, 5);
+            if (p.st === 'follow') { p.owner = Math.random() < 0.5 ? 0 : 1; p.side = Math.random() < 0.5 ? -1 : 1; }
+            if (p.st === 'curl') p.tx = p.x;
+            if (p.st === 'roam' || p.st === 'roll') p.tx = rnd(0, petMax());
           }
-          if (p.roam <= 0) {
+          if (p.st === 'follow') {
             var o = chars[p.owner];
             var want = o.x + MW / 2 + p.side * MW * 0.6 - PW * Q / 2;
             want = Math.min(petMax(), Math.max(0, want));
             if (Math.abs(want - p.x) > 5 * S || Math.abs(p.tx - p.x) >= 1) p.tx = want; // 조금 떨어지면 그제야 따라감
+          } else if ((p.st === 'roam' || p.st === 'roll') && Math.abs(p.tx - p.x) < 1) {
+            p.pause = (p.pause || 0) + dt;
+            if (p.pause > (p.st === 'roll' ? 0.3 : rnd(0.4, 1.6))) { p.pause = 0; p.tx = rnd(0, petMax()); }   // 다음 자리로
           }
         }
       }
+      var curled = p.st === 'curl' || p.st === 'roll';
       var moving = false;
-      if (!still && p.busy <= 0 && p.ball <= 0 && Math.abs(p.tx - p.x) >= 1) {
+      if (!still && p.busy <= 0 && p.ball <= 0 && p.st !== 'curl' && Math.abs(p.tx - p.x) >= 1) {
         var d = p.tx - p.x; p.dir = d > 0 ? 1 : -1;
-        p.x += p.dir * Math.min(Math.abs(d), (speed + 4 * S) * dt);   // 사람보다 살짝 빠른 총총걸음
+        var step = Math.min(Math.abs(d), (p.st === 'roll' ? speed * 1.9 : speed + 4 * S) * dt);   // 사람보다 살짝 빠른 총총걸음, 구를 땐 더 빨리
+        p.x += p.dir * step;
+        if (p.st === 'roll') p.rollA = (p.rollA || 0) + p.dir * step / (6 * Q);   // 굴러간 거리만큼 공이 돈다
         moving = true;
       } else if (!moving && state.mode === 'hold') {
         p.dir = (chars[0].x + chars[1].x) / 2 + MW / 2 > p.x + PW * Q / 2 ? 1 : -1;
-      } else if (!moving && p.roam <= 0) {
+      } else if (!moving && p.st === 'follow') {
         var oc = chars[p.owner].x + MW / 2, pc = p.x + PW * Q / 2;
         if (Math.abs(oc - pc) > S) p.dir = oc > pc ? 1 : -1;      // 서 있으면 주인 쪽을 본다
       }
-      if (p.ball > 0) p.pose = 'ball';
-      else if (state.mode === 'hold' && !moving) p.pose = 'happy';
+      if (p.ball > 0 || (curled && state.mode !== 'hold')) {
+        p.pose = 'ball';
+        p.frame = p.ball > 0 ? 0 : ((Math.floor((p.rollA || 0) / (Math.PI * 2) * BALL_FRAMES) % BALL_FRAMES) + BALL_FRAMES) % BALL_FRAMES;
+        return;
+      }
+      if (state.mode === 'hold' && !moving) p.pose = 'happy';
       else if (moving) p.pose = 'walk';
       else p.pose = p.busy > 0 ? 'happy' : 'idle';
       p.frame = p.pose === 'walk' ? Math.floor(p.ft / 0.11) % 2 : (p.pose === 'idle' ? (Math.floor(p.ft / 0.35) % 6 < 2 ? 1 : 0) : 0);
@@ -494,7 +544,7 @@
         // 기기 화소 좌표로 그려 칸마다 정확히 QD 화소(맨 아래 빈 줄 한 칸은 그림자와 겹치게)
         var px0 = Math.round(pet.x * dpr), py0 = Math.round((ch - pet.jump) * dpr) - (PH - 1) * QD;
         ctx.setTransform(1, 0, 0, 1, 0, 0);
-        if (pet.dir < 0) { ctx.translate(px0 + PW * QD, py0); ctx.scale(-1, 1); ctx.drawImage(ps, 0, 0, PW * QD, PH * QD); }
+        if (pet.dir < 0 && pet.pose !== 'ball') { ctx.translate(px0 + PW * QD, py0); ctx.scale(-1, 1); ctx.drawImage(ps, 0, 0, PW * QD, PH * QD); }
         else ctx.drawImage(ps, px0, py0, PW * QD, PH * QD);
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       }
@@ -528,22 +578,43 @@
         bctx.font = '700 ' + fs + 'px ui-rounded, "Apple SD Gothic Neo", system-ui, sans-serif';
         var tw = bctx.measureText(c.say).width, bw = Math.min(R - L - 2, Math.ceil(tw + 12)), bh = fs + 8, tail = 4;
         var hl = c.x + (isPet ? 0 : 3 * Q), hr = c.x + (isPet ? sw : 23 * Q);   // 머리 왼쪽·오른쪽 끝
-        if (c.bubSide == null) {
-          if (top - bh - tail >= T + 1) c.bubSide = 0;
-          else {
-            var roomL = hl - tail - 1 - L, roomR = R - hr - tail - 1;
-            var toward = isPet ? pet.dir : (lookAt(c) || (c.x + sw / 2 < cw / 2 ? 1 : -1));
-            if ((toward > 0 ? roomR : roomL) >= bw) c.bubSide = toward;
-            else if ((toward > 0 ? roomL : roomR) >= bw) c.bubSide = -toward;
-            else c.bubSide = roomR >= roomL ? 1 : -1;
-          }
+        // v1.9.13: 빈 곳 쪽으로 — 자리 후보(위 / 머리 왼쪽 / 머리 오른쪽)마다 얼굴(두 사람 머리)·고슴도치와
+        // 겹치는 넓이(얼굴·고슴도치는 무겁게, 머리카락은 가볍게)를 재서 가장 덜 가리는 곳. 같으면 위 → 상대 반대쪽(바깥) → 넓은 쪽.
+        // 좁은 머리줄에서 양옆이 다 막히면 위(무대 위 끝, 머리카락만 살짝 덮음)로.
+        // 말하는 동안 상대가 다가와 가리게 되면 훨씬 나은 자리로 옮긴다.
+        function spot(k) {
+          var sd = k.sd;
+          var x0 = !sd ? c.x + sw / 2 - bw / 2 : (sd > 0 ? hr + tail : hl - tail - bw);
+          var y0 = !sd ? top - bh - tail : top + (isPet ? 0 : 2 * Q);
+          return { x: Math.round(Math.min(R - bw - 1, Math.max(L + 1, x0))), y: Math.round(Math.min(B - bh - 1, Math.max(T + 1, y0))) };
         }
-        var side = c.bubSide, bx, by;
-        if (!side) { bx = c.x + sw / 2 - bw / 2; by = top - bh - tail; }
-        else { bx = side > 0 ? hr + tail : hl - tail - bw; by = top + (isPet ? 0 : 2 * Q); }
-        bx = Math.round(Math.min(R - bw - 1, Math.max(L + 1, bx)));
-        by = Math.round(Math.min(B - bh - 1, Math.max(T + 1, by)));
-        c.bub = { x: bx, y: by, w: bw, h: bh, side: side };
+        function cover(sp) {
+          var n = 0;
+          function ov(x1, y1, x2, y2, wgt) { var w = Math.min(sp.x + bw, x2) - Math.max(sp.x, x1), h = Math.min(sp.y + bh, y2) - Math.max(sp.y, y1); if (w > 0 && h > 0) n += w * h * wgt; }
+          chars.forEach(function (k) {
+            var ty = ch - MH - k.jump;
+            ov(k.x + 4 * Q, ty + 10 * Q, k.x + 23 * Q, ty + 21 * Q, 10);   // 얼굴(앞머리 아래~턱): 가장 피한다
+            ov(k.x + 3 * Q, ty, k.x + 24 * Q, ty + 21 * Q, 1);             // 머리카락까지: 되도록 빈 곳
+          });
+          if (!isPet) { var py = ch - PH * Q - pet.jump; ov(pet.x, py, pet.x + PW * Q, ch, 6); }   // 고슴도치도 가리지 않게
+          return n;
+        }
+        var cands = [{ sd: -1 }, { sd: 1 }];
+        cands.unshift({ sd: 0 });   // 위: 자리가 모자라면 무대 위 끝에 붙고, 꼬리는 머리카락에 살짝 겹친다
+        var away = isPet ? -pet.dir : -(lookAt(c) || (c.x + sw / 2 < cw / 2 ? 1 : -1));
+        var key = function (k) { return String(k.sd); };
+        var room = function (k) { return !k.sd ? 1e9 : (k.sd > 0 ? R - hr : hl - L); };
+        var score = {};
+        cands.forEach(function (k) { k.n = cover(spot(k)); score[key(k)] = k.n; });
+        var best = cands.slice().sort(function (p1, p2) {
+          return (p1.n - p2.n) || ((p1.sd ? 1 : 0) - (p2.sd ? 1 : 0)) ||
+            ((p1.sd === away ? 0 : 1) - (p2.sd === away ? 0 : 1)) || (room(p2) - room(p1));
+        })[0];
+        var cur = c.bubSide == null ? null : score[c.bubSide];
+        if (cur == null || (cur > 0 && best.n < cur * 0.5)) c.bubSide = key(best);
+        var curK = cands.filter(function (k) { return key(k) === c.bubSide; })[0];
+        var side = curK.sd, at = spot(curK), bx = at.x, by = at.y;
+        c.bub = { x: bx, y: by, w: bw, h: bh, side: side, cover: Math.round(curK.n), best: Math.round(best.n) };
         bctx.fillStyle = 'rgba(255,255,255,.96)';
         bctx.strokeStyle = OUTLINE; bctx.lineWidth = 1;
         if (bctx.roundRect) { bctx.beginPath(); bctx.roundRect(bx + 0.5, by + 0.5, bw, bh, 6); bctx.fill(); bctx.stroke(); }
@@ -645,10 +716,10 @@
         return true;
       },
       setMe: function (v) { me = v || me; },
-      state: function () { return { mode: state.mode, chars: chars.map(function (c) { return { who: c.who, x: Math.round(c.x), look: lookAt(c), pose: c.pose, say: c.say, bub: c.bub || null, jump: Math.round(c.jump) }; }), pet: { x: Math.round(pet.x), dir: pet.dir, pose: pet.pose, owner: chars[pet.owner].who, jump: Math.round(pet.jump), say: pet.say, bub: pet.bub || null }, talk: talkQ.length, talkT: state.talkT, size: { w: MW, h: MH, cw: cw, ch: ch, q: Q, bl: bl, br: br, bt: bt }, hearts: hearts.length, running: !!state.raf, still: still }; },
+      state: function () { return { mode: state.mode, chars: chars.map(function (c) { return { who: c.who, act: c.act, x: Math.round(c.x), look: lookAt(c), pose: c.pose, say: c.say, bub: c.bub || null, jump: Math.round(c.jump) }; }), pet: { x: Math.round(pet.x), dir: pet.dir, st: pet.st, frame: pet.frame, pose: pet.pose, owner: chars[pet.owner].who, jump: Math.round(pet.jump), say: pet.say, bub: pet.bub || null }, talk: talkQ.length, talkT: state.talkT, size: { w: MW, h: MH, cw: cw, ch: ch, q: Q, bl: bl, br: br, bt: bt }, hearts: hearts.length, running: !!state.raf, still: still }; },
       step: function (sec) { var n = Math.ceil(sec / 0.05); for (var i = 0; i < n; i++) update(0.05); draw(); }, // 점검용
       talk: function (lines, first) { chars.concat([pet]).forEach(function (k) { k.say = ''; k.sayT = 0; }); talk(lines || pick(TALKS), 0, first); }, // 점검용: 이야기 바로 시작
-      meet: function () { state.mode = 'wander'; state.modeT = 0; state.cycles = 1; chars.forEach(function (c) { c.busy = 0; }); }, // 점검용: 다음 차례에 만나기
+      meet: function () { state.mode = 'wander'; state.modeT = 0; state.cycles = 0; chars.forEach(function (c) { c.busy = 0; c.react = ''; }); }, // 점검용: 다음 차례에 만나기
       destroy: function () {
         state.alive = false; pause();
         if (io) io.disconnect(); if (ro) ro.disconnect();
