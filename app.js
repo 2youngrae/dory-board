@@ -22,7 +22,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.9.17';
+  var APP_VERSION = 'v1.9.18';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -12246,8 +12246,20 @@
       if (e && e.cancelable) e.preventDefault();
       if (gm.eng) gm.eng.tap();
     }
-    stage.addEventListener('pointerdown', onDown);
-    stage.addEventListener('keydown', function (e) { if (e && (e.key === ' ' || e.key === 'Enter')) onDown(e); });
+    stage.addEventListener('pointerdown', function (e) {
+      // v1.9.18: 꾹 누르는 게임(풍선)은 손을 뗄 때까지 이 무대가 손가락을 붙잡아 둔다(밖으로 미끄러져도 떼기를 받게)
+      // (끝 카드의 '다시 하기'·'목록' 단추는 붙잡지 않는다 — 붙잡으면 단추 클릭이 무대로 가 버림)
+      if (gm.eng && gm.eng.hold && gm.eng.state() !== 'over' && e && e.pointerId !== undefined && stage.setPointerCapture) { try { stage.setPointerCapture(e.pointerId); } catch (er) { /* 무시 */ } }
+      onDown(e);
+    });
+    stage.addEventListener('keydown', function (e) { if (e && (e.key === ' ' || e.key === 'Enter') && !e.repeat) onDown(e); });
+    // v1.9.18: 손 떼기(풍선 불기). 다른 게임은 release가 아무 일도 안 한다
+    function onUp() { if (gm.eng && gm.eng.release) gm.eng.release(); }
+    stage.addEventListener('pointerup', onUp);
+    stage.addEventListener('pointercancel', onUp);
+    stage.addEventListener('lostpointercapture', onUp);
+    stage.addEventListener('keyup', function (e) { if (e && (e.key === ' ' || e.key === 'Enter')) onUp(); });
+    stage.addEventListener('contextmenu', function (e) { e.preventDefault(); }); // 길게 누를 때 메뉴가 뜨지 않게
     body.appendChild(stage);
     body.appendChild(h('p', { className: 'game-note game-desc', text: g.desc }));
     function paintTop() {
@@ -12309,7 +12321,7 @@
      - 밸런스 게임·버킷리스트는 보드의 balance·bucket 구간(core.js EXTRA_SECS)에 담는다(서버 함수 변경 없음).
      - 설정은 아래 탭에서 빠지고 이 탭 오른쪽 위 ⚙로 들어간다. */
   var LS_START = 'couple-board:start-tab:v1'; // 'today'(기본) | 'last'
-  var TODAY_GAME_BG = { jump: '#e6f3e9', stack: '#fdf0d8', tap: '#ffe6ea' };
+  var TODAY_GAME_BG = { jump: '#e6f3e9', stack: '#fdf0d8', tap: '#ffe6ea', fly: '#e3f2ff', balloon: '#fff1d6', moon: '#ece6ff' };
   var tdy = { bucketInput: null, bucketShowDone: false };
 
   function startPref() { return readLS(LS_START) === 'last' ? 'last' : 'today'; }

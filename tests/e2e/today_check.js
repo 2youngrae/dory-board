@@ -69,7 +69,7 @@ const DATA = () => { const t = Date.now(); const k = d => { const x = new Date(t
     // ---- 5. 놀이: 대결·게임·밸런스 ----
     const vs = await pg.evaluate(() => ({ head: document.querySelector('#todayVs .today-sec').textContent, btn: document.getElementById('todayVsBtn').textContent, games: [...document.querySelectorAll('#todayGames [data-today-game]')].map(e => e.getAttribute('data-today-game')).join(',') }));
     ok(/오늘의 대결/.test(vs.head) && /(시간|분) 남음/.test(vs.head) && vs.btn === '한 판 하러 가기', scheme + ' 오늘의 대결 카드', JSON.stringify(vs));
-    ok(vs.games === 'jump,stack,tap', scheme + ' 미니게임 3개', vs.games);
+    ok(vs.games === 'jump,stack,tap,fly,balloon,moon', scheme + ' 미니게임 6개(v1.9.18)', vs.games);
     await pg.click('#todayGames [data-today-game="stack"]'); await sleep(400);
     ok(await pg.evaluate(() => document.getElementById('gameSheet').classList.contains('open')), scheme + ' 게임 카드 → 게임 시트');
     await pg.evaluate(() => history.back()); await sleep(400);

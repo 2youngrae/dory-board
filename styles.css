@@ -3077,6 +3077,9 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, *::-webkit-scrollbar { display
 .game-card:active { transform: scale(.98); }
 .game-card.game-stack { --g1: #a8b4ff; --g2: #ffc3dc; --ink: #2a1f55; }
 .game-card.game-tap { --g1: #ffb6d5; --g2: #e0b8ff; --ink: #561c45; }
+.game-card.game-fly { --g1: #9fdcff; --g2: #c9f0c0; --ink: #163a4a; } /* v1.9.18 */
+.game-card.game-balloon { --g1: #ffd59a; --g2: #ffb3cf; --ink: #5a2a1c; }
+.game-card.game-moon { --g1: #b9a8ff; --g2: #ffc7a8; --ink: #2a1f55; }
 .game-card-art { position: absolute; right: 0; top: 0; width: 52%; height: 100%; display: block; -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 38%); mask-image: linear-gradient(90deg, transparent 0, #000 38%); }
 .game-card-main { position: relative; z-index: 1; flex: 1; display: flex; flex-direction: column; gap: 3px; padding: 14px 46px 13px 15px; max-width: 64%; }
 .game-card-name { font-size: 18px; font-weight: 900; letter-spacing: -.2px; }

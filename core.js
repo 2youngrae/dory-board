@@ -2424,7 +2424,11 @@
   var GAMES = [
     { id: 'jump', name: '도리 점프', icon: '🦔', unit: '개', desc: '탭하면 폴짝! 굴러오는 밤송이를 넘어요' },
     { id: 'stack', name: '탑 쌓기', icon: '🧱', unit: '층', desc: '움직이는 블록을 딱 맞춰 떨어뜨려요' },
-    { id: 'tap', name: '하트 타이밍', icon: '💗', unit: '번', desc: '하트가 칸 안에 들어올 때 탭! 세 번 놓치면 끝' }
+    { id: 'tap', name: '하트 타이밍', icon: '💗', unit: '번', desc: '하트가 칸 안에 들어올 때 탭! 세 번 놓치면 끝' },
+    // v1.9.18
+    { id: 'fly', name: '고슴도치 날기', icon: '🌼', unit: '개', desc: '탭해서 퐁! 덩굴과 꽃 사이를 빠져나가요' },
+    { id: 'balloon', name: '풍선 불기', icon: '🎈', unit: '점', desc: '꾹 눌러 불고, 터지기 직전에 손을 떼요', hold: true },
+    { id: 'moon', name: '달까지 점프', icon: '🌙', unit: '층', desc: '발판이 머리 위에 올 때 탭! 달까지 올라가요' }
   ];
   function gameInfo(id) {
     for (var i = 0; i < GAMES.length; i++) if (GAMES[i].id === id) return GAMES[i];

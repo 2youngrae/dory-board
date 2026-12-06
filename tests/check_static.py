@@ -874,6 +874,16 @@ ok('function renderToday()' in app and 'renderToday(); // v1.9.17: 오늘 탭' i
 ok("bucket: sectionSig(b && b.bucket), balance: sectionSig(b && b.balance)" in app, 'v1.9.17 app: 버킷·밸런스도 바뀌면 올림')
 ok("var EXTRA_SECS = ['bucket', 'balance'];" in core and 'function dailyBalance(dayKey)' in core and 'function togetherSince(anniversaries, todayStr)' in core, 'v1.9.17 core: 구간·밸런스·함께한 날')
 ok('.today-hero {' in _css and '.today-bal-o.me' in _css and ':root[data-theme="dark"] { --tp:' in _css, 'v1.9.17 css: 오늘 탭·다크')
+# v1.9.18: 새 미니게임 셋(날기·풍선·달 점프) + 도트 고슴도치
+ok(all(f"{k}: make" in _gjs for k in ('fly', 'balloon', 'moon')) and 'function makeFly(R, night)' in _gjs and 'function makeBalloon(R, night)' in _gjs and 'function makeMoon(R, night)' in _gjs, 'v1.9.18 games.js: 새 게임 셋')
+ok('DC.paintPet({ pose: pose' in _gjs and 'function drawDot(ctx, x, y, r, pose, frame, blink, o)' in _gjs and 'ctx.imageSmoothingEnabled = false;' in _gjs, 'v1.9.18 games.js: couple.js 도트 고슴도치를 또렷하게')
+ok("drawDot(ctx, 0, 0, r, dotPose" in _gjs and "if (drawDot(ctx, x, y, r, o.pose || 'idle'" in _gjs, 'v1.9.18 games.js: 점프·날기·달 점프 모두 도트 고슴도치')
+ok("release: function () {" in _gjs and "hold: !!game.release" in _gjs, 'v1.9.18 games.js: 손 떼기(꾹 누르기 게임)')
+ok(all(f"{k}: {{ cx:" in _gjs for k in ('fly', 'balloon', 'moon')), 'v1.9.18 games.js: 카드 그림 자르기 칸')
+ok("stage.addEventListener('pointerup', onUp);" in app and "stage.addEventListener('pointercancel', onUp);" in app and 'stage.setPointerCapture' in app and "gm.eng.hold && gm.eng.state() !== 'over'" in app, 'v1.9.18 app: 풍선 손 떼기·무대 밖에서 떼도')
+ok("fly: '#e3f2ff', balloon: '#fff1d6', moon: '#ece6ff'" in app, 'v1.9.18 app: 오늘 탭 게임 아이콘 바탕')
+ok(all(f'.game-card.game-{k} {{' in _css for k in ('fly', 'balloon', 'moon')), 'v1.9.18 css: 새 게임 카드 색')
+ok("{ id: 'balloon', name: '풍선 불기'" in _core and "{ id: 'moon', name: '달까지 점프'" in _core and "{ id: 'fly', name: '고슴도치 날기'" in _core, 'v1.9.18 core: 게임 목록 여섯 개')
 
 ok('create table if not exists public.push_photos' in sql, 'v1.8.9 schema: push_photos 표')
 ok('alter table public.push_photos enable row level security' in sql, 'v1.8.9 schema: push_photos RLS')

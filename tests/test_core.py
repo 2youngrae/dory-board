@@ -1256,7 +1256,21 @@ check('오늘의 질문: 종교 관련 낱말 없음', run("(function(){ var C =
 
 # ---- v1.9.4: 미니게임 겨루기 ----
 _gr = "{ '2026-12-03': { '모고도리': { jump: { s: 5 }, stack: { s: 3 } }, '도리': { jump: { s: 7 }, stack: { s: 3 } } }, '2026-12-04': { '모고도리': { jump: { s: 9 }, tap: { s: 4 } }, '도리': { jump: { s: 2 }, tap: { s: 1 } } }, '2026-12-05': { '모고도리': { jump: { s: 1 } }, '도리': { jump: { s: 50 } } } }"
-check('미니게임: 게임 세 개', run("CoupleBoardCore.GAMES.map(function (g) { return g.id; }).join(',')"), 'jump,stack,tap')
+check('미니게임: 게임 여섯 개(v1.9.18 날기·풍선·달 점프)', run("CoupleBoardCore.GAMES.map(function (g) { return g.id; }).join(',')"), 'jump,stack,tap,fly,balloon,moon')
+check('미니게임: 풍선만 꾹 누르기', run("CoupleBoardCore.GAMES.filter(function (g) { return g.hold; }).map(function (g) { return g.id; }).join(',')"), 'balloon')
+check('미니게임: 게임 id는 서버 규칙(영문 소문자 2~12자)', run("CoupleBoardCore.GAMES.every(function (g) { return /^[a-z]{2,12}$/.test(g.id); })"), True)
+# v1.9.18: games.js 엔진 규칙(그림 없이 — 캔버스 null, couple.js 없으면 옛 그림으로 대신)
+_g = quickjs.Context()
+_g.eval((ROOT / 'games.js').read_text())
+_grun = lambda js: _g.eval(js)
+check('게임 엔진: 여섯 개', _grun("DoryGames.ids.join(',')"), 'jump,stack,tap,fly,balloon,moon')
+check('날기: 탭 안 하면 떨어져 끝(0점)', _grun("(function(){ var g = DoryGames.create('fly', null, { manual: true, seed: 3 }); g.tap(); g.step(4000); return g.state() + ':' + g.score(); })()"), 'over:0')
+check('날기: 틈을 따라 날면 점수', _grun("(function(){ var g = DoryGames.create('fly', null, { manual: true, seed: 3 }); g.tap(); for (var t = 0; t < 9000; t += 16.7) { var p = g.peek(); var c = p.cols.filter(function (c) { return c.x + 20 > p.px - 10; })[0]; var y = c ? c.top + c.g * 0.55 : 220; if (p.y > y && p.vy > -50) g.tap(); g.step(16.7); } return g.state() === 'play' && g.score() >= 3; })()"), True)
+check('풍선: 누르는 동안 커지고, 떼면 크기만큼 점수', _grun("(function(){ var sc = 0; var g = DoryGames.create('balloon', null, { manual: true, seed: 2, onScore: function (n) { sc = n; } }); g.tap(); g.tap(); var r0 = g.peek().r; g.step(500); var r1 = g.peek().r; g.release(); return (r1 > r0) + ':' + (sc > 0) + ':' + g.peek().phase + ':' + g.hold; })()"), 'true:true:next:true')
+check('풍선: 손을 안 떼면 펑 — 세 번이면 끝', _grun("(function(){ var g = DoryGames.create('balloon', null, { manual: true, seed: 2 }); g.tap(); for (var i = 0; i < 3; i++) { while (g.peek().phase !== 'idle' && g.state() === 'play') g.step(16.7); g.tap(); g.step(8000); } return g.state() + ':' + g.peek().lives + ':' + g.score(); })()"), 'over:0:0')
+check('풍선: 다른 게임은 떼기가 아무 일 없음', _grun("(function(){ var g = DoryGames.create('jump', null, { manual: true, seed: 1 }); g.tap(); g.release(); return g.hold + ':' + g.state(); })()"), 'false:play')
+check('달 점프: 발판이 머리 위일 때 탭하면 한 층', _grun("(function(){ var g = DoryGames.create('moon', null, { manual: true, seed: 1 }); g.tap(); var n = 0; for (var t = 0; t < 30000 && n < 5; t += 16.7) { var p = g.peek(); if (!p.jumping && !p.falling && Math.abs(p.nx - p.hx) < 20) { g.tap(); n++; g.step(800); } else g.step(16.7); } return g.state() + ':' + g.peek().floor; })()"), 'play:5')
+check('달 점프: 비켜 있을 때 탭하면 떨어져 끝', _grun("(function(){ var g = DoryGames.create('moon', null, { manual: true, seed: 1 }); g.tap(); for (var t = 0; t < 10000; t += 16.7) { var p = g.peek(); if (Math.abs(p.nx - p.hx) > p.nw / 2 + 20) break; g.step(16.7); } g.tap(); g.step(1500); return g.state() + ':' + g.score(); })()"), 'over:0')
 check('미니게임: 점수 정리', run("[CoupleBoardCore.normGameScore('12.9'), CoupleBoardCore.normGameScore(-3), CoupleBoardCore.normGameScore('x'), CoupleBoardCore.normGameScore(5e9)].join(',')"), '12,0,0,1000000')
 check('미니게임: 그날 결과(이긴 게임 수·무승부 게임)', run("(function(){ var r = CoupleBoardCore.gameDayResult(" + _gr + ", '2026-12-03'); return r.wins['모고도리'] + ':' + r.wins['도리'] + '|' + r.games.stack.win + '|' + r.winner + '|' + r.played; })()"), '0:1|무|도리|2')
 check('미니게임: 한 사람만 한 게임은 승부 없음', run("(function(){ var r = CoupleBoardCore.gameDayResult({ '2026-12-05': { '도리': { tap: { s: 9 } } } }, '2026-12-05'); return String(r.winner) + '|' + r.played + '|' + r.games.tap['모고도리']; })()"), 'null|0|null')
