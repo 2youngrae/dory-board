@@ -884,6 +884,14 @@ ok("stage.addEventListener('pointerup', onUp);" in app and "stage.addEventListen
 ok("fly: '#e3f2ff', balloon: '#fff1d6', moon: '#ece6ff'" in app, 'v1.9.18 app: 오늘 탭 게임 아이콘 바탕')
 ok(all(f'.game-card.game-{k} {{' in _css for k in ('fly', 'balloon', 'moon')), 'v1.9.18 css: 새 게임 카드 색')
 ok("{ id: 'balloon', name: '풍선 불기'" in _core and "{ id: 'moon', name: '달까지 점프'" in _core and "{ id: 'fly', name: '고슴도치 날기'" in _core, 'v1.9.18 core: 게임 목록 여섯 개')
+# v1.9.19: 아이폰 알림이 끊기던 것
+ok('function isApplePush()' in sw and 'if (isApplePush()) return deliverPushApple(title, options, url, notesPush);' in sw, 'v1.9.19 sw: 애플은 늘 알림을 띄움(조용한 푸시 금지)')
+ok('function deliverPushApple(' in sw and sw.index('return showBoardNotification(title, options).then(function () {\n    return self.clients.matchAll') > 0, 'v1.9.19 sw: 애플은 알림부터 띄우고 그다음 창 확인')
+ok('var plain = { body: options && options.body' in sw, 'v1.9.19 sw: 꾸밈 옵션이 거절되면 다시 띄움')
+ok("var LS_PUSH_WANT = 'couple-board:push-want:v1';" in app and 'function recoverPush()' in app and 'function pushLostNotice()' in app, 'v1.9.19 app: 끊긴 구독 되살리기·안내')
+ok('if (oldEp && oldEp !== sub.endpoint) deletePushSubscription(oldEp);' in app, 'v1.9.19 app: 옛 구독 주소는 서버에서 지움')
+ok("writeLS(LS_PUSH_WANT, '0'); // v1.9.19" in app, 'v1.9.19 app: 일부러 끈 기기는 되살리지 않음')
+ok("root.document.visibilityState === 'visible' && push.state === 'on' && !push.busy) loadPushState();" in app, 'v1.9.19 app: 앱으로 돌아올 때 구독 확인')
 
 ok('create table if not exists public.push_photos' in sql, 'v1.8.9 schema: push_photos 표')
 ok('alter table public.push_photos enable row level security' in sql, 'v1.8.9 schema: push_photos RLS')

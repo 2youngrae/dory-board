@@ -730,6 +730,7 @@ collect('JSON.stringify(runPhase194())', c194)
 # v1.9.16: 날짜 선택기를 직접 만든 시트로(picker.js, tests/e2e/date_picker_check.js).
 # v1.9.17: 오늘 탭(오늘 홈 + 놀이: 밸런스 게임·버킷리스트), 설정은 오늘 탭 ⚙ (tests/e2e/today_check.js).
 # v1.9.18: 미니게임 셋(고슴도치 날기·풍선 불기·달까지 점프) + 게임 속 고슴도치를 도트 그림으로 (tests/e2e/game_check.js).
+# v1.9.19: 아이폰 알림이 끊기던 것(애플은 늘 알림 띄우기·끊긴 구독 되살리기) (tests/e2e/push_ios_check.js).
 # v1.9.10: 상대 '입력 중' 말풍선 떨림 없애기(입력 그침 0.8초 유예·부드럽게 자라고 접힘·다시 그릴 때 깜빡임 없음).
 # v1.9.9: 고슴도치를 세밀한 도트로 다시 그림(tests/e2e/couple_check.js).
 # v1.9.8: 도트 캐릭터가 늘 상대 쪽을 봄·고슴도치 펫(tests/e2e/couple_check.js).

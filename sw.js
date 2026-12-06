@@ -4,19 +4,19 @@
    푸시(push) 알림 표시와 알림 클릭 시 앱 열기를 담당합니다. */
 'use strict';
 
-var VERSION = 'v1.9.18';
+var VERSION = 'v1.9.19';
 var STATIC_CACHE = 'couple-board-static-' + VERSION;
 var RUNTIME_CACHE = 'couple-board-runtime-' + VERSION;
 
 var PRECACHE = [
   './',
   './index.html',
-  './styles.css?v=136',
-  './core.js?v=136',
-  './games.js?v=136',
-  './couple.js?v=136',
-  './picker.js?v=136',
-  './app.js?v=136',
+  './styles.css?v=137',
+  './core.js?v=137',
+  './games.js?v=137',
+  './couple.js?v=137',
+  './picker.js?v=137',
+  './app.js?v=137',
   './manifest.json',
   './badge-96.png?v=23',
   './logo-72.png?v=18',
@@ -185,13 +185,37 @@ function askActiveTab(client) {
 /* 알림을 띄운다. options를 모르는 브라우저·권한이 꺼진 기기에서 거절돼도
    처리되지 않은 거절로 남지 않게 조용히 삼킨다(v1.8.10). */
 function showBoardNotification(title, options) {
-  return self.registration.showNotification(title, options).then(null, function () { return null; });
+  /* v1.9.19: 꾸밈 옵션 때문에 거절되면(사파리 등) 꼭 필요한 것만 넣어 한 번 더 띄운다.
+     아이폰은 알림을 못 띄운 푸시가 몇 번 쌓이면 구독을 끊어 버리므로, 어떻게든 하나는 띄워야 한다. */
+  return self.registration.showNotification(title, options).then(null, function () {
+    var plain = { body: options && options.body, tag: options && options.tag, data: options && options.data, icon: options && options.icon };
+    return self.registration.showNotification(title, plain).then(null, function () { return null; });
+  });
+}
+
+/* v1.9.19: 애플(아이폰·아이패드·맥 사파리) 푸시인지.
+   애플은 '조용한 푸시'를 허락하지 않는다 — 푸시를 받고 알림을 띄우지 않으면(3번쯤) 그 기기의 구독을
+   끊어 버리고, 서버에는 계속 '보냈음(201)'처럼 답해서 알 수도 없다. 그래서 애플에서는 늘 알림을 띄운다.
+   (홈 화면 앱의 서비스 워커 UA에는 'Safari'가 없을 수 있어 AppleWebKit + 기기 이름으로 본다) */
+function isApplePush() {
+  var ua = String((self.navigator && self.navigator.userAgent) || '');
+  return /iPhone|iPad|iPod|Macintosh/.test(ua) && /AppleWebKit/.test(ua) && !/Chrome|Chromium|CriOS|Edg|OPR|Android|Firefox|FxiOS/.test(ua);
+}
+
+/* 애플에서 채팅 탭을 보고 있을 때: 알림은 띄우되(구독 유지) 바로 닫는다. */
+function closeTagged(tag) {
+  if (!tag || !self.registration || typeof self.registration.getNotifications !== 'function') return Promise.resolve(null);
+  return self.registration.getNotifications({ tag: tag }).then(function (list) {
+    Array.prototype.forEach.call(list || [], function (n) { try { n.close(); } catch (e) { /* 무시 */ } });
+    return null;
+  }).then(null, function () { return null; });
 }
 
 /* 알림이 왔을 때: 앱 창이 보이고 그 창이 쪽지 탭을 보고 있으면
    (그리고 이 알림도 쪽지·반응 알림이면) 알림을 띄우지 않고 화면만 새로 고친다. */
 function deliverPush(title, options, url) {
   var notesPush = isNotesPushUrl(url);
+  if (isApplePush()) return deliverPushApple(title, options, url, notesPush);
   return self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (list) {
     var visible = (list || []).filter(function (c) {
       return isAppWindow(c) && c.visibilityState === 'visible';
@@ -213,6 +237,20 @@ function deliverPush(title, options, url) {
       return showBoardNotification(title, options);
     });
   }).then(null, function () { return showBoardNotification(title, options); });
+}
+
+/* v1.9.19: 애플 — 먼저 알림부터 띄우고(늦지 않게), 그다음 열린 창에 알린다.
+   채팅 탭을 보고 있고 이 알림이 채팅 알림이면 띄운 알림을 곧바로 닫는다. */
+function deliverPushApple(title, options, url, notesPush) {
+  return showBoardNotification(title, options).then(function () {
+    return self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  }).then(function (list) {
+    var visible = (list || []).filter(function (c) { return isAppWindow(c) && c.visibilityState === 'visible'; });
+    visible.forEach(function (c) { try { c.postMessage({ type: 'PUSH_RECEIVED', url: url }); } catch (e) { /* 닫힌 창 */ } });
+    if (!notesPush || !visible.length) return null;
+    return Promise.all(visible.map(function (c) { return askActiveTab(c).then(function (tab) { return tab || tabOfUrl(c.url); }); }))
+      .then(function (tabs) { return tabs.indexOf('notes') >= 0 ? closeTagged(options && options.tag) : null; });
+  }).then(null, function () { return null; });
 }
 
 self.addEventListener('push', function (event) {

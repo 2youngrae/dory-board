@@ -16,13 +16,16 @@
   var LS_THEME = 'couple-board:theme:v1'; // 화면 테마: system | light | dark (기본 system)
   var LS_WEATHER = 'couple-board:weather:v1'; // 헤더 날씨 캐시(좌표·기온·코드·시각)
   var LS_PUSH_USER = 'couple-board:push-user:v1'; // 알림 구독에 마지막으로 적어 둔 사용자 이름
+  var LS_PUSH_WANT = 'couple-board:push-want:v1'; // v1.9.19: 이 기기에서 알림을 켜 두었는지('1'·'0')
+  var LS_PUSH_EP = 'couple-board:push-endpoint:v1'; // v1.9.19: 서버에 마지막으로 적은 이 기기 구독 주소
+  var LS_PUSH_LOST = 'couple-board:push-lost:v1'; // v1.9.19: '알림이 끊겼어요' 안내를 마지막으로 띄운 날
   var LS_ARCHIVE_TRY = 'couple-board:archive-try:v1';
   var LS_PHOTO_HEALTH = 'couple-board:photo-health:v1'; // v1.8.58: 사진 업로드 성공·실패 기록(설정 경고용) // v1.8.51: 마지막으로 쪽지 보관을 시도한 시각
   var LS_OUTBOX = 'couple-board:outbox:v1'; // v1.8.24: 오프라인에서 보낸 쪽지의 전송 대기열
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.9.18';
+  var APP_VERSION = 'v1.9.19';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -11201,19 +11204,68 @@
       if (!reg || !reg.pushManager) throw new Error('no-push-manager');
       return reg.pushManager.getSubscription();
     }).then(function (sub) {
+      if (!sub && pushWanted() && !push.busy && !push.recovering) return recoverPush(); // v1.9.19: 켜 두었는데 구독이 사라짐(아이폰이 끊음)
       push.sub = sub || null;
       setPushUI(push.busy ? 'busy' : (sub ? 'on' : 'off'));
+      if (sub) writeLS(LS_PUSH_WANT, '1');
       /* v1.8.11: 기기 OS로 고른 사용자가 구독에 적힌 이름과 다르면 한 번 맞춰 둔다.
          (개인 알림 대상이 이 기기를 찾을 수 있도록. 다음 열람부터는 건너뛴다) */
       /* v1.8.93: 하루 한 번은 구독을 서버에 다시 적는다 — 상대 폰 설정의 '마지막 확인' 날짜가 되고,
          아이폰처럼 구독 주소가 바뀌었는데 서버에는 옛 주소만 남은 경우도 저절로 고쳐진다. */
       var staleSub = Date.now() - (Number(readLS(LS_PUSH_SYNCED)) || 0) > 24 * 3600 * 1000;
-      if (sub && syncConfigured() && (readLS(LS_PUSH_USER) !== cfg.user || staleSub)) {
-        savePushSubscription(sub).then(null, function () { /* 다음에 다시 시도 */ });
+      var epChanged = !!sub && readLS(LS_PUSH_EP) !== sub.endpoint; // v1.9.19: 주소가 바뀌었으면 바로 다시 적는다
+      if (sub && syncConfigured() && !push.resync && (readLS(LS_PUSH_USER) !== cfg.user || staleSub || epChanged)) {
+        push.resync = true; // v1.9.19: 켤 때 여러 번 불려도 한 번만 보낸다
+        savePushSubscription(sub).then(function () { push.resync = false; }, function () { push.resync = false; /* 다음에 다시 시도 */ });
       }
       return push.sub;
     }, function () {
       setPushUI('off', '알림 등록을 확인하지 못했어요');
+      return null;
+    });
+  }
+
+  /* ---- v1.9.19: 아이폰에서 저절로 끊긴 알림 되살리기 ----
+     아이폰(사파리)은 알림을 띄우지 못한 푸시가 몇 번 쌓이면 그 기기의 구독을 말없이 끊는다.
+     서버는 그래도 '보냈음'으로 답을 받아 모르고, 폰에서는 알림 켜기가 '꺼짐'으로 돌아가 있었다.
+     켜 둔 기기(LS_PUSH_WANT)인데 구독이 없으면: 권한이 그대로면 조용히 다시 구독해 서버에 적고,
+     권한까지 사라졌으면 하루 한 번 '다시 켜 주세요' 안내를 띄운다. */
+  function pushWanted() {
+    var w = readLS(LS_PUSH_WANT);
+    if (w === '1') return true;
+    if (w === '0') return false;
+    return !!readLS(LS_PUSH_USER); // 예전 버전에서 켠 기기(서버에 한 번이라도 적었음)
+  }
+  function pushLostNotice() {
+    setPushUI('off', '⚠️ 알림이 저절로 꺼졌어요. [알림 켜기]를 다시 눌러 주세요');
+    var day = C.todayKey();
+    if (readLS(LS_PUSH_LOST) === day) return;
+    writeLS(LS_PUSH_LOST, day);
+    toast('🔔 이 기기 알림이 꺼져 있어요 · 설정에서 [알림 켜기]를 다시 눌러 주세요');
+  }
+  function recoverPush() {
+    push.sub = null;
+    push.recovering = true;
+    return recoverPush0().then(function (v) { push.recovering = false; return v; });
+  }
+  function recoverPush0() {
+    if (!syncConfigured() || (isIos() && !isStandalone())) { setPushUI(isIos() && !isStandalone() ? 'ios' : 'off'); return Promise.resolve(null); }
+    if (readPermission() !== 'granted') { pushLostNotice(); return Promise.resolve(null); }
+    setPushUI('busy', '끊긴 알림을 다시 잇는 중…');
+    return ensureSW().then(function (reg) {
+      if (!reg || !reg.pushManager) throw new Error('no-push-manager');
+      return withTimeout(reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY) }), PUSH_STEP_TIMEOUT, PUSH_KEY_TIMEOUT_MSG);
+    }).then(function (sub) {
+      if (!sub) throw new Error('no-sub');
+      push.sub = sub;
+      return savePushSubscription(sub).then(function () {
+        writeLS(LS_PUSH_WANT, '1');
+        setPushUI('on');
+        toast('🔔 끊겼던 알림을 다시 이었어요');
+        return sub;
+      });
+    }).then(null, function () {
+      pushLostNotice(); // 아이폰은 손으로 눌러야만 다시 구독되기도 한다
       return null;
     });
   }
@@ -11248,6 +11300,10 @@
       if (!res.ok) throw new Error(pushError(res.status, res.data));
       writeLS(LS_PUSH_USER, cfg.user);
       writeLS(LS_PUSH_SYNCED, String(Date.now())); // v1.8.93
+      // v1.9.19: 이 기기의 예전 구독 주소(아이폰이 끊은 것)는 서버에서 지운다 — 남겨 두면 계속 헛보냄
+      var oldEp = readLS(LS_PUSH_EP);
+      if (oldEp && oldEp !== sub.endpoint) deletePushSubscription(oldEp);
+      writeLS(LS_PUSH_EP, sub.endpoint);
       return true;
     }, function (err) {
       if (err && err.message === 'timeout') throw new Error(PUSH_SAVE_TIMEOUT_MSG);
@@ -11318,6 +11374,7 @@
       return withTimeout(savePushSubscription(sub), PUSH_STEP_TIMEOUT, PUSH_SAVE_TIMEOUT_MSG);
     }).then(function () {
       push.busy = false;
+      writeLS(LS_PUSH_WANT, '1'); // v1.9.19
       setPushUI('on');
       toast('이 기기에서 푸시 알림을 받아요 🔔');
     }).then(null, function (err) {
@@ -11357,6 +11414,8 @@
     }).then(function () {
       push.busy = false;
       push.sub = null;
+      writeLS(LS_PUSH_WANT, '0'); // v1.9.19: 일부러 끈 것 — 되살리지 않음
+      writeLS(LS_PUSH_EP, '');
       setPushUI('off', '이 기기 알림을 껐어요');
       toast('이 기기에서는 더 이상 알림이 오지 않아요');
     }, function () {
@@ -13892,6 +13951,10 @@
       closeReactPicker();
     }, true);
     root.addEventListener('pageshow', function () { if (push.state === 'on') loadPushState(); });
+    // v1.9.19: 앱으로 돌아올 때도 구독이 살아 있는지 본다(기기 안에서만 확인 — 서버 통신은 끊겼을 때만)
+    if (root.document) root.document.addEventListener('visibilitychange', function () {
+      if (root.document.visibilityState === 'visible' && push.state === 'on' && !push.busy) loadPushState();
+    });
 
     // 데이터
     $id('dataExport').addEventListener('click', exportJSON);
