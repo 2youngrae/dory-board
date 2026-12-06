@@ -562,31 +562,37 @@ def check_boot(name, state, view, tab, saved=None, hash_=None):
 DATA_SAVED = {'couple-board:data:v1': json.dumps({'shopping': [], 'plans': [], 'anniversaries': [], 'notes': []})}
 
 # 저장된 탭만 있고 주소에 아무것도 없음 → 저장된 탭
-s = boot_state(boot(dict(DATA_SAVED, **{'couple-board:tab:v1': 'notes'})))
+s = boot_state(boot(dict(DATA_SAVED, **{'couple-board:start-tab:v1': 'last', 'couple-board:tab:v1': 'notes'})))
 check_boot('새로고침: 저장된 탭(쪽지) 복원', s, 'view-notes', 'notes', saved='notes', hash_='#tab=notes')
 
 # 저장된 탭 + 유효한 hash → hash 우선
-s = boot_state(boot(dict(DATA_SAVED, **{'couple-board:tab:v1': 'notes'}), hash_='#tab=ann'))
+s = boot_state(boot(dict(DATA_SAVED, **{'couple-board:start-tab:v1': 'last', 'couple-board:tab:v1': 'notes'}), hash_='#tab=ann'))
 check_boot('새로고침: 주소 hash가 저장 탭보다 우선', s, 'view-ann', 'ann', saved='ann')
 
 # 저장된 탭 + 앱 바로가기 ?tab=plans → query 우선
-s = boot_state(boot(dict(DATA_SAVED, **{'couple-board:tab:v1': 'notes'}), search='?tab=plans'))
+s = boot_state(boot(dict(DATA_SAVED, **{'couple-board:start-tab:v1': 'last', 'couple-board:tab:v1': 'notes'}), search='?tab=plans'))
 check_boot('새로고침: 바로가기 ?tab= 적용', s, 'view-plans', 'plans', saved='plans')
 
 # 잘못된 hash + 저장된 탭 → 저장된 탭
-s = boot_state(boot(dict(DATA_SAVED, **{'couple-board:tab:v1': 'notes'}), hash_='#tab=nope'))
+s = boot_state(boot(dict(DATA_SAVED, **{'couple-board:start-tab:v1': 'last', 'couple-board:tab:v1': 'notes'}), hash_='#tab=nope'))
 check_boot('새로고침: 잘못된 hash면 저장 탭', s, 'view-notes', 'notes')
 
 # 공유 코드 hash(#d=)만 있으면 저장 탭 유지
-s = boot_state(boot(dict(DATA_SAVED, **{'couple-board:tab:v1': 'ann'}), hash_='#d=NOTAREALCODE'))
+s = boot_state(boot(dict(DATA_SAVED, **{'couple-board:start-tab:v1': 'last', 'couple-board:tab:v1': 'ann'}), hash_='#d=NOTAREALCODE'))
 check_boot('새로고침: 공유 코드 열어도 보던 탭', s, 'view-ann', 'ann')
 
-# 아무것도 없음 → 기본(장보기)
+# 아무것도 없음 → v1.9.17: 오늘 탭부터
 s = boot_state(boot(dict(DATA_SAVED)))
-check_boot('새로고침: 처음에는 장보기', s, 'view-shopping', 'shopping', hash_='')
+check_boot('v1.9.17 새로고침: 처음에는 오늘', s, 'view-today', 'today', hash_='#tab=today')
+# v1.9.17: 저장된 탭이 있어도 기본 설정이면 오늘부터
+s = boot_state(boot(dict(DATA_SAVED, **{'couple-board:tab:v1': 'notes'})))
+check_boot('v1.9.17 새로고침: 기본 설정이면 마지막 탭 대신 오늘', s, 'view-today', 'today')
+# '마지막에 본 탭'인데 저장값이 없으면 예전 기본(장보기)
+s = boot_state(boot(dict(DATA_SAVED, **{'couple-board:start-tab:v1': 'last'})))
+check_boot('새로고침: 마지막 탭 설정 + 저장 없음은 장보기', s, 'view-shopping', 'shopping', hash_='')
 
 # 저장된 탭이 깨진 값이면 기본
-s = boot_state(boot(dict(DATA_SAVED, **{'couple-board:tab:v1': 'bogus'})))
+s = boot_state(boot(dict(DATA_SAVED, **{'couple-board:start-tab:v1': 'last', 'couple-board:tab:v1': 'bogus'})))
 check_boot('새로고침: 깨진 저장값은 기본 탭', s, 'view-shopping', 'shopping')
 
 # ---- v1.8.11: 기기 OS로 현재 사용자 고르기 ----
@@ -721,6 +727,8 @@ collect('JSON.stringify(runPhase194())', c194)
 # v1.9.13: 말풍선은 빈 곳 쪽으로(얼굴·고슴도치를 가리지 않게, tests/e2e/couple_check.js).
 # v1.9.14: 무작위 움직임·고슴도치 몸 말고 가만히/굴러다니기(tests/e2e/couple_check.js).
 # v1.9.15: 먼저 말할 사람이 정해진 대화(오늘 예쁘다 → 모고도리 먼저).
+# v1.9.16: 날짜 선택기를 직접 만든 시트로(picker.js, tests/e2e/date_picker_check.js).
+# v1.9.17: 오늘 탭(오늘 홈 + 놀이: 밸런스 게임·버킷리스트), 설정은 오늘 탭 ⚙ (tests/e2e/today_check.js).
 # v1.9.10: 상대 '입력 중' 말풍선 떨림 없애기(입력 그침 0.8초 유예·부드럽게 자라고 접힘·다시 그릴 때 깜빡임 없음).
 # v1.9.9: 고슴도치를 세밀한 도트로 다시 그림(tests/e2e/couple_check.js).
 # v1.9.8: 도트 캐릭터가 늘 상대 쪽을 봄·고슴도치 펫(tests/e2e/couple_check.js).
@@ -2418,7 +2426,7 @@ PRE37B = ("try { localStorage.setItem('couple-board:config:v1', JSON.stringify({
           " localStorage.setItem('couple-board:data:v1', JSON.stringify({ shopping: [], plans: [],"
           " anniversaries: [], notes: [{ id: 'd44', author: '도리', text: '지난 글', createdAt: %d,"
           " updatedAt: %d }], chatRead: { '모고도리': %d } }));"
-          " localStorage.setItem('couple-board:tab:v1', 'notes'); } catch (e) {}" % (T37, T37, T37))
+          " localStorage.setItem('couple-board:start-tab:v1', 'last'); localStorage.setItem('couple-board:tab:v1', 'notes'); } catch (e) {}" % (T37, T37, T37))
 c37b = boot_rt(PRE37B)
 open_ws(c37b)
 reply_ok(c37b)
@@ -2430,7 +2438,7 @@ rec('v1.8.37 붙을 때: 보드 내용 없음', bool(_ann37) and sorted(_ann37[0
 PRE37C = ("try { localStorage.setItem('couple-board:config:v1', JSON.stringify({ userManual: true, user: '모고도리',"
           " lastSyncAt: 0, supa: { url: 'https://testproj.supabase.co',"
           " key: 'anon-key-for-test-0123456789abcdef', room: 'read-room-37c' } }));"
-          " localStorage.setItem('couple-board:tab:v1', 'shopping'); } catch (e) {}")
+          " localStorage.setItem('couple-board:start-tab:v1', 'last'); localStorage.setItem('couple-board:tab:v1', 'shopping'); } catch (e) {}")
 c37c = boot_rt(PRE37C)
 open_ws(c37c)
 reply_ok(c37c)
@@ -2492,7 +2500,7 @@ rec('v1.8.39 설정: 버전 칸은 맨 아래 그대로',
 PRE40 = ("try { localStorage.setItem('couple-board:config:v1', JSON.stringify({ userManual: true, user: '모고도리',"
          " lastSyncAt: 0, supa: { url: 'https://testproj.supabase.co',"
          " key: 'anon-key-for-test-0123456789abcdef', room: 'status-room-40' } }));"
-         " localStorage.setItem('couple-board:tab:v1', 'notes'); } catch (e) {}")
+         " localStorage.setItem('couple-board:start-tab:v1', 'last'); localStorage.setItem('couple-board:tab:v1', 'notes'); } catch (e) {}")
 
 
 def status40(c, nid):
@@ -2587,7 +2595,7 @@ rec('v1.8.40 표시: 페이지 어디에도 예전 1·대기 글자 없음',
 PRE41 = ("try { localStorage.setItem('couple-board:config:v1', JSON.stringify({ userManual: true, user: '모고도리',"
          " lastSyncAt: 0, supa: { url: 'https://testproj.supabase.co',"
          " key: 'anon-key-for-test-0123456789abcdef', room: 'read-reply-room-41' } }));"
-         " localStorage.setItem('couple-board:tab:v1', 'notes'); } catch (e) {}")
+         " localStorage.setItem('couple-board:start-tab:v1', 'last'); localStorage.setItem('couple-board:tab:v1', 'notes'); } catch (e) {}")
 c41 = boot_rt(PRE41)
 open_ws(c41)
 reply_ok(c41)
@@ -2706,7 +2714,7 @@ rec('v1.8.41 보내기: 쪽지·보낸 사람은 그대로',
 PRE42 = ("try { localStorage.setItem('couple-board:config:v1', JSON.stringify({ userManual: true, user: '모고도리',"
          " lastSyncAt: 0, supa: { url: 'https://testproj.supabase.co',"
          " key: 'anon-key-for-test-0123456789abcdef', room: 'photo-menu-room-42' } }));"
-         " localStorage.setItem('couple-board:tab:v1', 'notes'); } catch (e) {}")
+         " localStorage.setItem('couple-board:start-tab:v1', 'last'); localStorage.setItem('couple-board:tab:v1', 'notes'); } catch (e) {}")
 c42 = boot_rt(PRE42)
 run(c42, "CoupleBoardApp._debug.setTab('notes')")
 

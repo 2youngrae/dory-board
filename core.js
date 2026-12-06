@@ -350,6 +350,8 @@
   }
 
   /* ---------- 보드 구조 ---------- */
+  /* v1.9.17: '오늘' 탭의 버킷리스트(bucket)·밸런스 게임(balance). 항목이 있을 때만 보드에 키가 생긴다. */
+  var EXTRA_SECS = ['bucket', 'balance'];
   function emptyBoard() {
     return { shopping: [], plans: [], anniversaries: [], notes: [], versions: {} };
   }
@@ -930,6 +932,20 @@
       if (arm) it.remind = arm;
       var ads = normAnnDates(raw.annDates);
       if (ads) it.annDates = ads;
+    } else if (sec === 'bucket') {
+      // v1.9.17: 우리 버킷리스트 — 한 줄 제목 · 했어요(done) · 한 날(doneAt) · 적은 사람(by)
+      it.title = str(raw.title, 80).trim();
+      it.done = !!raw.done;
+      var bda = num(raw.doneAt);
+      if (it.done && bda) it.doneAt = bda;
+      it.by = normUser(raw.by);
+    } else if (sec === 'balance') {
+      // v1.9.17: 밸런스 게임 고른 것 — 하루·사람마다 한 줄(id 'bal-날짜-사람'), 질문 id(q)와 고른 쪽(a·b)
+      var bd0 = parseDateKey(raw.day);
+      it.day = bd0 ? keyOf(bd0) : '';
+      it.user = normUser(raw.user);
+      it.q = str(raw.q, 12).trim();
+      it.pick = raw.pick === 'a' || raw.pick === 'b' ? raw.pick : '';
     } else {
       it.author = normUser(raw.author);
       it.text = str(raw.text, 300).trim();
@@ -1252,8 +1268,10 @@
   function normalizeBoard(raw) {
     var out = emptyBoard();
     if (!raw || typeof raw !== 'object') { out.chatRead = {}; return out; }
-    var sections = { shopping: 'name', plans: 'title', anniversaries: 'date', notes: 'text' };
+    var sections = { shopping: 'name', plans: 'title', anniversaries: 'date', notes: 'text', bucket: 'title', balance: 'pick' };
     Object.keys(sections).forEach(function (sec) {
+      // v1.9.17: 버킷리스트·밸런스 게임은 있을 때만 키를 둔다(예전 보드·백업과 모양이 같게)
+      if (EXTRA_SECS.indexOf(sec) >= 0 && !(Array.isArray(raw[sec]) && raw[sec].length)) return;
       var arr = Array.isArray(raw[sec]) ? raw[sec] : [];
       var seen = {};
       var list = [];
@@ -1268,9 +1286,11 @@
         var must = sections[sec];
         var keep = !!n[must] || !!n.deleted;
         if (!keep && sec === 'notes') keep = !!(n.photo || (n.photos && n.photos.length));
+        if (keep && sec === 'balance' && !n.deleted && !n.day) keep = false;
         if (!keep) continue;
         list.push(n);
       }
+      if (EXTRA_SECS.indexOf(sec) >= 0 && !list.length) return;
       out[sec] = list;
     });
     // 역할별 앱 버전(v1.8.34) — 문자열만 통과시키고, 없으면 빈 객체.
@@ -1318,7 +1338,9 @@
     var nowMs = num(now) || Date.now();
     var cutoff = nowMs - TOMBSTONE_DAYS * DAY;
     var merged = emptyBoard();
-    ['shopping', 'plans', 'anniversaries', 'notes'].forEach(function (sec) {
+    ['shopping', 'plans', 'anniversaries', 'notes'].concat(EXTRA_SECS).forEach(function (sec) {
+      // v1.9.17: 버킷리스트·밸런스 게임은 어느 쪽에든 있을 때만
+      if (EXTRA_SECS.indexOf(sec) >= 0 && !((base && Array.isArray(base[sec]) && base[sec].length) || (incoming && Array.isArray(incoming[sec]) && incoming[sec].length))) return;
       var map = {}, order = [];
       function take(list) {
         (list || []).forEach(function (raw) {
@@ -1371,6 +1393,7 @@
         }
         out.push(it);
       });
+      if (EXTRA_SECS.indexOf(sec) >= 0 && !out.length) return;
       merged[sec] = out;
     });
     // 역할별 앱 버전: 역할마다 더 높은 값을 남긴다(낮은 버전 기기가 되돌리지 못하게).
@@ -1392,7 +1415,8 @@
   /* 변경 감지를 위한 지문(항목 순서에 흔들리지 않게 id 정렬) */
   function boardFingerprint(board) {
     var b = normalizeBoard(board || {});
-    ['shopping', 'plans', 'anniversaries', 'notes'].forEach(function (sec) {
+    ['shopping', 'plans', 'anniversaries', 'notes'].concat(EXTRA_SECS).forEach(function (sec) {
+      if (!b[sec]) return;
       b[sec].sort(function (x, y) { return x.id < y.id ? -1 : x.id > y.id ? 1 : 0; });
     });
     /* v1.8.34: 역할별 앱 버전(versions)은 '무엇이 바뀌었나' 지문에서 뺀다.
@@ -1533,7 +1557,8 @@
   /* ---------- 탭 기억(새로고침·앱 재실행 시 마지막 탭 복원) ----------
      URL  #tab=plans  또는  ?tab=plans  → 저장된 마지막 탭 → 기본(할 일) 순서로 고른다.
      '설정'은 탭이 아니라 시트라서 여기 들어오지 않는다(앱이 따로 처리). */
-  var TABS = ['shopping', 'plans', 'ann', 'notes', 'settings'];
+  // v1.9.17: '오늘'(today)을 맨 앞에. 설정은 아래 탭에서 빠지고 오늘 탭 ⚙로 들어가지만 주소·기억은 그대로.
+  var TABS = ['today', 'shopping', 'plans', 'ann', 'notes', 'settings'];
   var DEFAULT_TAB = 'shopping';
   /* 첫 탭은 v1.8에서 화면 이름이 '할 일'로 바뀌었지만 내부 id는 'shopping' 그대로다
      (Supabase JSONB 키·localStorage·기존 링크 호환). 새 이름의 주소도 받아 준다. */
@@ -1544,7 +1569,8 @@
     todos: 'shopping', todo: 'shopping',
     date: 'plans', dates: 'plans', plan: 'plans',
     note: 'notes', memo: 'notes',
-    anniv: 'ann', anniversary: 'ann'
+    anniv: 'ann', anniversary: 'ann',
+    home: 'today', play: 'today'
   };
 
   function normTab(v) {
@@ -2460,6 +2486,67 @@
     return best;
   }
 
+  /* ---------- v1.9.17: 오늘 탭 — 밸런스 게임 · 함께한 날 ----------
+     밸런스 게임은 하루 한 문제(둘이 같은 문제). 고른 것은 보드 balance 구간에 하루·사람마다 한 줄. */
+  var BALANCE = [
+    ['바다 여행', '산 여행'], ['평생 여름', '평생 겨울'], ['떡볶이', '치킨'], ['아침형 인간', '저녁형 인간'],
+    ['집에서 영화', '영화관 가기'], ['짜장면', '짬뽕'], ['계획 여행', '즉흥 여행'], ['카톡 10번', '전화 1번'],
+    ['강아지', '고양이'], ['비 오는 날 집콕', '맑은 날 산책'], ['단짠 디저트', '매운 야식'], ['캠핑', '호캉스'],
+    ['깜짝 선물', '고른 선물'], ['같이 요리', '같이 외식'], ['놀이공원', '전시회'], ['새벽 드라이브', '한낮 피크닉'],
+    ['부먹', '찍먹'], ['커피', '차'], ['일출 보기', '일몰 보기'], ['손편지', '깜짝 이벤트'],
+    ['국내 한 달', '해외 일주일'], ['라면에 계란', '라면에 치즈'], ['노래방', 'PC방'], ['기차 여행', '자동차 여행'],
+    ['민초 좋아', '민초 싫어'], ['같은 취미', '각자 취미'], ['아이스 아메리카노', '따뜻한 라떼'], ['한식', '양식'],
+    ['방탈출', '보드게임'], ['봄', '가을'], ['피자 도우 끝 먹기', '안 먹기'], ['10분 일찍', '딱 맞춰'],
+    ['커플 잠옷', '커플 신발'], ['영화는 공포', '영화는 로맨스'], ['초밥', '삼겹살'], ['집순이·집돌이', '밖순이·밖돌이'],
+    ['자전거', '걷기'], ['사진 많이', '눈으로만'], ['콘서트', '뮤지컬'], ['과일 빙수', '팥빙수'],
+    ['아침밥 꼭', '아침밥 패스'], ['문자로 싸우기', '만나서 풀기'], ['쇼핑은 같이', '쇼핑은 혼자'], ['바닷가 마을', '숲속 오두막'],
+    ['낮잠 30분', '야식 한 그릇'], ['눈 오는 날', '벚꽃 피는 날'], ['큰 생일 파티', '둘만 조용히'], ['라디오', '팟캐스트'],
+    ['탕수육', '깐풍기'], ['수영장', '찜질방'], ['제주도', '부산'], ['아이돌 노래', '발라드'],
+    ['정리 잘하기', '요리 잘하기'], ['순두부찌개', '김치찌개'], ['아쿠아리움', '동물원'], ['편지 쓰기', '영상 편지'],
+    ['나만 아는 맛집', '줄 서는 맛집'], ['아침 데이트', '저녁 데이트'], ['비행기 창가', '비행기 복도'], ['모닝콜 해 주기', '굿나잇 인사']
+  ];
+  var BALANCE_START = '2026-01-01';
+  /* 그날의 밸런스 문제: { day, id: 'b<번호>', a, b } — 두 폰이 같은 날 같은 문제 */
+  function dailyBalance(dayKey) {
+    var day = parseDateKey(dayKey) ? keyOf(parseDateKey(dayKey)) : todayKey();
+    var n = qaDiffDays(BALANCE_START, day);
+    if (!isFinite(n)) n = 0;
+    var i = (((n * 37) % BALANCE.length) + BALANCE.length) % BALANCE.length; // 37은 60과 서로소 → 60일 동안 겹치지 않음
+    return { day: day, id: 'b' + i, a: BALANCE[i][0], b: BALANCE[i][1] };
+  }
+  function balanceText(id) {
+    var m = /^b(\d+)$/.exec(String(id || ''));
+    var q = m && BALANCE[Number(m[1])];
+    return q ? { a: q[0], b: q[1] } : null;
+  }
+  /* 그날 두 사람이 고른 것: { '모고도리': 'a'|'b'|'', '도리': … } */
+  function balancePicks(list, dayKey) {
+    var out = {}; out[USERS[0]] = ''; out[USERS[1]] = '';
+    (list || []).forEach(function (it) {
+      if (!it || it.deleted || it.day !== dayKey || !it.pick) return;
+      if (out.hasOwnProperty(it.user)) out[it.user] = it.pick;
+    });
+    return out;
+  }
+  function balanceId(dayKey, user) { return 'bal-' + dayKey + '-' + (normUser(user) === USERS[1] ? 'd' : 'm'); }
+  /* 함께한 날: 제목에 사귄·만난·연애·커플·처음·결혼이 들어간 양력 기념일 중 가장 이른 날부터 오늘까지(첫날 = 1일째).
+     없으면 null. { days, title, date } */
+  var TOGETHER_RE = /사귄|사귐|만난|연애|커플|처음|교제|결혼/;
+  function togetherSince(anniversaries, todayStr) {
+    var t = parseDateKey(todayStr) ? todayStr : todayKey();
+    var best = null;
+    (anniversaries || []).forEach(function (it) {
+      if (!it || it.deleted || it.lunar || !TOGETHER_RE.test(it.title || '')) return;
+      if (BIRTHDAY_RE.test(it.title || '')) return;
+      var d = parseDateKey(it.date);
+      if (!d || it.date > t) return;
+      if (!best || it.date < best.date) best = { date: keyOf(d), title: str(it.title, 40).trim() };
+    });
+    if (!best) return null;
+    best.days = qaDiffDays(best.date, t) + 1;
+    return best;
+  }
+
   /* ---------- v1.8.93: 설정 '상태 한눈에' 도움 함수 ---------- */
   /* 동기화 오류를 사람 말로. 브라우저마다 다른 네트워크 오류 글자(Failed to fetch · Load failed ·
      NetworkError …)는 '연결하지 못했어요'로 모은다. 이미 한국어면 그대로. */
@@ -2785,7 +2872,14 @@
     searchNotes: searchNotes,
     archiveBefore: archiveBefore,
     safeNote: safeNote,
-    photoEntries: photoEntries
+    photoEntries: photoEntries,
+    EXTRA_SECS: EXTRA_SECS,
+    BALANCE: BALANCE,
+    dailyBalance: dailyBalance,
+    balanceText: balanceText,
+    balancePicks: balancePicks,
+    balanceId: balanceId,
+    togetherSince: togetherSince
   };
 
   root.CoupleBoardCore = Core;

@@ -173,7 +173,7 @@ check('photo: 병합된 삭제 기록은 남고 사진은 없음', run("PM.notes
 
 # --- 보던 탭 기억 ---
 check('tab: 기본 탭', run("CoupleBoardCore.DEFAULT_TAB"), 'shopping')
-check('tab: 탭 목록', run("CoupleBoardCore.TABS.join(',')"), 'shopping,plans,ann,notes,settings')
+check('tab: 탭 목록', run("CoupleBoardCore.TABS.join(',')"), 'today,shopping,plans,ann,notes,settings')  # v1.9.17: 오늘
 check('tab: #tab= 해시', run("CoupleBoardCore.parseTabHash('#tab=notes')"), 'notes')
 check('tab: 해시 공백/# 여럿', run("CoupleBoardCore.parseTabHash('#/x&tab=ann')"), 'ann')
 check('tab: 짧은 해시', run("CoupleBoardCore.parseTabHash('#plans')"), 'plans')
@@ -1263,6 +1263,25 @@ check('미니게임: 한 사람만 한 게임은 승부 없음', run("(function(
 check('미니게임: 이긴 게임 수가 같으면 무승부', run("CoupleBoardCore.gameDayResult({ d: 1, '2026-12-05': { '모고도리': { jump: { s: 3 }, tap: { s: 1 } }, '도리': { jump: { s: 1 }, tap: { s: 3 } } } }, '2026-12-05').winner"), '무')
 check('미니게임: 전적은 오늘 전 날만', run("JSON.stringify(CoupleBoardCore.gameTally(" + _gr + ", '2026-12-05'))"), '{"무":0,"days":2,"모고도리":1,"도리":1}')
 check('미니게임: 역대 최고', run("CoupleBoardCore.gameBest(" + _gr + ", '모고도리', 'jump') + ',' + CoupleBoardCore.gameBest(" + _gr + ", '도리', 'stack') + ',' + CoupleBoardCore.gameBest({}, '도리', 'tap')"), '9,3,0')
+
+# --- v1.9.17: 오늘 탭 — 버킷리스트·밸런스 게임 구간, 함께한 날 ---
+check('오늘: 빈 보드에는 bucket·balance 키 없음', run("JSON.stringify(Object.keys(CoupleBoardCore.normalizeBoard({ shopping: [], bucket: [], balance: [] })))"), '["shopping","plans","anniversaries","notes","versions","chatRead"]')
+check('오늘: 버킷리스트 정리', run("JSON.stringify(CoupleBoardCore.normalizeBoard({ bucket: [{ id: 'k', title: '  오로라  ', done: true, doneAt: 5, by: '도리', createdAt: 1, updatedAt: 2 }, { id: 'e', title: '' }] }).bucket)"), '[{"id":"k","title":"오로라","done":true,"doneAt":5,"by":"도리","createdAt":1,"updatedAt":2}]')
+check('오늘: 안 한 버킷은 doneAt 버림', run("JSON.stringify(CoupleBoardCore.normalizeBoard({ bucket: [{ id: 'k', title: 'a', done: false, doneAt: 5, createdAt: 1, updatedAt: 1 }] }).bucket[0])"), '{"id":"k","title":"a","done":false,"by":"모고도리","createdAt":1,"updatedAt":1}')
+check('오늘: 밸런스 고른 것 정리(날짜·고른 쪽 없으면 버림)', run("CoupleBoardCore.normalizeBoard({ balance: [{ id: 'bal-2026-12-06-m', day: '2026-12-06', user: '모고도리', q: 'b3', pick: 'a', createdAt: 1, updatedAt: 1 }, { id: 'x', day: '', pick: 'a' }, { id: 'y', day: '2026-12-06', pick: 'c' }] }).balance.length"), 1)
+check('오늘: 합치면 한쪽에만 있던 버킷도 남음', run("CoupleBoardCore.mergeBoards({ bucket: [{ id: 'k', title: 'a', createdAt: 1, updatedAt: 1 }] }, { shopping: [] }).bucket.length"), 1)
+check('오늘: 합칠 때 늦게 고친 쪽(했어요)', run("CoupleBoardCore.mergeBoards({ bucket: [{ id: 'k', title: 'a', createdAt: 1, updatedAt: 1 }] }, { bucket: [{ id: 'k', title: 'a', done: true, doneAt: 9, createdAt: 1, updatedAt: 9 }] }).bucket[0].done"), True)
+check('오늘: 둘 다 없으면 합친 보드에도 키 없음', run("'bucket' in CoupleBoardCore.mergeBoards({}, {})"), False)
+check('오늘: 지문에 버킷 포함', run("CoupleBoardCore.boardFingerprint({ bucket: [{ id: 'k', title: 'a', createdAt: 1, updatedAt: 1 }] }) === CoupleBoardCore.boardFingerprint({})"), False)
+check('오늘: 밸런스 60문제', run("CoupleBoardCore.BALANCE.length"), 60)
+check('오늘: 같은 날 같은 문제', run("CoupleBoardCore.dailyBalance('2026-12-06').id === CoupleBoardCore.dailyBalance('2026-12-06').id"), True)
+check('오늘: 60일 동안 겹치지 않음', run("(function(){ var s = {}; for (var i = 0; i < 60; i++) s[CoupleBoardCore.dailyBalance(CoupleBoardCore.addDaysKey('2026-12-06', i)).id] = 1; return Object.keys(s).length; })()"), 60)
+check('오늘: 고른 것 읽기', run("JSON.stringify(CoupleBoardCore.balancePicks([{ day: '2026-12-06', user: '도리', pick: 'b' }, { day: '2026-12-05', user: '모고도리', pick: 'a' }, { day: '2026-12-06', user: '모고도리', pick: 'a', deleted: true }], '2026-12-06'))"), '{"모고도리":"","도리":"b"}')
+check('오늘: 밸런스 줄 id', run("CoupleBoardCore.balanceId('2026-12-06', '도리') + ',' + CoupleBoardCore.balanceId('2026-12-06', '모고도리')"), 'bal-2026-12-06-d,bal-2026-12-06-m')
+check('오늘: 함께한 날(첫날 = 1일째)', run("CoupleBoardCore.togetherSince([{ title: '사귄 날', date: '2026-12-01', yearly: true }], '2026-12-06').days"), 6)
+check('오늘: 가장 이른 날·생일·음력·미래는 빼고', run("JSON.stringify(CoupleBoardCore.togetherSince([{ title: '처음 만난 날', date: '2022-03-01' }, { title: '결혼기념일', date: '2025-05-20' }, { title: '도리 생일', date: '1995-01-01' }, { title: '연애 시작(음력)', date: '2020-01-01', lunar: true }, { title: '커플링', date: '2027-01-01' }], '2026-12-06'))"), '{"date":"2022-03-01","title":"처음 만난 날","days":1742}')
+check('오늘: 없으면 null', run("CoupleBoardCore.togetherSince([{ title: '도리 생일', date: '1995-01-01' }], '2026-12-06')"), None)
+check('오늘: 탭 별명 home', run("CoupleBoardCore.normTab('home')"), 'today')
 
 print()
 print(f"{len(fails)} failure(s)")

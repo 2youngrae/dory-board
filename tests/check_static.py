@@ -364,7 +364,7 @@ for _s in ('plans', 'ann'):  # v1.9.7: 할 일(shopping) 칩은 뺐다
     ok(f'data-sum="{_s}"' in html, f'v1.7: 요약 칩 탭 이동({_s})')
 for _id in ('tabBadgeShopping', 'tabBadgePlans', 'tabBadgeAnn', 'tabBadgeNotes'):
     ok(f'id="{_id}"' in html, f'v1.7: 탭 배지 ({_id})')
-ok(html.count('class="badge"') == 4, 'v1.7: 배지는 4개 탭(설정 제외)', html.count('class="badge"'))
+ok(html.count('class="badge"') == 5, 'v1.7 → v1.9.17: 배지는 5개 탭(오늘 포함)', html.count('class="badge"'))
 ok('function renderSummary' in app and 'function renderBadges' in app, 'v1.7: 요약·배지 렌더러')
 ok('C.tabCounts(' in app and 'C.summary(' in app, 'v1.7: 배지·요약 계산은 core 사용')
 
@@ -856,6 +856,24 @@ ok('function nextMove(c)' in _cjs and 'function wpick(list)' in _cjs and 'Math.r
 ok("[[40, 'follow'], [22, 'roam'], [20, 'curl'], [18, 'roll']]" in _cjs and 'function paintBall(g, frame)' in _cjs and 'var BALL_FRAMES = 8;' in _cjs, 'v1.9.14 couple.js: 고슴도치 행동 4가지·굴러가는 공 8모습')
 # v1.9.15: 먼저 말할 사람이 정해진 대화
 ok("{ first: '모고도리', lines: ['오늘 예쁘다', '오늘만?', '맨날!'] }" in _cjs and 'if (lines && !lines.length && lines.lines)' in _cjs, "v1.9.15 couple.js: '오늘 예쁘다'는 모고도리가 먼저")
+# v1.9.16: 날짜 선택기(picker.js)
+_pk = (ROOT/'picker.js').read_text()
+ok('root.DoryPicker = { open: open, label: label' in _pk, 'v1.9.16 picker.js: DoryPicker 내보내기')
+ok('<script src="picker.js?v=' in html and html.index('picker.js?v=') < html.index('app.js?v='), 'v1.9.16 index: picker.js를 app.js보다 먼저')
+ok("'./picker.js?v=" in sw, 'v1.9.16 sw.js: picker.js 미리 저장')
+ok('var PICKER_FIELDS = {' in app and "backOpen('picker'" in app and 'setupPickers(); // v1.9.16' in app, 'v1.9.16 app: 입력칸 연결·뒤로 가기')
+ok("Object.getOwnPropertyDescriptor(root.HTMLInputElement.prototype, 'value')" in app, 'v1.9.16 app: 코드로 값을 바꿔도 칸 글씨가 따라옴')
+ok('input.dp-native {' in _css and '.dp-sheet {' in _css and ':root[data-theme="dark"] .dp-dim' in _css, 'v1.9.16 css: 숨긴 입력칸·시트·다크')
+# v1.9.17: 오늘 탭(오늘 홈 + 놀이)
+ok('id="view-today"' in html and html.index('id="view-today"') < html.index('id="view-shopping"'), 'v1.9.17 index: 오늘 화면이 맨 앞')
+_tb17 = html[html.index('<nav class="tabbar"'):html.index('</nav>', html.index('<nav class="tabbar"'))]
+ok(_tb17.count('data-tab=') == 5 and _tb17.index('data-tab="today"') < _tb17.index('data-tab="shopping"'), 'v1.9.17 index: 아래 탭 5개, 오늘이 첫째')
+for _id17 in ('coupleToday', 'todayDays', 'todayWx', 'todayTwo', 'todayQa', 'todayTodos', 'todayVs', 'todayGames', 'todayBalance', 'todayBucket', 'startTabSwitch', 'settingsBack'):
+    ok(f'id="{_id17}"' in html, f'v1.9.17 index: #{_id17}')
+ok('function renderToday()' in app and 'renderToday(); // v1.9.17: 오늘 탭' in app and "saved: startPref() === 'last' ? readLS(LS_TAB) : 'today'" in app, 'v1.9.17 app: 오늘 그리기·처음 탭')
+ok("bucket: sectionSig(b && b.bucket), balance: sectionSig(b && b.balance)" in app, 'v1.9.17 app: 버킷·밸런스도 바뀌면 올림')
+ok("var EXTRA_SECS = ['bucket', 'balance'];" in core and 'function dailyBalance(dayKey)' in core and 'function togetherSince(anniversaries, todayStr)' in core, 'v1.9.17 core: 구간·밸런스·함께한 날')
+ok('.today-hero {' in _css and '.today-bal-o.me' in _css and ':root[data-theme="dark"] { --tp:' in _css, 'v1.9.17 css: 오늘 탭·다크')
 
 ok('create table if not exists public.push_photos' in sql, 'v1.8.9 schema: push_photos 표')
 ok('alter table public.push_photos enable row level security' in sql, 'v1.8.9 schema: push_photos RLS')
@@ -2658,8 +2676,8 @@ for _id in ('userSwitch', 'themeSwitch', 'pushEnable', 'sbRoom', 'sbSave', 'data
 ok(_settings34.index('id="pushBadge"') < _settings34.index('id="syncBadge2"'), 'v1.8.34 설정 탭: 푸시가 동기화보다 위')
 ok(_settings34.index('id="versionSection"') > _settings34.index('id="installBtn"'),
    'v1.8.34 설정 탭: 버전이 맨 아래')
-ok('<button type="button" data-tab="settings" aria-selected="false">' in html, 'v1.8.34 index: 하단 설정 탭 버튼')
-ok("var TABS = ['shopping', 'plans', 'ann', 'notes', 'settings'];" in core, 'v1.8.34 core: 설정도 탭')
+ok('id="todaySettings" data-tab="settings"' in html and 'data-tab="settings"' not in html[html.index('<nav class="tabbar"'):], 'v1.8.34 → v1.9.17 index: 설정은 아래 탭에서 빠지고 오늘 탭 ⚙로')
+ok("var TABS = ['today', 'shopping', 'plans', 'ann', 'notes', 'settings'];" in core, 'v1.8.34 → v1.9.17 core: 설정도 탭(오늘이 맨 앞)')
 ok("if (C.TABS.indexOf(tab) < 0) return;" in app and "if (tab === 'settings') { openSettings(); return; }" not in app,
    'v1.8.34 app: switchTab이 설정을 시트로 열지 않음')
 ok("if (tab !== ui.tab) ui.lastTab = ui.tab;" in app and "if (tab === 'settings') showSettings();" in app,
@@ -2851,7 +2869,7 @@ def _box39(v):
 _R39 = DOCS
 _settings39 = html[html.index('id="view-settings"'):html.index('</main>')]
 ok('<div class="settings-pair">' in _settings39, 'v1.8.39 index: 현재 사용자·화면 테마를 좌우 묶음(.settings-pair)으로')
-_pair39 = _settings39[_settings39.index('<div class="settings-pair">'):_settings39.index('id="pushBadge"')]
+_pair39 = _settings39[_settings39.index('<div class="settings-pair">'):_settings39.index('<!-- v1.9.17: 앱을 열면')]  # v1.9.17: 바로 아래 '앱을 열면' 칸 앞까지
 ok(_pair39.count('class="section settings-') == 2, 'v1.8.39 index: 좌우 두 섹션',
    _pair39.count('class="section settings-'))
 ok(_pair39.index('id="userSwitch"') < _pair39.index('id="themeSwitch"'),
@@ -2865,7 +2883,7 @@ ok(_pair39.count('aria-pressed=') == 5, 'v1.8.39 index: aria-pressed 5개 유지
 ok('id="userHint"' in _pair39[_pair39.index('id="userSwitch"'):_pair39.index('id="themeSwitch"')] and
    _pair39.index('id="themeHint"') > _pair39.index('id="themeSwitch"'),
    'v1.8.39 index: 안내 문구는 각 카드 안')
-ok(_settings39.count('class="section') - _settings39.count('id="adminSection"') == 8, 'v1.8.39 → v1.8.93 index: 설정 섹션 8개(상태 한눈에 + 2열 묶음 2 + 푸시·동기화·데이터·설치·버전, 숨은 관리자 칸 제외)',
+ok(_settings39.count('class="section') - _settings39.count('id="adminSection"') == 9, 'v1.8.39 → v1.9.17 index: 설정 섹션 9개(상태 한눈에 + 2열 묶음 2 + 앱을 열면 + 푸시·동기화·데이터·설치·버전, 숨은 관리자 칸 제외)',
    _settings39.count('class="section'))
 
 # CSS: 2열 그리드 · 컴팩트 여백

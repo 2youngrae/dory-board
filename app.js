@@ -22,7 +22,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.9.15';
+  var APP_VERSION = 'v1.9.17';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -4047,6 +4047,7 @@
     renderNotes();
     renderQaBar(); // v1.9.1: 채팅 탭 '오늘의 질문' 띠
     renderGameBtn(); // v1.9.4: 채팅 머리 🎮 버튼의 점
+    renderToday(); // v1.9.17: 오늘 탭
     renderSummary();
     renderBadges();
     renderSyncStatus();
@@ -5019,6 +5020,136 @@
     if (it.done) popBurst(itemCheckEl(id)); // v1.8.85
     if (it.done) coupleReact('done', cfg.user); // v1.9.6
     commit();
+  }
+
+  /* ================= 날짜 선택기 (v1.9.16) =================
+     폰 기본 날짜·시간 선택기 대신 아래에서 올라오는 시트(picker.js의 DoryPicker)를 쓴다.
+     - 원래 <input type="date|datetime-local">은 값 보관용으로 숨겨 두고(.dp-native), 같은 자리에 누르는 칸(.dp-field)을 둔다.
+       저장·검사 코드는 지금처럼 input.value를 읽고, 고르면 input·change 이벤트를 보내 미리보기·요약이 그대로 따라온다.
+     - input.value를 코드로 바꿔도(폼 비우기·기본 알림 채우기) 칸 글씨가 따라오게 value 속성을 감싼다.
+     - 뒤로 가기는 선택기만 닫는다(backOpen 'picker'). picker.js가 없으면 기본 입력칸을 그대로 쓴다. */
+  var PICKER_FIELDS = {
+    planWhen: { mode: 'date', ph: '날짜 (선택)', title: '📅 언제 갈까요?' },
+    editWhen: { mode: 'date', ph: '날짜 고르기', title: '📅 언제 갈까요?' },
+    annDate: { mode: 'ann', ph: '날짜 고르기', title: '💝 기념일 날짜', btn: { solar: 'annSolar', lunar: 'annLunar', leap: 'annLeap' } },
+    editAnnDate: { mode: 'ann', ph: '날짜 고르기', title: '💝 기념일 날짜', btn: { solar: 'editAnnSolar', lunar: 'editAnnLunar', leap: 'editAnnLeap' } },
+    shopRemind: { mode: 'remind', ph: '알림 받을 날짜·시간', title: '⏰ 언제 알려 줄까요?', clear: 'shopRemindClear' },
+    editRemind: { mode: 'remind', ph: '알림 받을 날짜·시간', title: '⏰ 언제 알려 줄까요?', clear: 'editRemindClear' }
+  };
+
+  function pickerReady() {
+    return !!(root.DoryPicker && root.HTMLInputElement && Object.getOwnPropertyDescriptor && document.body);
+  }
+
+  /* 기념일 칸의 양력/음력·윤달은 폼 버튼(aria-pressed)이 기준 */
+  function pickerLunarState(f) {
+    var lb = f.btn && $id(f.btn.lunar), pb = f.btn && $id(f.btn.leap);
+    var lunar = !!(lb && lb.getAttribute('aria-pressed') === 'true');
+    return { lunar: lunar, leap: lunar && !!(pb && pb.getAttribute('aria-pressed') === 'true') };
+  }
+
+  /* 달력 점: 그날 이미 있는 계획(분홍)·기념일(보라) */
+  function pickerMarks(today) {
+    var m = {};
+    visible(board.plans || []).forEach(function (it) { if (it.when) m[String(it.when).slice(0, 10)] = '#e8556d'; });
+    visible(board.anniversaries || []).forEach(function (it) {
+      var ds = it.annDates;
+      if (!Array.isArray(ds) || !ds.length) { try { ds = C.annDates(it, today); } catch (e) { ds = []; } }
+      (ds || []).forEach(function (d) { var k = String(d || '').slice(0, 10); if (k && !m[k]) m[k] = '#8b5cd6'; });
+    });
+    return function (k) { return m[k] || null; };
+  }
+
+  function pickerRefresh(input) {
+    var b = input && input._dpField;
+    if (!b) return;
+    var f = PICKER_FIELDS[input.id], v = String(input.value || '');
+    var ls = f.mode === 'ann' ? pickerLunarState(f) : { lunar: false, leap: false };
+    var txt = v ? root.DoryPicker.label(f.mode, v, C.todayKey(), ls.lunar, ls.leap) : '';
+    b.textContent = '';
+    b.appendChild(h('span', { className: 'dp-ico', attrs: { 'aria-hidden': 'true' }, text: f.mode === 'remind' ? '⏰' : '📅' }));
+    b.appendChild(h('span', { className: 'dp-val' + (txt ? '' : ' dp-ph'), text: txt || f.ph }));
+    b.setAttribute('aria-label', (input.getAttribute('aria-label') || f.ph) + (txt ? ': ' + txt : ''));
+  }
+
+  function pickerOpen(input) {
+    var f = PICKER_FIELDS[input.id];
+    if (!f || root.DoryPicker.isOpen()) return;
+    if (f.mode === 'remind') {
+      // 비어 있으면 반복 규칙에 맞는 기본 알림(09:00)을 먼저 채운다(bindRemindDefault)
+      try { input.dispatchEvent(new Event('pointerdown')); } catch (e) { /* 옛 브라우저 */ }
+    }
+    var today = C.todayKey(), ls = f.mode === 'ann' ? pickerLunarState(f) : { lunar: false, leap: false };
+    var fromBack = false, opts = {
+      mode: f.mode, title: f.title, value: input.value, today: today,
+      lunar: ls.lunar, leap: ls.leap,
+      onClose: function () {
+        if (!fromBack) backClosed('picker');
+        try { input._dpField.focus({ preventScroll: true }); } catch (e) { /* 무시 */ }
+      },
+      onPick: function (r) {
+        if (f.mode === 'ann' && f.btn) {
+          if (pickerLunarState(f).lunar !== !!r.lunar) { var sb = $id(r.lunar ? f.btn.lunar : f.btn.solar); if (sb) sb.click(); }
+          if (r.lunar && pickerLunarState(f).leap !== !!r.leap) { var lp = $id(f.btn.leap); if (lp) lp.click(); }
+        }
+        if (!r.value && f.clear && $id(f.clear)) { $id(f.clear).click(); pickerRefresh(input); return; }
+        input.value = r.value;
+        try {
+          input.dispatchEvent(new Event('input', { bubbles: true }));
+          input.dispatchEvent(new Event('change', { bubbles: true }));
+        } catch (e) { /* 옛 브라우저 */ }
+      }
+    };
+    if (f.mode === 'date') opts.marks = pickerMarks(today);
+    if (f.mode === 'ann') {
+      opts.preview = function (k, leap) {
+        var yearly = input.id === 'editAnnDate' ? !!(editState && editState.yearly) : !!ui.annYearly;
+        return lunarPreviewText(k, yearly, leap);
+      };
+    }
+    var p = root.DoryPicker.open(opts);
+    if (p) backOpen('picker', function () { fromBack = true; p.close(); });
+  }
+
+  function pickerEnhance(input) {
+    if (!input || input._dpField || !PICKER_FIELDS[input.id] || !pickerReady()) return;
+    var desc = Object.getOwnPropertyDescriptor(root.HTMLInputElement.prototype, 'value');
+    if (!desc || !desc.get || !desc.set) return;
+    var f = PICKER_FIELDS[input.id];
+    var b = h('button', { className: 'dp-field', attrs: { type: 'button' } });
+    input._dpField = b;
+    input.classList.add('dp-native');
+    input.setAttribute('tabindex', '-1');
+    input.setAttribute('aria-hidden', 'true');
+    if (input.nextSibling) input.parentNode.insertBefore(b, input.nextSibling); else input.parentNode.appendChild(b);
+    Object.defineProperty(input, 'value', {
+      configurable: true,
+      get: function () { return desc.get.call(this); },
+      set: function (v) { desc.set.call(this, v); pickerRefresh(this); }
+    });
+    // 저장할 때 빈 칸이면 input.focus()를 부른다 → 누르는 칸을 흔들어 알려 주고 거기로 초점
+    input.focus = function () {
+      b.classList.remove('dp-ask'); void b.offsetWidth; b.classList.add('dp-ask');
+      try { b.focus(); } catch (e) { /* 무시 */ }
+    };
+    b.addEventListener('click', function () { pickerOpen(input); });
+    if (f.btn) ['solar', 'lunar', 'leap'].forEach(function (k) {
+      var x = $id(f.btn[k]);
+      if (x) x.addEventListener('click', function () { setTimeout(function () { pickerRefresh(input); }, 0); });
+    });
+    input.addEventListener('change', function () { pickerRefresh(input); });
+    pickerRefresh(input);
+  }
+
+  function setupPickers() {
+    if (!pickerReady()) return;
+    Object.keys(PICKER_FIELDS).forEach(function (id) { pickerEnhance($id(id)); });
+    // 수정 시트의 칸은 열 때마다 새로 만들어진다
+    if (root.MutationObserver) {
+      new root.MutationObserver(function () {
+        ['editWhen', 'editAnnDate', 'editRemind'].forEach(function (id) { var x = $id(id); if (x && !x._dpField) pickerEnhance(x); });
+      }).observe(document.body, { childList: true, subtree: true });
+    }
   }
 
   /* ================= 기념일 음력 → 양력 (v1.8.43) =================
@@ -8033,6 +8164,7 @@
       btn.setAttribute('aria-expanded', weather.open ? 'true' : 'false');
     }
     renderWeatherPanel();
+    renderTodayWx(); // v1.9.17: 오늘 탭 날씨
   }
 
   /* v1.8.91: 날씨를 누르면 펼치는 시간별 예보(앞으로 12시간) — 같은 호출로 받은 값이라 추가 호출 없음 */
@@ -8431,7 +8563,7 @@
   function closeSettings() {
     if (ui.tab !== 'settings') return false;
     var back = (ui.lastTab && ui.lastTab !== 'settings' && C.TABS.indexOf(ui.lastTab) >= 0)
-      ? ui.lastTab : C.DEFAULT_TAB;
+      ? ui.lastTab : 'today'; // v1.9.17: 설정은 오늘 탭 ⚙에서 들어온다
     switchTab(back);
     return true;
   }
@@ -9120,6 +9252,7 @@
     return {
       shopping: sectionSig(b && b.shopping), plans: sectionSig(b && b.plans),
       anniversaries: sectionSig(b && b.anniversaries), notes: sectionSig(notes),
+      bucket: sectionSig(b && b.bucket), balance: sectionSig(b && b.balance), // v1.9.17
       notesAt: notesAtOf(notes), noteCount: notes.length,
       notice: noticeSig(b) // v1.8.73: 채팅방 공지
     };
@@ -9176,7 +9309,9 @@
     var sig = boardSigs(board);
     var prev = sync.sigs;
     var changed = [];
-    ['shopping', 'plans', 'anniversaries', 'notes', 'notice'].forEach(function (k) {
+    ['shopping', 'plans', 'anniversaries', 'notes', 'notice', 'bucket', 'balance'].forEach(function (k) {
+      // v1.9.17: 버킷리스트·밸런스 게임(상대는 항목이 실려 오지 않으니 전체 동기화로 받는다)
+      if ((k === 'bucket' || k === 'balance') && prev && prev[k] === undefined && sig[k] === '0:0') return;
       // v1.8.73: 공지는 실제로 바뀌었을 때만(처음 올릴 때 공지가 없으면 넣지 않는다)
       if (k === 'notice' && ((!prev && !sig.notice) || (prev && prev.notice === undefined))) return;
       if (!prev || prev[k] !== sig[k]) changed.push(k);
@@ -9537,7 +9672,8 @@
   function localBoardChanged() {
     if (!sync.sigs || sync.stampPending) return true;
     var s = boardSigs(board);
-    return ['shopping', 'plans', 'anniversaries', 'notice'].some(function (k) { return s[k] !== sync.sigs[k]; });
+    return ['shopping', 'plans', 'anniversaries', 'notice', 'bucket', 'balance'].some(function (k) { return sync.sigs[k] !== undefined && s[k] !== sync.sigs[k]; }) ||
+      ['bucket', 'balance'].some(function (k) { return sync.sigs[k] === undefined && s[k] !== '0:0'; }); // v1.9.17
   }
 
   function chatStamps() {
@@ -11596,6 +11732,7 @@
     pill.textContent = txt;
     pill.hidden = !txt;
     pill.className = 'qa-pill ' + cls;
+    if ($id('todayQa')) renderTodayQa(today); // v1.9.17: 오늘 탭 질문 카드도
   }
 
   /* ---- 시트 ---- */
@@ -11982,6 +12119,7 @@
     });
     btn.classList.toggle('has-dot', behind);
     btn.setAttribute('aria-label', behind ? '미니게임 (' + you + '가 앞선 게임이 있어요)' : '미니게임');
+    if ($id('todayVs')) { renderTodayVs(day); renderTodayGames(); } // v1.9.17: 오늘 탭 대결·게임 카드도
   }
   function renderGame() {
     renderGameBtn();
@@ -12164,13 +12302,286 @@
     return true;
   }
 
+  /* ================= 오늘 탭 (v1.9.17) =================
+     오늘 홈 + 놀이를 한 탭에: 두 사람 캐릭터·함께한 날·날씨 → 다가오는 기념일·데이트 → 오늘의 질문 →
+     오늘 할 일 → (놀이) 오늘의 대결·미니게임·밸런스 게임·버킷리스트.
+     - 기념일·데이트·할 일·질문·게임은 이미 있는 데이터를 보여 주고 누르면 그 화면·시트로 간다.
+     - 밸런스 게임·버킷리스트는 보드의 balance·bucket 구간(core.js EXTRA_SECS)에 담는다(서버 함수 변경 없음).
+     - 설정은 아래 탭에서 빠지고 이 탭 오른쪽 위 ⚙로 들어간다. */
+  var LS_START = 'couple-board:start-tab:v1'; // 'today'(기본) | 'last'
+  var TODAY_GAME_BG = { jump: '#e6f3e9', stack: '#fdf0d8', tap: '#ffe6ea' };
+  var tdy = { bucketInput: null, bucketShowDone: false };
+
+  function startPref() { return readLS(LS_START) === 'last' ? 'last' : 'today'; }
+  function partnerOf(user) { return user === '도리' ? '모고도리' : '도리'; }
+  function todayDayWord(key, t) {
+    var p = /^(\d{4})-(\d{2})-(\d{2})$/.exec(key || '');
+    if (!p) return '';
+    var wd = '일월화수목금토'.charAt(new Date(Number(p[1]), Number(p[2]) - 1, Number(p[3])).getDay());
+    if (key === t) return '오늘 (' + wd + ')';
+    if (key === C.addDaysKey(t, 1)) return '내일 (' + wd + ')';
+    if (key === C.addDaysKey(t, 2)) return '모레 (' + wd + ')';
+    return Number(p[2]) + '월 ' + Number(p[3]) + '일 (' + wd + ')';
+  }
+  function todaySecHead(title, link, onLink) {
+    var kids = [h('b', { text: title })];
+    if (link) kids.push(onLink ? h('button', { className: 'today-link', attrs: { type: 'button' }, text: link, on: { click: onLink } }) : h('span', { className: 'today-link', text: link }));
+    return h('div', { className: 'today-sec' }, kids);
+  }
+  function fillBox(id, kids) {
+    var box = $id(id);
+    if (!box) return null;
+    clear(box);
+    (kids || []).forEach(function (k) { if (k) box.appendChild(k); });
+    return box;
+  }
+
+  function renderToday() {
+    if (!$id('view-today')) return;
+    var t = C.todayKey();
+    var hr = new Date().getHours();
+    setEditText('todayEmoji', hr >= 6 && hr < 18 ? '☀️' : '🌙');
+    renderTodayHero(t);
+    renderTodayWx();
+    renderTodayTwo(t);
+    renderTodayQa(t);
+    renderTodayTodos(t);
+    renderTodayVs(t);
+    renderTodayGames();
+    renderTodayBalance(t);
+    renderTodayBucket();
+  }
+
+  function renderTodayHero(t) {
+    var box = $id('todayDays');
+    if (!box) return;
+    clear(box);
+    var tg = C.togetherSince(visible(board.anniversaries), t);
+    if (tg) {
+      box.className = 'today-days';
+      box.appendChild(document.createTextNode('함께한 지 '));
+      box.appendChild(h('em', { text: tg.days.toLocaleString('ko-KR') }));
+      box.appendChild(document.createTextNode('일째'));
+      box.setAttribute('title', tg.title + ' ' + tg.date + '부터');
+    } else {
+      box.className = 'today-days hint';
+      box.appendChild(h('button', { className: 'today-link', attrs: { type: 'button' }, text: "기념일에 '사귄 날'을 넣으면 함께한 날을 세어 드려요 ›", on: { click: function () { switchTab('ann'); } } }));
+    }
+  }
+
+  function renderTodayWx() {
+    var box = $id('todayWx');
+    if (!box) return;
+    clear(box);
+    if (weather.temp === null || weather.code === null) { box.hidden = true; return; }
+    var main = [C.weatherEmoji(weather.code), C.weatherText(weather.code), C.fmtTemp(weather.temp)].filter(Boolean).join(' ');
+    box.appendChild(h('button', { attrs: { type: 'button' }, text: main, on: { click: toggleWeatherPanel } }));
+    var more = C.weatherHeadline(weather);
+    if (more) box.appendChild(h('span', { text: more }));
+    box.hidden = false;
+  }
+
+  function renderTodayTwo(t) {
+    var s = C.summaryLists(board, { today: t, user: cfg.user });
+    var ann = (s.anns || []).filter(function (a) { return a.days >= 0; })[0] || null;
+    var plan = (s.plans || []).filter(function (p) { return p.days !== null && p.days >= 0; })[0] || null;
+    function dd(days, cls) { return h('span', { className: 'dd ' + cls, text: days === 0 ? 'D-DAY' : 'D-' + days }); }
+    var annCard = h('button', { className: 'today-mini', attrs: { type: 'button', id: 'todayAnnCard' }, on: { click: function () { switchTab('ann'); } } }, ann ? [
+      h('i', { text: '다가오는 기념일' }),
+      h('b', {}, [h('span', { className: 'tm-title', text: ann.title }), dd(ann.days, 'p')]),
+      h('small', { text: todayDayWord(ann.solar || ann.date, t) + (ann.lunar ? ' · 🌙 음력' : '') })
+    ] : [h('i', { text: '다가오는 기념일' }), h('b', { className: 'muted', text: '아직 없어요' }), h('small', { text: '기념일 탭에서 추가 ›' })]);
+    var planItem = plan ? findItem('plans', plan.id) : null;
+    var planCard = h('button', { className: 'today-mini', attrs: { type: 'button', id: 'todayPlanCard' }, on: { click: function () { switchTab('plans'); } } }, plan ? [
+      h('i', { text: '다음 데이트' }),
+      h('b', {}, [h('span', { className: 'tm-title', text: plan.title }), dd(plan.days, 'r')]),
+      h('small', { text: todayDayWord(plan.when, t) + (planItem && planItem.place && planItem.place.name ? ' · ' + planItem.place.name : '') })
+    ] : [h('i', { text: '다음 데이트' }), h('b', { className: 'muted', text: '날짜 정한 계획 없음' }), h('small', { text: '데이트 탭에서 추가 ›' })]);
+    fillBox('todayTwo', [annCard, planCard]);
+  }
+
+  function renderTodayQa(t) {
+    var q = qaQuestionFor(t), st = qaState(t), you = qaPartner();
+    var me = cfg.user;
+    var btnText = st.both ? '둘 다 답했어요 · 같이 보기' : (st.me ? you + '가 답하면 같이 보기' : (st.you ? you + '는 답했어요 · 나도 답하기' : '답하러 가기'));
+    fillBox('todayQa', [
+      todaySecHead('💬 오늘의 질문', '지난 질문 ›', function () { qaOpen(t); }),
+      h('p', { className: 'today-q', text: q.text }),
+      h('div', { className: 'today-who' }, [
+        h('span', { className: st.me ? 'y' : '', text: st.me ? '✓ ' + me + ' 답했어요' : '⏳ ' + me + ' 아직' }),
+        h('span', { className: st.you ? 'y' : '', text: st.you ? '✓ ' + you + ' 답했어요' : '⏳ ' + you + ' 기다리는 중' })
+      ]),
+      h('button', { className: 'btn primary wide today-btn' + (st.me && !st.you ? ' soft' : ''), attrs: { type: 'button', id: 'todayQaBtn' }, text: btnText, on: { click: function () { qaOpen(t); } } })
+    ]);
+  }
+
+  function renderTodayTodos(t) {
+    var open = visible(board.shopping).filter(function (x) { return !C.doneFor(x, cfg.user); });
+    open.sort(function (a, b) { return (b.createdAt || 0) - (a.createdAt || 0); });
+    var g = C.groupTodos(open, t);
+    var list = g.over.concat(g.today, g.soon, g.any);
+    var rows = list.slice(0, 4).map(function (it) {
+      var due = C.todoDueText(it, t);
+      var right = due ? (due.day === '오늘' && due.time ? '⏰ ' + due.time : due.day + (due.time ? ' ' + due.time : '')) : (it.owner && it.owner !== '아무나' ? it.owner : '');
+      return h('div', { className: 'today-todo' + (g.over.indexOf(it) >= 0 ? ' over' : ''), attrs: { 'data-today-item': it.id } }, [
+        h('button', { className: 'today-cb', attrs: { type: 'button', 'aria-label': (it.name || '') + ' 완료' }, on: { click: function () { toggleShopping(it.id); } } }),
+        h('button', { className: 'today-todo-t', attrs: { type: 'button' }, text: it.name, on: { click: function () { openEdit('shopping', it.id); } } }),
+        right ? h('small', { text: right }) : null
+      ]);
+    });
+    var more = list.length - rows.length;
+    var kids = [todaySecHead('✅ 오늘 할 일', '할 일 탭 ›', function () { switchTab('shopping'); })];
+    if (!rows.length) kids.push(h('p', { className: 'today-empty', text: open.length ? '급한 할 일은 없어요 · 나중에 할 일 ' + open.length + '개' : '할 일이 없어요 🎉' }));
+    kids = kids.concat(rows);
+    if (more > 0) kids.push(h('button', { className: 'today-more', attrs: { type: 'button' }, text: '+ ' + more + '개 더 보기', on: { click: function () { switchTab('shopping'); } } }));
+    fillBox('todayTodos', kids);
+  }
+
+  /* 오늘의 대결: 둘 다 한 게임 → 한 사람이라도 한 게임 → 첫 게임 */
+  function todayVsGame(t) {
+    var both = null, any = null;
+    C.GAMES.forEach(function (g) {
+      var a = gmScore(t, '모고도리', g.id), b = gmScore(t, '도리', g.id);
+      if (a !== null && b !== null && !both) both = g;
+      if ((a !== null || b !== null) && !any) any = g;
+    });
+    return both || any || C.GAMES[0];
+  }
+  function renderTodayVs(t) {
+    var g = todayVsGame(t);
+    var a = gmScore(t, '모고도리', g.id), b = gmScore(t, '도리', g.id);
+    var now = new Date(), end = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    var left = Math.max(0, end - now), hrs = Math.floor(left / 3600000);
+    var leftText = hrs >= 1 ? hrs + '시간 남음' : Math.max(1, Math.ceil(left / 60000)) + '분 남음';
+    var mine = cfg.user === '도리' ? b : a, yours = cfg.user === '도리' ? a : b;
+    var win = (a !== null && b !== null) ? (a > b ? '모고도리' : (b > a ? '도리' : '')) : '';
+    function side(user, v) {
+      return h('div', { className: 'today-vs-p' + (win === user ? ' win' : '') }, [h('i', { text: user }), h('b', { text: v === null ? '–' : String(v) })]);
+    }
+    var total = (a || 0) + (b || 0);
+    var bar = total ? h('div', { className: 'today-bar' }, [h('div', { attrs: { style: 'width:' + Math.round((a || 0) / total * 100) + '%' } })]) : null;
+    var btn;
+    if (mine === null) btn = '한 판 하러 가기';
+    else if (yours !== null && mine < yours) btn = '한 판 더 해서 뒤집기';
+    else if (yours === null) btn = '한 판 더 · ' + partnerOf(cfg.user) + '는 아직';
+    else btn = mine === yours ? '비겼어요 · 한 판 더' : '내가 앞서요 · 한 판 더';
+    fillBox('todayVs', [
+      todaySecHead('🏆 오늘의 대결 · ' + g.name, leftText),
+      h('div', { className: 'today-vs' }, [side('모고도리', a), h('span', { className: 'today-vs-x', text: 'VS' }), side('도리', b)]),
+      bar,
+      h('button', { className: 'btn primary wide today-btn', attrs: { type: 'button', id: 'todayVsBtn' }, text: btn, on: { click: function () { gmOpen(g.id); } } })
+    ]);
+  }
+
+  function renderTodayGames() {
+    fillBox('todayGames', C.GAMES.map(function (g) {
+      var best = C.gameBest(gm.rows, cfg.user, g.id);
+      return h('button', { className: 'today-game', attrs: { type: 'button', 'data-today-game': g.id }, on: { click: function () { gmOpen(g.id); } } }, [
+        h('span', { className: 'today-game-ic', attrs: { style: 'background:' + (TODAY_GAME_BG[g.id] || 'var(--surface-2)') }, text: g.icon }),
+        h('b', { text: g.name }),
+        h('small', { text: best ? '내 최고 ' + best + g.unit : '아직 기록 없음' })
+      ]);
+    }));
+  }
+
+  function setBalancePick(day, q, pick) {
+    var id = C.balanceId(day, cfg.user);
+    if (!board.balance) board.balance = [];
+    var it = findItem('balance', id), now = Date.now();
+    if (it) {
+      if (it.pick === pick && !it.deleted) return;
+      it.pick = pick; it.q = q; it.deleted = false; delete it.deleted; it.updatedAt = now;
+    } else {
+      board.balance.push({ id: id, day: day, user: cfg.user, q: q, pick: pick, createdAt: now, updatedAt: now });
+    }
+    // 오래된 날(14일 넘은 것)은 지움 표시로 정리(보드가 커지지 않게)
+    var cut = C.addDaysKey(day, -14);
+    board.balance.forEach(function (x) { if (x && !x.deleted && x.day && x.day < cut) { x.deleted = true; x.updatedAt = now; } });
+    commit();
+  }
+  function renderTodayBalance(t) {
+    var q = C.dailyBalance(t), picks = C.balancePicks(board.balance, t);
+    var me = cfg.user, you = partnerOf(me), mp = picks[me], yp = picks[you];
+    function opt(k, text) {
+      var who = [];
+      if (mp === k) who.push(me + ' ✓');
+      if (mp && yp === k) who.push(you + ' ✓');
+      return h('button', { className: 'today-bal-o' + (mp === k ? ' me' : '') + (mp && yp === k ? ' you' : ''), attrs: { type: 'button', 'data-pick': k, 'aria-pressed': mp === k ? 'true' : 'false' },
+        on: { click: function () { setBalancePick(t, q.id, k); } } }, [h('span', { text: text }), h('small', { text: who.join(' · ') || ' ' })]);
+    }
+    var note;
+    if (!mp) note = yp ? you + '는 골랐어요 · 나도 고르면 보여요' : '골라 보세요 · 둘 다 고르면 서로 뭘 골랐는지 보여요';
+    else if (!yp) note = you + '가 고르면 서로 뭘 골랐는지 보여요';
+    else note = mp === yp ? '통했다! 둘 다 ' + (mp === 'a' ? q.a : q.b) + ' 💕' : '서로 달라요 😆 오늘 저녁 이야깃거리!';
+    fillBox('todayBalance', [
+      todaySecHead('⚖️ 밸런스 게임', '오늘의 한 문제'),
+      h('div', { className: 'today-bal' }, [opt('a', q.a), h('i', { text: 'vs' }), opt('b', q.b)]),
+      h('p', { className: 'today-note', attrs: { id: 'todayBalNote' }, text: note })
+    ]);
+  }
+
+  function bucketAdd() {
+    var inp = tdy.bucketInput;
+    var v = inp ? String(inp.value || '').trim() : '';
+    if (!v) { if (inp) inp.focus(); return; }
+    if (!board.bucket) board.bucket = [];
+    var now = Date.now();
+    board.bucket.push({ id: C.newId(), title: v.slice(0, 80), done: false, by: cfg.user, createdAt: now, updatedAt: now });
+    inp.value = '';
+    commit();
+    toast('버킷리스트에 담았어요');
+  }
+  function bucketToggle(id) {
+    var it = findItem('bucket', id);
+    if (!it) return;
+    it.done = !it.done;
+    if (it.done) it.doneAt = Date.now(); else delete it.doneAt;
+    it.updatedAt = Date.now();
+    commit();
+    if (it.done) { coupleReact('done', cfg.user); toast('했어요! 🎉'); }
+  }
+  function renderTodayBucket() {
+    var items = visible(board.bucket || []);
+    var open = items.filter(function (x) { return !x.done; }).sort(function (a, b) { return (a.createdAt || 0) - (b.createdAt || 0); });
+    var done = items.filter(function (x) { return x.done; }).sort(function (a, b) { return (b.doneAt || b.updatedAt || 0) - (a.doneAt || a.updatedAt || 0); });
+    function row(it) {
+      var y = it.done && it.doneAt ? new Date(it.doneAt).getFullYear() : 0;
+      return h('div', { className: 'today-bk' + (it.done ? ' done' : ''), attrs: { 'data-bucket': it.id } }, [
+        h('button', { className: 'today-cb' + (it.done ? ' on' : ''), attrs: { type: 'button', 'aria-pressed': it.done ? 'true' : 'false', 'aria-label': it.title + (it.done ? ' 안 한 걸로' : ' 했어요') }, on: { click: function () { bucketToggle(it.id); } } }),
+        h('span', { className: 'today-bk-t', text: it.title + (y ? ' (' + y + ')' : '') }),
+        h('button', { className: 'today-bk-x', attrs: { type: 'button', 'aria-label': it.title + ' 지우기' }, text: '✕', on: { click: function () { deleteItem('bucket', it.id, '버킷리스트'); } } })
+      ]);
+    }
+    if (!tdy.bucketInput) {
+      tdy.bucketInput = h('textarea', { className: 'one-line today-bk-in', attrs: { id: 'bucketInput', rows: '1', wrap: 'off', maxlength: '80', placeholder: '같이 해 보고 싶은 것 (예: 오로라 보러 가기)', 'aria-label': '버킷리스트에 담기', enterkeyhint: 'done', autocomplete: 'off' } });
+      tdy.bucketInput.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); bucketAdd(); } });
+    }
+    var kids = [todaySecHead('🪣 우리 버킷리스트', items.length ? items.length + '개 중 ' + done.length + '개 ✓' : '')];
+    if (items.length) kids.push(h('div', { className: 'today-bar ok' }, [h('div', { attrs: { style: 'width:' + Math.round(done.length / items.length * 100) + '%' } })]));
+    open.forEach(function (it) { kids.push(row(it)); });
+    if (done.length) {
+      if (tdy.bucketShowDone || !open.length) done.forEach(function (it) { kids.push(row(it)); });
+      if (open.length) kids.push(h('button', { className: 'today-more', attrs: { type: 'button', id: 'bucketDoneToggle' }, text: tdy.bucketShowDone ? '한 것 접기' : '한 것 ' + done.length + '개 보기', on: { click: function () { tdy.bucketShowDone = !tdy.bucketShowDone; renderTodayBucket(); } } }));
+    }
+    if (!items.length) kids.push(h('p', { className: 'today-empty', text: '둘이 언젠가 꼭 해 보고 싶은 것을 담아 두세요.' }));
+    kids.push(h('div', { className: 'today-bk-add' }, [tdy.bucketInput, h('button', { className: 'btn primary small', attrs: { type: 'button', id: 'bucketAdd' }, text: '담기', on: { click: bucketAdd } })]));
+    fillBox('todayBucket', kids);
+  }
+
+  /* 오늘 탭에 처음 들어올 때 큰 캐릭터 무대를 띄운다(보이는 상태에서 재야 크기가 맞다) */
+  function coupleMountToday() {
+    var el = $id('coupleToday');
+    if (!el || cp.today || !root.DoryCouple) return;
+    try { cp.today = root.DoryCouple.mount(el, { scale: 3, me: cfg.user, bleed: { l: 0, r: 0, t: 0 } }); } catch (e) { cp.today = null; }
+  }
+
   /* ================= 우리 둘 도트 캐릭터 (v1.9.6) =================
      couple.js(window.DoryCouple)의 작은 무대를 두 군데 띄운다.
        · 맨 위 머리줄 오른쪽(#coupleTop) — 늘 걸어 다니다 가끔 손잡기
        · 채팅이 하나도 없을 때 빈 화면 안 — 같은 무대를 크게(한 번 만들어 두고 빈 상자에 옮겨 붙임)
      할 일·데이트 완료, 상대 채팅, 기념일 당일(하루 한 번)에 반응한다. 서버 통신 없음. */
   var LS_COUPLE_ANN = 'couple-board:couple-ann:v1';
-  var cp = { top: null, chatEl: null, chat: null };
+  var cp = { top: null, chatEl: null, chat: null, today: null }; // v1.9.17: 오늘 탭 큰 무대
   function coupleMountTop() {
     var el = $id('coupleTop');
     if (!el || cp.top || !root.DoryCouple) return;
@@ -12189,7 +12600,7 @@
     try { cp.chat = root.DoryCouple.mount(cp.chatEl, { scale: 4, me: cfg.user }); } catch (e) { cp.chat = null; }
   }
   function coupleReact(kind, who) {
-    [cp.top, cp.chat].forEach(function (st) { if (st) { try { st.react(kind, who); } catch (e) { /* 그림은 덤 */ } } });
+    [cp.top, cp.chat, cp.today].forEach(function (st) { if (st) { try { st.react(kind, who); } catch (e) { /* 그림은 덤 */ } } });
   }
   /* 오늘이 기념일이면 하루 한 번 둘이 만세 */
   function coupleAnnCheck() {
@@ -12510,7 +12921,7 @@
     var target = $id('view-' + tab);
     if (target) {
       /* v1.8.76: 오른쪽 탭으로 가면 오른쪽에서, 왼쪽 탭이면 왼쪽에서 들어온다. */
-      var order = ['shopping', 'plans', 'ann', 'notes', 'settings'];
+      var order = ['today', 'shopping', 'plans', 'ann', 'notes', 'settings'];
       var from = order.indexOf(prevTab), to = order.indexOf(tab);
       if (from >= 0 && to >= 0 && from !== to) target.setAttribute('data-enter', to > from ? 'next' : 'prev');
       else target.removeAttribute('data-enter');
@@ -12531,6 +12942,12 @@
     // v1.8.20: 탭에 들어오면 그때까지 남아 있던 알림은 지운다(이미 본 것).
     clearBoardNotifications();
     if (tab === 'settings') showSettings(); // v1.8.34: 설정 상태·버전을 지금 값으로
+    if (tab === 'today') { // v1.9.17: 오늘 탭 — 캐릭터 무대·질문 답·게임 점수를 지금 값으로
+      coupleMountToday();
+      qaFetch(false);
+      gmFetch(false);
+      renderToday();
+    }
     if (tab === 'notes') {
       qaFetch(false); // v1.9.1: 오늘의 질문 답(20초 안에는 다시 안 부름)
       gmFetch(false); // v1.9.4: 미니게임 점수(20초 안에는 다시 안 부름)
@@ -12626,6 +13043,17 @@
     });
 
     // 화면 테마 (시스템 · 라이트 · 다크) — v1.8.12
+    // v1.9.17: 오늘 탭 ⚙ → 설정, 설정 ‹ → 돌아가기, '앱을 열면' 고르기
+    // (오늘 탭 ⚙는 data-tab="settings"라 다른 탭 버튼과 같은 길로 설정을 연다)
+    if ($id('settingsBack')) $id('settingsBack').addEventListener('click', function () { closeSettings(); });
+    function paintStartPref() { setPressed('#startTabSwitch [data-start]', 'data-start', startPref()); }
+    Array.prototype.forEach.call(document.querySelectorAll('#startTabSwitch [data-start]'), function (btn) {
+      btn.addEventListener('click', function () {
+        writeLS(LS_START, btn.getAttribute('data-start') === 'last' ? 'last' : 'today');
+        paintStartPref();
+      });
+    });
+    paintStartPref();
     Array.prototype.forEach.call(document.querySelectorAll('[data-theme-opt]'), function (btn) {
       btn.addEventListener('click', function () { setTheme(btn.getAttribute('data-theme-opt')); });
     });
@@ -13494,8 +13922,8 @@
         }).then(function (ok2) {
           if (!ok2) return;
           var now = Date.now();
-          ['shopping', 'plans', 'anniversaries', 'notes'].forEach(function (sec) {
-            board[sec].forEach(function (it) { it.deleted = true; it.updatedAt = now; });
+          ['shopping', 'plans', 'anniversaries', 'notes', 'bucket', 'balance'].forEach(function (sec) {
+            (board[sec] || []).forEach(function (it) { it.deleted = true; it.updatedAt = now; }); // v1.9.17: 버킷리스트·밸런스도
           });
           commit();
           toast('모두 비웠어요');
@@ -13557,9 +13985,10 @@
       renderDateWeather();
       refreshWeather(false);
       renderQaBar(); // v1.9.1: 날짜가 바뀌었으면 오늘 질문도 바뀐다
-      if (ui.tab === 'notes' || qa.open) qaFetch(false);
+      if (ui.tab === 'notes' || ui.tab === 'today' || qa.open) qaFetch(false);
       renderGameBtn(); // v1.9.4
-      if (ui.tab === 'notes' || gm.open) gmFetch(false);
+      if (ui.tab === 'notes' || ui.tab === 'today' || gm.open) gmFetch(false);
+      renderToday(); // v1.9.17: 날짜가 바뀌었으면 오늘 탭도
       if (syncConfigured()) rtOnVisible(); // v1.8.23 · v1.8.56: 오래 가려졌으면 '연결됨'을 믿지 않고 새로 붙는다
       if (syncConfigured()) syncNow({ silent: true });
       flushOutbox(); // v1.8.24: 돌아오면 대기 중인 쪽지를 보낸다
@@ -13941,10 +14370,11 @@
     // 새로고침·홈 화면 앱 재실행 때 보던 탭이 그대로 남는다.
     var wanted = '';
     try { wanted = (new URLSearchParams(location.search)).get('tab') || ''; } catch (e) { wanted = ''; }
+    // v1.9.17: 주소에 탭이 없으면 '오늘'부터(설정 '앱을 열면'에서 '마지막에 본 탭'을 고르면 예전처럼)
     var startTab = C.resolveInitialTab({
       hash: location.hash,
       search: location.search,
-      saved: readLS(LS_TAB)
+      saved: startPref() === 'last' ? readLS(LS_TAB) : 'today'
     });
     // 앱 바로가기(manifest shortcuts)에서 ?tab=settings 로 들어오는 경우
     // v1.8.34: 설정도 탭이므로 resolveInitialTab이 ?tab=settings·#tab=settings를 그대로 고른다.
@@ -13963,6 +14393,7 @@
     if (qaLinkAtStart) qaOpen();
     else if (gameLinkAtStart) gmOpen();
 
+    setupPickers(); // v1.9.16: 날짜 선택기
     var dayEl = $id('annDate');
     if (dayEl) dayEl.value = '';
 

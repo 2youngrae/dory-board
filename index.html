@@ -15,11 +15,12 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="도리 보드">
-<link rel="stylesheet" href="styles.css?v=133">
+<link rel="stylesheet" href="styles.css?v=135">
 </head>
 <body>
 <!-- v1.8.76: 아이콘(Lucide, ISC 라이선스 — lucide.dev). 쓰는 것만 넣었다. <svg class="i"><use href="#i-이름"/></svg>로 쓴다. -->
 <svg xmlns="http://www.w3.org/2000/svg" id="iconSprite" aria-hidden="true" focusable="false" style="position:absolute;width:0;height:0;overflow:hidden" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+<symbol id="i-house" viewBox="0 0 24 24"><path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/> <path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
 <symbol id="i-list-checks" viewBox="0 0 24 24"><path d="m3 17 2 2 4-4"/> <path d="m3 7 2 2 4-4"/> <path d="M13 6h8"/> <path d="M13 12h8"/> <path d="M13 18h8"/></symbol>
 <symbol id="i-calendar-heart" viewBox="0 0 24 24"><path d="M3 10h18V6a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h7"/> <path d="M8 2v4"/> <path d="M16 2v4"/> <path d="M21.29 14.7a2.43 2.43 0 0 0-2.65-.52c-.3.12-.57.3-.8.53l-.34.34-.35-.34a2.43 2.43 0 0 0-2.65-.53c-.3.12-.56.3-.79.53-.95.94-1 2.53.2 3.74L17.5 22l3.6-3.55c1.2-1.21 1.14-2.8.19-3.74Z"/></symbol>
 <symbol id="i-party-popper" viewBox="0 0 24 24"><path d="M5.8 11.3 2 22l10.7-3.79"/> <path d="M4 3h.01"/> <path d="M22 8h.01"/> <path d="M15 2h.01"/> <path d="M22 20h.01"/> <path d="m22 2-2.24.75a2.9 2.9 0 0 0-1.96 3.12c.1.86-.57 1.63-1.45 1.63h-.38c-.86 0-1.6.6-1.76 1.44L14 10"/> <path d="m22 13-.82-.33c-.86-.34-1.82.2-1.98 1.11c-.11.7-.72 1.22-1.43 1.22H17"/> <path d="m11 2 .33.82c.34.86-.2 1.82-1.11 1.98C9.52 4.9 9 5.52 9 6.23V7"/> <path d="M11 13c1.93 1.93 2.83 4.17 2 5-.83.83-3.07-.07-5-2-1.93-1.93-2.83-4.17-2-5 .83-.83 3.07.07 5 2Z"/></symbol>
@@ -97,8 +98,33 @@
   </header>
 
   <main id="main">
+    <!-- ============ 오늘 (v1.9.17: 오늘 홈 + 놀이) ============ -->
+    <section class="view active" id="view-today" aria-labelledby="h-today">
+      <div class="view-head">
+        <h2 id="h-today"><span class="h-emoji" id="todayEmoji" aria-hidden="true">☀️</span>오늘</h2>
+        <button type="button" class="icon-btn today-gear" id="todaySettings" data-tab="settings" aria-selected="false" aria-label="설정"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-settings"/></svg></button>
+      </div>
+      <div class="today-hero card" id="todayHero">
+        <div class="couple-stage couple-stage-today" id="coupleToday" aria-hidden="true"></div>
+        <p class="today-names" id="todayNames">모고도리 ♥ 도리</p>
+        <p class="today-days" id="todayDays"></p>
+        <div class="today-wx" id="todayWx" hidden></div>
+      </div>
+      <div class="today-two" id="todayTwo"></div>
+      <div class="card today-card" id="todayQa"></div>
+      <div class="card today-card" id="todayTodos"></div>
+      <div class="view-head today-play-head">
+        <h2 id="h-play"><span class="h-emoji" aria-hidden="true">🎮</span>놀이</h2>
+        <span class="count">둘이 같이 하는 것들</span>
+      </div>
+      <div class="card today-card" id="todayVs"></div>
+      <div class="today-games" id="todayGames"></div>
+      <div class="card today-card" id="todayBalance"></div>
+      <div class="card today-card" id="todayBucket"></div>
+    </section>
+
     <!-- ============ 할 일 ============ -->
-    <section class="view active" id="view-shopping" aria-labelledby="h-shopping">
+    <section class="view" id="view-shopping" aria-labelledby="h-shopping">
       <div class="view-head">
         <h2 id="h-shopping"><svg class="i h-ico" aria-hidden="true" focusable="false"><use href="#i-list-checks"/></svg>할 일</h2>
         <span class="count" id="shopCount"></span>
@@ -426,7 +452,7 @@
     <!-- ============ 설정 (v1.8.34: 바텀시트 → 다섯 번째 탭) ============ -->
     <section class="view" id="view-settings" role="tabpanel" aria-labelledby="h-settings">
       <div class="view-head">
-        <h2 id="h-settings"><svg class="i h-ico" aria-hidden="true" focusable="false"><use href="#i-settings"/></svg>설정</h2>
+        <h2 id="h-settings"><button type="button" class="icon-btn settings-back" id="settingsBack" aria-label="뒤로"><span aria-hidden="true">‹</span></button><svg class="i h-ico" aria-hidden="true" focusable="false"><use href="#i-settings"/></svg>설정</h2>
       </div>
 
       <!-- v1.8.93: 상태 한눈에 — 동기화 · 내 알림 · 상대 알림 · 상대 버전 -->
@@ -460,6 +486,17 @@
               <button type="button" data-theme-opt="dark" aria-pressed="false">다크</button>
             </div>
             <p class="note-text" id="themeHint">기기 설정을 따라가요</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- v1.9.17: 앱을 열면 처음 보일 화면 -->
+      <div class="section settings-start">
+        <h3><svg class="i" aria-hidden="true" focusable="false"><use href="#i-house"/></svg>앱을 열면</h3>
+        <div class="card">
+          <div class="seg" id="startTabSwitch" role="group" aria-label="앱을 열면 처음 보일 화면">
+            <button type="button" data-start="today" aria-pressed="true">오늘부터</button>
+            <button type="button" data-start="last" aria-pressed="false">마지막에 본 탭</button>
           </div>
         </div>
       </div>
@@ -548,7 +585,7 @@
             <b>안드로이드(크롬)</b>: ⋮ → <b>앱 설치</b> · <b>홈 화면에 추가</b><br>
             <b>삼성 인터넷</b>: ≡ 메뉴 → <b>현재 페이지 추가</b> → <b>홈 화면</b>
           </p>
-          <p class="note-text">도리 보드 <span id="appVersionNote">v1.9.15</span> · 오프라인에서도 열립니다.</p>
+          <p class="note-text">도리 보드 <span id="appVersionNote">v1.9.17</span> · 오프라인에서도 열립니다.</p>
         </div>
       </div>
 
@@ -558,7 +595,7 @@
         <div class="card">
           <div class="version-line">
             <span class="version-who" id="myVersionLabel">내 버전 (모고도리):</span>
-            <span class="version-val" id="myVersionValue">v1.9.15</span>
+            <span class="version-val" id="myVersionValue">v1.9.17</span>
           </div>
           <div class="version-line">
             <span class="version-who" id="peerVersionLabel">상대 버전 (도리):</span>
@@ -613,11 +650,11 @@
   </div>
 
   <nav class="tabbar" aria-label="메뉴">
-    <button type="button" data-tab="shopping" class="active" aria-current="page" aria-selected="true"><span class="ico"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-list-checks"/></svg></span><span class="lbl">할 일</span><span class="badge" id="tabBadgeShopping" hidden></span></button>
+    <button type="button" data-tab="today" class="active" aria-current="page" aria-selected="true"><span class="ico"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-house"/></svg></span><span class="lbl">오늘</span><span class="badge" id="tabBadgeToday" hidden></span></button>
+    <button type="button" data-tab="shopping" aria-selected="false"><span class="ico"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-list-checks"/></svg></span><span class="lbl">할 일</span><span class="badge" id="tabBadgeShopping" hidden></span></button>
     <button type="button" data-tab="plans" aria-selected="false"><span class="ico"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-calendar-heart"/></svg></span><span class="lbl">데이트</span><span class="badge" id="tabBadgePlans" hidden></span></button>
     <button type="button" data-tab="ann" aria-selected="false"><span class="ico"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-party-popper"/></svg></span><span class="lbl">기념일</span><span class="badge" id="tabBadgeAnn" hidden></span></button>
     <button type="button" data-tab="notes" aria-selected="false"><span class="ico"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-message-circle"/></svg></span><span class="lbl">채팅</span><span class="badge" id="tabBadgeNotes" hidden></span></button>
-    <button type="button" data-tab="settings" aria-selected="false"><span class="ico"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-settings"/></svg></span><span class="lbl">설정</span></button>
   </nav>
 </div>
 
@@ -745,9 +782,10 @@
   </div>
 </div>
 
-<script src="core.js?v=133"></script>
-<script src="games.js?v=133"></script>
-<script src="couple.js?v=133"></script>
-<script src="app.js?v=133"></script>
+<script src="core.js?v=135"></script>
+<script src="games.js?v=135"></script>
+<script src="couple.js?v=135"></script>
+<script src="picker.js?v=135"></script>
+<script src="app.js?v=135"></script>
 </body>
 </html>
