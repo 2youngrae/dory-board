@@ -731,6 +731,10 @@ collect('JSON.stringify(runPhase194())', c194)
 # v1.9.17: 오늘 탭(오늘 홈 + 놀이: 밸런스 게임·버킷리스트), 설정은 오늘 탭 ⚙ (tests/e2e/today_check.js).
 # v1.9.18: 미니게임 셋(고슴도치 날기·풍선 불기·달까지 점프) + 게임 속 고슴도치를 도트 그림으로 (tests/e2e/game_check.js).
 # v1.9.19: 아이폰 알림이 끊기던 것(애플은 늘 알림 띄우기·끊긴 구독 되살리기) (tests/e2e/push_ios_check.js).
+# v1.9.20: 상대가 앱을 보고 있으면 채팅 알림 미루기·서비스 워커에서도 알림 지우기 (tests/e2e/push_ios_check.js).
+# v1.9.21: 채팅 알림을 하나로 합치기(카톡처럼) (tests/e2e/push_ios_check.js).
+# v1.9.22: 풍선 10개 · 고슴도치 컬링 · 채팅 그림 퀴즈 (tests/test_core.py · tests/e2e/game_check.js · tests/e2e/quiz_check.js).
+# v1.9.23: 보내기 전 사진 편집(자르기·모자이크·그리기) · 채팅 사진 한 장 원래 비율 (tests/e2e/photo_edit_check.js).
 # v1.9.10: 상대 '입력 중' 말풍선 떨림 없애기(입력 그침 0.8초 유예·부드럽게 자라고 접힘·다시 그릴 때 깜빡임 없음).
 # v1.9.9: 고슴도치를 세밀한 도트로 다시 그림(tests/e2e/couple_check.js).
 # v1.9.8: 도트 캐릭터가 늘 상대 쪽을 봄·고슴도치 펫(tests/e2e/couple_check.js).

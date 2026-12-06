@@ -880,7 +880,7 @@ ok('DC.paintPet({ pose: pose' in _gjs and 'function drawDot(ctx, x, y, r, pose, 
 ok("drawDot(ctx, 0, 0, r, dotPose" in _gjs and "if (drawDot(ctx, x, y, r, o.pose || 'idle'" in _gjs, 'v1.9.18 games.js: 점프·날기·달 점프 모두 도트 고슴도치')
 ok("release: function () {" in _gjs and "hold: !!game.release" in _gjs, 'v1.9.18 games.js: 손 떼기(꾹 누르기 게임)')
 ok(all(f"{k}: {{ cx:" in _gjs for k in ('fly', 'balloon', 'moon')), 'v1.9.18 games.js: 카드 그림 자르기 칸')
-ok("stage.addEventListener('pointerup', onUp);" in app and "stage.addEventListener('pointercancel', onUp);" in app and 'stage.setPointerCapture' in app and "gm.eng.hold && gm.eng.state() !== 'over'" in app, 'v1.9.18 app: 풍선 손 떼기·무대 밖에서 떼도')
+ok("stage.addEventListener('pointerup', onUp);" in app and "stage.addEventListener('pointercancel', onUp);" in app and 'stage.setPointerCapture' in app and "(gm.eng.hold || gm.eng.drag) && gm.eng.state() !== 'over'" in app, 'v1.9.18 app: 풍선 손 떼기·무대 밖에서 떼도')
 ok("fly: '#e3f2ff', balloon: '#fff1d6', moon: '#ece6ff'" in app, 'v1.9.18 app: 오늘 탭 게임 아이콘 바탕')
 ok(all(f'.game-card.game-{k} {{' in _css for k in ('fly', 'balloon', 'moon')), 'v1.9.18 css: 새 게임 카드 색')
 ok("{ id: 'balloon', name: '풍선 불기'" in _core and "{ id: 'moon', name: '달까지 점프'" in _core and "{ id: 'fly', name: '고슴도치 날기'" in _core, 'v1.9.18 core: 게임 목록 여섯 개')
@@ -892,6 +892,31 @@ ok("var LS_PUSH_WANT = 'couple-board:push-want:v1';" in app and 'function recove
 ok('if (oldEp && oldEp !== sub.endpoint) deletePushSubscription(oldEp);' in app, 'v1.9.19 app: 옛 구독 주소는 서버에서 지움')
 ok("writeLS(LS_PUSH_WANT, '0'); // v1.9.19" in app, 'v1.9.19 app: 일부러 끈 기기는 되살리지 않음')
 ok("root.document.visibilityState === 'visible' && push.state === 'on' && !push.busy) loadPushState();" in app, 'v1.9.19 app: 앱으로 돌아올 때 구독 확인')
+# v1.9.20: 상대가 앱을 보고 있으면 채팅 알림 미루기
+ok('function pushHoldTick()' in app and 'function pushHoldFlush()' in app and 'var PUSH_HOLD_MAX_MS = 120000' in app, 'v1.9.20 app: 채팅 알림 미루기(읽으면 안 보냄·떠나면 보냄·2분)')
+ok("if (sec === 'notes' && peerInApp()) { pushHoldAdd(" in app and 'if (peerInApp()) return; // v1.9.20' in app, 'v1.9.20 app: 채팅·반응만 미룸')
+ok("pushHoldFlush(); // v1.9.20" in app and "root.addEventListener('pagehide', pushHoldFlush);" in app and 'opts.keepalive = true' in app, 'v1.9.20 app: 내가 앱을 내리면 바로 보냄(keepalive)')
+ok("event.data.type === 'CLEAR_NOTIFICATIONS'" in sw and "postMessage({ type: 'CLEAR_NOTIFICATIONS' })" in app, 'v1.9.20 sw: 서비스 워커에서도 남은 알림 지우기')
+# v1.9.21: 채팅 알림 하나로 합치기
+ok('function mergeChat(title, options)' in sw and "var CHAT_TAG = 'dory-notes'" in sw and 'mergeChat(title, options).then(function (t) { return deliverPush(t, options, url); })' in sw, 'v1.9.21 sw: 채팅 알림 합치기')
+ok("' · 새 채팅 ' + count + '개'" in sw and 'lines.slice(-CHAT_SHOW)' in sw, 'v1.9.21 sw: 제목 개수·최근 4줄')
+# v1.9.22: 풍선 10개 · 컬링 · 그림 퀴즈
+ok('MAXN = 10' in _gjs and 'if (s.count >= MAXN) { ev.end(); return; }' in _gjs, 'v1.9.22 games: 풍선 한 판 10개')
+ok('function makeCurl(R, night)' in _gjs and 'curl: makeCurl' in _gjs and 'drag: !!game.down' in _gjs, 'v1.9.22 games: 컬링 + 끌기 입력')
+ok("id: 'curl'" in core and 'drag: true' in core, 'v1.9.22 core: 컬링 게임 목록')
+ok('gm.eng.hold || gm.eng.drag' in app and 'gm.eng.down(p.x, p.y)' in app and 'gm.eng.move(p.x, p.y)' in app, 'v1.9.22 app: 끌기 게임 손가락 좌표')
+ok('function normNoteQuiz(raw)' in core and 'var qz = normNoteQuiz(raw.quiz);' in core, 'v1.9.22 core: 쪽지 quiz 필드')
+ok('function quizStart()' in app and 'function quizBubbleCard(it, mine)' in app and 'function sendDrawQuiz()' in app, 'v1.9.22 app: 그림 퀴즈')
+ok('id="drawSheet"' in html and 'id="drawPad"' in html and 'noteDrawBtn' not in html, 'v1.9.22 html: 그리기 시트(채팅 입력줄에는 버튼 없음)')
+ok("data-game': 'quiz'" in app and "'data-today-game': 'quiz'" in app, 'v1.9.22 app: 게임 목록·오늘 탭에서 그림 퀴즈')
+ok('photo: url, photos: [url], quiz: quiz' in app, 'v1.9.22 app: 그림은 사진처럼 Storage로(data URL이 보드에 남지 않음)')
+
+# v1.9.23: 보내기 전 사진 편집 · 사진 한 장 원래 비율
+ok('id="photoEdit"' in html and 'id="peCanvas"' in html and 'data-mode="mosaic"' in html, 'v1.9.23 html: 사진 편집기(자르기·모자이크·그리기)')
+ok('function openPhotoEdit(slot)' in app and 'function replaceSlotWithEdit(slot, dataUrl)' in app and "className: 'strip-edit'" in app, 'v1.9.23 app: 사진 칸 ✏️ → 편집 → 칸 바꿔 다시 올림')
+ok('slot.editSrc = url;' in app and 'encodeBestPhoto(peCanvas(), true)' in app, 'v1.9.23 app: 편집은 변환된 data:로, 결과도 같은 규칙으로 줄임')
+ok('naturalThumb(photoThumb(photos[0]' in app and '.thumb.natural.has-ratio' in _css and 'calc(360px * var(--r))' in _css, 'v1.9.23: 채팅 사진 한 장은 잘리지 않게 원래 비율')
+
 
 ok('create table if not exists public.push_photos' in sql, 'v1.8.9 schema: push_photos 표')
 ok('alter table public.push_photos enable row level security' in sql, 'v1.8.9 schema: push_photos RLS')

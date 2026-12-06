@@ -4,19 +4,19 @@
    푸시(push) 알림 표시와 알림 클릭 시 앱 열기를 담당합니다. */
 'use strict';
 
-var VERSION = 'v1.9.19';
+var VERSION = 'v1.9.23';
 var STATIC_CACHE = 'couple-board-static-' + VERSION;
 var RUNTIME_CACHE = 'couple-board-runtime-' + VERSION;
 
 var PRECACHE = [
   './',
   './index.html',
-  './styles.css?v=137',
-  './core.js?v=137',
-  './games.js?v=137',
-  './couple.js?v=137',
-  './picker.js?v=137',
-  './app.js?v=137',
+  './styles.css?v=141',
+  './core.js?v=141',
+  './games.js?v=141',
+  './couple.js?v=141',
+  './picker.js?v=141',
+  './app.js?v=141',
   './manifest.json',
   './badge-96.png?v=23',
   './logo-72.png?v=18',
@@ -104,6 +104,9 @@ self.addEventListener('fetch', function (event) {
 
 self.addEventListener('message', function (event) {
   if (event.data && event.data.type === 'SKIP_WAITING') self.skipWaiting();
+  /* v1.9.20: 앱을 열면 남은 알림 지우기를 서비스 워커 쪽에서도 한 번 더(아이폰은 앱 화면 쪽에서
+     지우기가 잘 안 먹는 경우가 있어 둘 다 시도한다) */
+  if (event.data && event.data.type === 'CLEAR_NOTIFICATIONS' && event.waitUntil) event.waitUntil(closeAllNotifications());
 });
 
 /* ================= 푸시 알림 ================= */
@@ -253,6 +256,35 @@ function deliverPushApple(title, options, url, notesPush) {
   }).then(null, function () { return null; });
 }
 
+/* v1.9.21: 채팅 알림 하나로 합치기(카톡처럼)
+   채팅 알림(tag 'dory-notes')이 아직 떠 있으면 그 내용 뒤에 새 채팅을 붙여 하나로 다시 띄운다.
+     제목: '💬 모고도리 · 새 채팅 3개' / 본문: 최근 채팅 4줄(오래된 것부터) / 사진은 마지막 채팅 것만
+   같은 tag라 안드로이드는 앞 알림이 새 알림으로 바뀐다. 아이폰은 tag로 바꾸기가 불완전해서
+   앞 알림을 직접 닫아 보고(안 닫히면 iOS가 같은 앱 알림으로 묶어 보여 준다), 맨 위 알림에 전부 담긴다.
+   앱을 열면 알림을 지우므로 그다음 채팅부터 다시 1개로 시작한다. */
+var CHAT_TAG = 'dory-notes', CHAT_KEEP = 6, CHAT_SHOW = 4;
+function mergeChat(title, options) {
+  if (!options || options.tag !== CHAT_TAG || !self.registration || typeof self.registration.getNotifications !== 'function') return Promise.resolve(title);
+  var line = String(options.body || '').replace(/\s+/g, ' ').slice(0, 90);
+  var head = String(title || '').replace(/\s*·\s*(새 채팅|답장|위치|사진).*$/, ''); // '💬 모고도리'
+  return self.registration.getNotifications({ tag: CHAT_TAG }).then(function (list) {
+    var prev = null;
+    Array.prototype.forEach.call(list || [], function (n) {
+      var d = n && n.data;
+      if (d && Array.isArray(d.lines) && (!prev || (d.count || 0) > (prev.count || 0))) prev = d;
+    });
+    var lines = (prev ? prev.lines.slice() : []).concat([line]).slice(-CHAT_KEEP);
+    var count = (prev ? Number(prev.count) || prev.lines.length : 0) + 1;
+    options.data = options.data || {};
+    options.data.lines = lines;
+    options.data.count = count;
+    if (count < 2) return title;
+    options.body = lines.slice(-CHAT_SHOW).join('\n') + (count > CHAT_SHOW ? '\n…' : '');
+    Array.prototype.forEach.call(list || [], function (n) { try { n.close(); } catch (e) { /* 무시 */ } }); // 아이폰 대비
+    return (head || '💬 채팅') + ' · 새 채팅 ' + count + '개';
+  }).then(null, function () { return title; });
+}
+
 self.addEventListener('push', function (event) {
   var data = readPushPayload(event);
   var title = data.title || '도리 보드';
@@ -278,8 +310,9 @@ self.addEventListener('push', function (event) {
   var image = safeImageUrl(data.image);
   if (image) options.image = image;
 
-  /* v1.8.20: 쪽지 탭을 보고 있으면 쪽지 알림은 띄우지 않고 화면만 맞춘다(deliverPush). */
-  event.waitUntil(deliverPush(title, options, url));
+  /* v1.8.20: 쪽지 탭을 보고 있으면 쪽지 알림은 띄우지 않고 화면만 맞춘다(deliverPush).
+     v1.9.21: 채팅 알림은 아직 안 본 앞 알림과 하나로 합친다(mergeChat). */
+  event.waitUntil(mergeChat(title, options).then(function (t) { return deliverPush(t, options, url); }));
 });
 
 /* 남아 있던 알림을 모두 닫는다(한 번 보면 이전 알림은 지운다). */

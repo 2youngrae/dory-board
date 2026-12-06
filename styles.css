@@ -3080,6 +3080,7 @@ html::-webkit-scrollbar, body::-webkit-scrollbar, *::-webkit-scrollbar { display
 .game-card.game-fly { --g1: #9fdcff; --g2: #c9f0c0; --ink: #163a4a; } /* v1.9.18 */
 .game-card.game-balloon { --g1: #ffd59a; --g2: #ffb3cf; --ink: #5a2a1c; }
 .game-card.game-moon { --g1: #b9a8ff; --g2: #ffc7a8; --ink: #2a1f55; }
+.game-card.game-curl { --g1: #a6e3f0; --g2: #d9d2ff; --ink: #183a4a; } /* v1.9.22 */
 .game-card-art { position: absolute; right: 0; top: 0; width: 52%; height: 100%; display: block; -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 38%); mask-image: linear-gradient(90deg, transparent 0, #000 38%); }
 .game-card-main { position: relative; z-index: 1; flex: 1; display: flex; flex-direction: column; gap: 3px; padding: 14px 46px 13px 15px; max-width: 64%; }
 .game-card-name { font-size: 18px; font-weight: 900; letter-spacing: -.2px; }
@@ -3314,3 +3315,114 @@ input.dp-native { position: absolute !important; width: 1px !important; height: 
 .today-bk-add { display: flex; gap: 8px; margin-top: 10px; }
 .today-bk-add .today-bk-in { flex: 1; min-width: 0; resize: none; border: 1px solid var(--line); background: var(--surface-2); color: var(--text); border-radius: 11px; padding: 9px 11px; font: inherit; font-size: 16px; line-height: 1.3; height: 40px; overflow: hidden; }
 .today-bk-add .btn { flex: none; }
+
+/* ===== v1.9.22: 그림 퀴즈 ===== */
+.game-card.game-quiz { --g1: #ffc6dc; --g2: #ffe3a8; --ink: #5a2240; }
+.game-quiz-art { display: flex; align-items: center; justify-content: center; gap: 4px; font-size: 44px; }
+.game-quiz-art i { font-style: normal; transform: rotate(-8deg); }
+.game-quiz-art i + i { font-size: 30px; transform: rotate(14deg) translateY(10px); }
+.draw-sheet { max-height: calc(100% - 20px); overflow-y: auto; }
+.draw-head { display: flex; align-items: center; justify-content: space-between; }
+.draw-head h3 { margin: 0; }
+.draw-word {
+  margin: 10px 0; border-radius: 14px; padding: 10px 12px;
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+  background: linear-gradient(120deg, #ffe1ea, #efe2ff);
+}
+.draw-word-main { min-width: 0; flex: 1; }
+.draw-word-main small { display: block; font-size: 11px; font-weight: 700; color: #a0336a; }
+.draw-word-main b { font-size: 22px; color: #3a2a33; }
+.draw-word-main b[hidden], .draw-word-main input[hidden] { display: none; }
+.draw-word-main input { width: 100%; margin-top: 3px; border: 1.5px solid #f0c9d8; border-radius: 10px; padding: 6px 8px; font: inherit; font-size: 16px; font-weight: 800; background: #fff; color: #3a2a33; }
+.draw-word-acts { display: flex; flex-direction: column; gap: 5px; }
+.draw-word-acts button { border: 0; background: #fff; border-radius: 10px; padding: 6px 9px; font: inherit; font-size: 12px; font-weight: 800; color: #e8556d; cursor: pointer; }
+.draw-pad { display: block; width: 100%; aspect-ratio: 272 / 230; max-height: 46vh; object-fit: contain; background: #fff; border-radius: 14px; border: 1.5px solid #f0dde4; touch-action: none; cursor: crosshair; }
+.draw-tools { display: flex; align-items: center; gap: 8px; margin: 10px 0; }
+.draw-colors { display: flex; gap: 7px; }
+.draw-color { width: 28px; height: 28px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px var(--line); padding: 0; cursor: pointer; }
+.draw-color.on { box-shadow: 0 0 0 2.5px var(--accent); }
+.draw-tl { margin-left: auto; display: flex; gap: 6px; }
+.draw-tl button { width: 34px; height: 34px; border-radius: 10px; border: 0; background: var(--surface-2); font-size: 16px; cursor: pointer; }
+.draw-tl button.on { box-shadow: 0 0 0 2px var(--accent); background: var(--accent-soft); }
+.draw-tl button:disabled { opacity: .4; }
+.draw-send { width: 100%; justify-content: center; font-size: 16px; padding: 13px; }
+:root[data-theme="dark"] .draw-word { background: linear-gradient(120deg, #4a2d3a, #3a2f55); }
+:root[data-theme="dark"] .draw-word-main small { color: #ff9ab8; }
+:root[data-theme="dark"] .draw-word-main b { color: #f3e8ee; }
+:root[data-theme="dark"] .draw-word-acts button { background: #3b2f3f; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .draw-word { background: linear-gradient(120deg, #4a2d3a, #3a2f55); }
+  :root:not([data-theme="light"]) .draw-word-main small { color: #ff9ab8; }
+  :root:not([data-theme="light"]) .draw-word-main b { color: #f3e8ee; }
+  :root:not([data-theme="light"]) .draw-word-acts button { background: #3b2f3f; }
+}
+/* 말풍선 안 퀴즈 카드 */
+.msg .bubble.has-quiz { padding: 0; overflow: hidden; width: 232px; max-width: 78vw; background: var(--surface); border: 1.5px solid var(--accent-soft); color: var(--text); }
+.msg-quiz-art .thumb { display: block; width: 100%; padding: 0; border: 0; border-radius: 0; background: #fff; }
+.msg-quiz-art img { display: block; width: 100%; height: auto; aspect-ratio: 272 / 230; object-fit: cover; background: #fff; }
+.msg-quiz-art .thumb-wait { aspect-ratio: 272 / 230; }
+.msg-quiz-body { padding: 8px 10px 10px; }
+.msg-quiz-t { font-size: 12px; font-weight: 800; color: var(--accent); }
+.msg-quiz-s { font-size: 12px; color: var(--muted); margin: 2px 0 7px; }
+.msg-quiz-slots { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 8px; }
+.msg-quiz-slots i { width: 24px; height: 28px; border-radius: 7px; background: var(--surface-2); }
+.msg-quiz-guess { display: flex; gap: 6px; }
+.msg-quiz-guess input { flex: 1; min-width: 0; border: 1.5px solid var(--line); border-radius: 10px; padding: 7px 8px; font: inherit; font-size: 16px; background: transparent; color: inherit; }
+.msg-quiz-guess button { border: 0; background: var(--accent); color: #fff; border-radius: 10px; font: inherit; font-weight: 800; font-size: 13px; padding: 0 11px; cursor: pointer; }
+.msg-quiz-miss { font-size: 12px; color: #d0466a; font-weight: 700; margin-top: 6px; }
+.msg-quiz-ans, .msg-quiz-wait { font-size: 12px; color: var(--muted); font-weight: 700; }
+.msg-quiz-give { display: block; border: 0; background: none; padding: 0; margin-top: 7px; font: inherit; font-size: 11.5px; color: var(--muted); text-decoration: underline; cursor: pointer; }
+.msg-quiz-solved { padding: 9px 11px; font-size: 13.5px; background: linear-gradient(120deg, #fff3c4, #ffe1ea); color: #4a2a1c; }
+.msg-quiz-solved.gave { background: var(--surface-2); color: var(--text); }
+.msg-quiz-solved b { font-weight: 800; }
+.msg-quiz-solved small { display: block; font-weight: 700; font-size: 12px; opacity: .75; margin-top: 2px; }
+.msg-quiz-week { align-self: center; margin: 6px auto 2px; width: fit-content; max-width: 92%; font-size: 12px; color: var(--muted); background: var(--surface-2); border-radius: 10px; padding: 4px 10px; text-align: center; }
+
+/* ===== v1.9.23: 보내기 전 사진 편집 ===== */
+.strip-edit {
+  position: absolute; left: -5px; bottom: -5px; width: 24px; height: 24px; padding: 0;
+  border: 0; border-radius: 50%; background: var(--surface); box-shadow: var(--shadow);
+  font-size: 12px; line-height: 1; display: grid; place-items: center; cursor: pointer;
+}
+.pe { position: fixed; inset: 0; z-index: 80; display: flex; flex-direction: column; background: #0d0a0c; color: #fff; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); }
+.pe[hidden] { display: none; }
+.pe-top { display: flex; align-items: center; justify-content: space-between; padding: 8px 10px; }
+.pe-title { font-size: 15px; font-weight: 800; }
+.pe-btn { border: 0; background: rgba(255,255,255,.12); color: #fff; border-radius: 10px; padding: 8px 14px; font: inherit; font-weight: 800; font-size: 14px; cursor: pointer; }
+.pe-done { background: var(--accent); }
+.pe-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; overflow: hidden; }
+.pe-wrap { position: relative; touch-action: none; overflow: hidden; }
+.pe-wrap canvas { display: block; }
+.pe-wrap[data-mode="draw"], .pe-wrap[data-mode="mosaic"] { cursor: crosshair; }
+.pe-crop { position: absolute; box-shadow: 0 0 0 9999px rgba(0,0,0,.55); outline: 2px solid #fff; cursor: move; }
+.pe-crop[hidden] { display: none; }
+.pe-grid { position: absolute; inset: 0; pointer-events: none;
+  background:
+    linear-gradient(90deg, transparent calc(33.33% - .5px), rgba(255,255,255,.45) calc(33.33% - .5px) calc(33.33% + .5px), transparent calc(33.33% + .5px) calc(66.66% - .5px), rgba(255,255,255,.45) calc(66.66% - .5px) calc(66.66% + .5px), transparent calc(66.66% + .5px)),
+    linear-gradient(0deg, transparent calc(33.33% - .5px), rgba(255,255,255,.45) calc(33.33% - .5px) calc(33.33% + .5px), transparent calc(33.33% + .5px) calc(66.66% - .5px), rgba(255,255,255,.45) calc(66.66% - .5px) calc(66.66% + .5px), transparent calc(66.66% + .5px)); }
+.pe-h { position: absolute; width: 26px; height: 26px; border: 4px solid #fff; }
+.pe-h[data-h="nw"] { left: -4px; top: -4px; border-right: 0; border-bottom: 0; cursor: nwse-resize; }
+.pe-h[data-h="ne"] { right: -4px; top: -4px; border-left: 0; border-bottom: 0; cursor: nesw-resize; }
+.pe-h[data-h="sw"] { left: -4px; bottom: -4px; border-right: 0; border-top: 0; cursor: nesw-resize; }
+.pe-h[data-h="se"] { right: -4px; bottom: -4px; border-left: 0; border-top: 0; cursor: nwse-resize; }
+.pe-h::after { content: ""; position: absolute; inset: -12px; } /* 손가락으로 잡기 쉽게 */
+.pe-opts { flex: none; display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: nowrap; overflow-x: auto; padding: 10px 12px 4px; height: 50px; box-sizing: border-box; scrollbar-width: none; }
+.pe-opts::-webkit-scrollbar { display: none; }
+.pe-chip { flex: none; border: 0; border-radius: 99px; padding: 6px 11px; background: rgba(255,255,255,.12); color: #fff; font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
+.pe-chip.on { background: #fff; color: #1d1418; }
+.pe-color { flex: none; width: 26px; height: 26px; border-radius: 50%; border: 2px solid rgba(255,255,255,.35); padding: 0; cursor: pointer; }
+.pe-color.on { border-color: #fff; box-shadow: 0 0 0 2px var(--accent); }
+.pe-sep { width: 1px; height: 22px; background: rgba(255,255,255,.25); margin: 0 3px; }
+.pe-modes { display: flex; justify-content: space-around; padding: 6px 8px 10px; }
+.pe-mode { flex: 1; border: 0; background: none; color: rgba(255,255,255,.6); font-size: 20px; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 6px 0; cursor: pointer; }
+.pe-mode small { font-size: 11.5px; font-weight: 800; }
+.pe-mode.on { color: #fff; }
+.pe-mode.on small { color: var(--accent); }
+.pe-mode:disabled { opacity: .35; }
+/* 채팅 사진 한 장: 잘리지 않게 원래 비율(아주 긴 사진은 높이 360px까지, 그만큼 폭이 줄어든다) */
+.bubble .thumb.natural.has-ratio {
+  width: min(232px, 64vw, calc(360px * var(--r)));
+  height: auto;
+  aspect-ratio: var(--r);
+}
+.bubble .thumb.natural.has-ratio img { object-fit: contain; }

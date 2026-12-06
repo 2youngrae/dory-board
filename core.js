@@ -841,6 +841,149 @@
     lines.push(locMapLink(l));
     return lines.join('\n').slice(0, 300);
   }
+  /* ---------- v1.9.22: 채팅 그림 퀴즈 ----------
+     쪽지 한 건에 그림(photo — 보낼 때 Storage로 올라간다)과 quiz를 담는다.
+       quiz = { a: 감춘 정답, cat: 분류, len: 글자 수(띄어쓰기 뺀),
+                tries: [{ g: 틀린 답, at }] (최근 20개), res: { by, at, n: 몇 번째에, gave: 포기 } }
+     정답은 화면에서만 감춘다(보드 JSON을 직접 열면 풀 수 있는 정도 — 둘만의 놀이라 이걸로 충분).
+     글(text)에는 '🎨 그림 퀴즈 (음식 · 3글자)'를 넣어 예전 앱·알림·검색에서도 무엇인지 보인다. */
+  var QUIZ_WORDS = {
+    '음식': ['붕어빵', '떡볶이', '김밥', '라면', '치킨', '피자', '햄버거', '수박', '딸기', '바나나', '아이스크림', '케이크', '도넛', '호떡', '만두', '계란후라이', '팝콘', '솜사탕'],
+    '동물': ['고슴도치', '고양이', '강아지', '토끼', '펭귄', '기린', '코끼리', '거북이', '문어', '오리', '돼지', '판다', '다람쥐', '사자', '부엉이', '고래'],
+    '물건': ['우산', '안경', '시계', '가방', '모자', '장갑', '열쇠', '칫솔', '선풍기', '냉장고', '자전거', '풍선', '연필', '양말', '전화기', '카메라'],
+    '자연': ['무지개', '눈사람', '해바라기', '선인장', '구름', '번개', '보름달', '별똥별', '바다', '등산', '나무', '꽃다발', '눈꽃', '화산'],
+    '장소': ['우리집', '학교', '병원', '놀이터', '바닷가', '캠핑', '영화관', '카페', '지하철', '놀이공원'],
+    '행동': ['잠자기', '요리', '수영', '달리기', '노래', '청소', '사진찍기', '양치', '산책', '포옹']
+  };
+  var QUIZ_ANSWER_MAX = 12;
+  var QUIZ_TRIES_MAX = 20;
+  var QUIZ_KEY = 'dory-quiz';
+  function quizCats() { return Object.keys(QUIZ_WORDS); }
+  /* 제시어 하나 고르기(rand: 0~1 함수, 없으면 Math.random). not: 방금 나온 단어는 피한다 */
+  function quizPick(rand, not) {
+    var r = typeof rand === 'function' ? rand : Math.random;
+    var all = [];
+    quizCats().forEach(function (c) { QUIZ_WORDS[c].forEach(function (w) { all.push({ word: w, cat: c }); }); });
+    for (var i = 0; i < 6; i++) {
+      var p = all[Math.floor(r() * all.length) % all.length];
+      if (!not || p.word !== not) return p;
+    }
+    return all[0].word === not ? all[1] : all[0];
+  }
+  /* 맞히기 비교용: 띄어쓰기·문장부호를 빼고 소문자로 */
+  function quizClean(v) {
+    return str(v, 40).toLowerCase().replace(/[\s.,!?~'"·\-_]/g, '');
+  }
+  /* 보낼 정답 다듬기: 앞뒤 공백·여러 칸 공백 정리, 12자까지 */
+  function quizAnswerText(v) {
+    return Array.from(str(v, 60).replace(/\s+/g, ' ').trim()).slice(0, QUIZ_ANSWER_MAX).join('');
+  }
+  function quizLen(v) { return Array.from(quizClean(v)).length; }
+  function quizEncode(answer) {
+    var s = quizAnswerText(answer), out = '';
+    for (var i = 0; i < s.length; i++) {
+      var c = (s.charCodeAt(i) ^ QUIZ_KEY.charCodeAt(i % QUIZ_KEY.length)) & 0xffff;
+      out += ('000' + c.toString(16)).slice(-4);
+    }
+    return out;
+  }
+  function quizDecode(code) {
+    var s = str(code, QUIZ_ANSWER_MAX * 4 + 8);
+    if (!/^(?:[0-9a-f]{4})+$/.test(s)) return '';
+    var out = '';
+    for (var i = 0; i < s.length / 4; i++) {
+      out += String.fromCharCode((parseInt(s.substr(i * 4, 4), 16) ^ QUIZ_KEY.charCodeAt(i % QUIZ_KEY.length)) & 0xffff);
+    }
+    return quizAnswerText(out);
+  }
+  function normNoteQuiz(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    var answer = quizDecode(raw.a);
+    if (!answer || !quizClean(answer)) return null;
+    var out = { a: quizEncode(answer), cat: str(raw.cat, 10).trim(), len: quizLen(answer) };
+    if (!out.cat) delete out.cat;
+    var tries = Array.isArray(raw.tries) ? raw.tries : [];
+    out.tries = tries.map(function (t) {
+      if (!t || typeof t !== 'object') return null;
+      var g = Array.from(str(t.g, 40).trim()).slice(0, 20).join('');
+      return g ? { g: g, at: Math.max(0, Math.floor(Number(t.at) || 0)) } : null;
+    }).filter(Boolean).slice(-QUIZ_TRIES_MAX);
+    if (!out.tries.length) delete out.tries;
+    var rs = raw.res;
+    if (rs && typeof rs === 'object' && !Array.isArray(rs)) {
+      var by = normUser(rs.by), at = Math.floor(Number(rs.at) || 0);
+      if (by && at > 0) {
+        out.res = { by: by, at: at, n: Math.max(1, Math.min(999, Math.floor(Number(rs.n) || 1))) };
+        if (rs.gave) out.res.gave = true;
+      }
+    }
+    return out;
+  }
+  /* 새 퀴즈(보낼 때). 정답이 비면 null */
+  function newNoteQuiz(answer, cat) {
+    return normNoteQuiz({ a: quizEncode(answer), cat: cat });
+  }
+  function quizAnswer(quiz) { return quiz ? quizDecode(quiz.a) : ''; }
+  function quizHint(quiz) {
+    if (!quiz) return '';
+    return (quiz.cat ? quiz.cat + ' · ' : '') + quiz.len + '글자';
+  }
+  /* 예전 앱·알림·검색용 글 */
+  function quizNoteText(quiz) {
+    var q = normNoteQuiz(quiz);
+    if (!q) return '';
+    if (q.res) return '🎨 그림 퀴즈 — 정답: ' + quizAnswer(q) + (q.res.gave ? '' : ' (' + q.res.by + ' ' + q.res.n + '번 만에 맞힘)');
+    return '🎨 그림 퀴즈 (' + quizHint(q) + ')';
+  }
+  /* 맞히기 한 번 → { quiz: 다음 상태, ok: 맞혔나 } (이미 끝났거나 빈 답이면 null) */
+  function quizGuess(quiz, user, guess, now) {
+    var q = normNoteQuiz(quiz);
+    var g = Array.from(str(guess, 40).trim()).slice(0, 20).join('');
+    if (!q || q.res || !quizClean(g)) return null;
+    var at = Math.floor(Number(now) || Date.now());
+    var n = (q.tries ? q.tries.length : 0) + 1;
+    if (quizClean(g) === quizClean(quizAnswer(q))) {
+      q.res = { by: normUser(user) || str(user, 20), at: at, n: n };
+      return { quiz: normNoteQuiz(q), ok: true };
+    }
+    q.tries = (q.tries || []).concat([{ g: g, at: at }]).slice(-QUIZ_TRIES_MAX);
+    return { quiz: normNoteQuiz(q), ok: false, n: n };
+  }
+  function quizGiveUp(quiz, user, now) {
+    var q = normNoteQuiz(quiz);
+    if (!q || q.res) return null;
+    q.res = { by: normUser(user) || str(user, 20), at: Math.floor(Number(now) || Date.now()), n: (q.tries ? q.tries.length : 0) + 1, gave: true };
+    return normNoteQuiz(q);
+  }
+  /* 걸린 시간 '1분 12초' · '40초' · '2시간 5분' */
+  function quizDurText(ms) {
+    var s = Math.max(0, Math.round((Number(ms) || 0) / 1000));
+    if (s < 60) return s + '초';
+    var m = Math.floor(s / 60);
+    if (m < 60) return m + '분' + (s % 60 ? ' ' + (s % 60) + '초' : '');
+    var hh = Math.floor(m / 60);
+    if (hh < 48) return hh + '시간' + (m % 60 ? ' ' + (m % 60) + '분' : '');
+    return Math.floor(hh / 24) + '일';
+  }
+  function quizWeekStart(ts) {
+    var d = new Date(Number(ts) || 0);
+    d.setHours(0, 0, 0, 0);
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); // 월요일부터
+    return d.getTime();
+  }
+  /* 그 주(월~일)에 맞힌 문제 수 — upto(맞힌 시각)까지만 센다 → { 이름: n } */
+  function quizWeekTally(notes, upto) {
+    var end = Math.floor(Number(upto) || 0), start = quizWeekStart(end), out = {};
+    (Array.isArray(notes) ? notes : []).forEach(function (it) {
+      if (!it || it.deleted || !it.quiz || !it.quiz.res || it.quiz.res.gave) return;
+      var at = Number(it.quiz.res.at) || 0;
+      if (at < start || at > end) return;
+      var by = it.quiz.res.by;
+      out[by] = (out[by] || 0) + 1;
+    });
+    return out;
+  }
+
   /* 카카오 coord2Address 결과 → { name, addr }. 건물 이름이 있으면 그것, 없으면 '○○동 근처'. */
   function locNameFromAddress(res) {
     var r = Array.isArray(res) ? res[0] : res;
@@ -957,6 +1100,9 @@
       // v1.8.94: 채팅으로 보낸 내 위치(한 번). 없으면 키를 만들지 않는다.
       var lc = normNoteLoc(raw.loc);
       if (lc) it.loc = lc;
+      // v1.9.22: 그림 퀴즈. 없으면 키를 만들지 않는다.
+      var qz = normNoteQuiz(raw.quiz);
+      if (qz) it.quiz = qz;
     }
     // 사진(선택). 쪽지는 v1.8.13부터 여러 장(최대 6장)을 photos 배열로 담고,
     // 예전처럼 photo 한 장만 있는 쪽지·할 일·데이트도 그대로 읽는다.
@@ -2428,7 +2574,8 @@
     // v1.9.18
     { id: 'fly', name: '고슴도치 날기', icon: '🌼', unit: '개', desc: '탭해서 퐁! 덩굴과 꽃 사이를 빠져나가요' },
     { id: 'balloon', name: '풍선 불기', icon: '🎈', unit: '점', desc: '꾹 눌러 불고, 터지기 직전에 손을 떼요', hold: true },
-    { id: 'moon', name: '달까지 점프', icon: '🌙', unit: '층', desc: '발판이 머리 위에 올 때 탭! 달까지 올라가요' }
+    { id: 'moon', name: '달까지 점프', icon: '🌙', unit: '층', desc: '발판이 머리 위에 올 때 탭! 달까지 올라가요' },
+    { id: 'curl', name: '고슴도치 컬링', icon: '🥌', unit: '점', desc: '뒤로 끌었다 놓아 과녁에! 다섯 번 굴려요', drag: true }
   ];
   function gameInfo(id) {
     for (var i = 0; i < GAMES.length; i++) if (GAMES[i].id === id) return GAMES[i];
@@ -2820,6 +2967,21 @@
     gameDayResult: gameDayResult, gameTally: gameTally, gameBest: gameBest,
     normQaAnswer: normQaAnswer,
     normNoteLoc: normNoteLoc,
+    QUIZ_WORDS: QUIZ_WORDS,
+    quizPick: quizPick,
+    quizClean: quizClean,
+    quizAnswerText: quizAnswerText,
+    quizLen: quizLen,
+    normNoteQuiz: normNoteQuiz,
+    newNoteQuiz: newNoteQuiz,
+    quizAnswer: quizAnswer,
+    quizHint: quizHint,
+    quizNoteText: quizNoteText,
+    quizGuess: quizGuess,
+    quizGiveUp: quizGiveUp,
+    quizDurText: quizDurText,
+    quizWeekTally: quizWeekTally,
+    quizWeekStart: quizWeekStart,
     locMapLink: locMapLink,
     locRouteLink: locRouteLink,
     locNoteText: locNoteText,

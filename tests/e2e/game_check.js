@@ -43,7 +43,7 @@ function rpc(name, a) {
     const A = await phone('모고도리', scheme), B = await phone('도리', scheme);
     ok(await A.pg.evaluate(() => !!document.getElementById('noteGameBtn').getBoundingClientRect().width), scheme + ' 채팅 머리에 🎮 버튼');
     await A.pg.click('#noteGameBtn'); await sleep(500);
-    ok(await A.pg.evaluate(() => CoupleBoardApp._debug.game.isOpen() && document.querySelectorAll('.game-card').length === 6), scheme + ' 누르면 게임 여섯 개 목록');
+    ok(await A.pg.evaluate(() => CoupleBoardApp._debug.game.isOpen() && document.querySelectorAll('.game-card').length === 8), scheme + ' 누르면 게임 일곱 개 + 그림 퀴즈 목록(v1.9.22)');
     ok(await A.pg.evaluate(() => document.getElementById('gameVs').textContent) === '0 : 0', scheme + ' 오늘의 대결 0 : 0');
     await A.pg.screenshot({ path: OUT + '-' + scheme + '-list.png' });
     // 탑 쌓기 한 판: 실제 탭으로 시작 → 바로 탭(겹침) 몇 번
@@ -108,7 +108,7 @@ function rpc(name, a) {
     // v1.9.18: 새 게임 셋 — 목록 카드 6개(그림이 그려졌는지), 날기·달 점프는 끝까지, 풍선은 진짜 꾹 누르기/떼기
     await A.pg.evaluate(() => CoupleBoardApp._debug.game.list ? CoupleBoardApp._debug.game.list() : null); await sleep(300);
     const cards = await A.pg.evaluate(() => [...document.querySelectorAll('#gameBody [data-game]')].map(b => b.dataset.game));
-    ok(['fly', 'balloon', 'moon'].every(id => cards.indexOf(id) >= 0) && cards.length === 6, scheme + ' 목록에 게임 6개', cards.join(','));
+    ok(['fly', 'balloon', 'moon'].every(id => cards.indexOf(id) >= 0) && cards.join(',') === 'jump,stack,tap,fly,balloon,moon,curl,quiz', scheme + ' 목록에 게임 7개 + 그림 퀴즈', cards.join(','));
     const artOk = await A.pg.evaluate(() => ['fly', 'balloon', 'moon'].every(id => {
       const c = document.querySelector('#gameBody [data-game="' + id + '"] canvas'); if (!c || !c.width) return false;
       const d = c.getContext('2d').getImageData(c.width - 4, Math.floor(c.height / 2), 1, 1).data; return d[3] > 0;
@@ -144,6 +144,30 @@ function rpc(name, a) {
     await A.pg.waitForFunction(() => CoupleBoardApp._debug.game.engine().state() === 'over', null, { timeout: 5000 });
     ok(true, scheme + ' 풍선: 세 번 터지면 끝');
     await sleep(500); await A.pg.screenshot({ path: OUT + '-' + scheme + '-balloon-over.png' });
+    // v1.9.22: 고슴도치 컬링 — 진짜 마우스로 뒤로 끌었다 놓기 다섯 번
+    await A.pg.evaluate(() => CoupleBoardApp._debug.game.play('curl')); await sleep(200);
+    const cb = await A.pg.locator('#gameCanvas').boundingBox();
+    const toScr = (x, y) => [cb.x + x / 360 * cb.width, cb.y + y / 440 * cb.height];
+    await A.pg.mouse.click(cb.x + cb.width / 2, cb.y + cb.height / 2); await sleep(100); // 시작
+    ok(await A.pg.evaluate(() => CoupleBoardApp._debug.game.engine().state()) === 'play' && await A.pg.evaluate(() => CoupleBoardApp._debug.game.engine().drag), scheme + ' 컬링: 끌기 게임으로 시작');
+    for (let i = 0; i < 5; i++) {
+      await A.pg.waitForFunction(() => { const e = CoupleBoardApp._debug.game.engine(); return e.state() !== 'play' || e.peek().phase === 'aim'; }, null, { timeout: 15000 });
+      const p = await A.pg.evaluate(() => CoupleBoardApp._debug.game.engine().peek());
+      const [sx, sy] = toScr(p.bx, p.by);
+      await A.pg.mouse.move(sx, sy); await A.pg.mouse.down();
+      await A.pg.mouse.move(sx + (i - 2) * 4, sy + 30, { steps: 4 });
+      if (i === 0) { await sleep(50); await A.pg.screenshot({ path: OUT + '-' + scheme + '-curl-aim.png' }); }
+      await A.pg.mouse.move(sx + (i - 2) * 8, sy + 70 + i * 6, { steps: 4 }); // 무대 밖으로 나가도 끌기는 이어진다
+      await A.pg.mouse.up();
+      if (i === 0) {
+        await sleep(60);
+        ok(await A.pg.evaluate(() => CoupleBoardApp._debug.game.engine().peek().phase) === 'slide', scheme + ' 컬링: 놓으면 굴러감');
+      }
+    }
+    await A.pg.waitForFunction(() => CoupleBoardApp._debug.game.engine().state() === 'over', null, { timeout: 20000 });
+    const cs = await A.pg.evaluate(() => ({ s: CoupleBoardApp._debug.game.engine().score(), left: CoupleBoardApp._debug.game.engine().peek().left }));
+    ok(cs.left === 0 && cs.s >= 0, scheme + ' 컬링: 다섯 번 굴리면 끝', JSON.stringify(cs));
+    await sleep(500); await A.pg.screenshot({ path: OUT + '-' + scheme + '-curl-over.png' });
     const w = await A.pg.evaluate(() => document.documentElement.scrollWidth);
     ok(w <= 390, scheme + ' 가로 넘침 없음', String(w));
     await A.pg.click('#gameClose'); await sleep(300);

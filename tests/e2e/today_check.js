@@ -1,3 +1,4 @@
+process.env.TZ = 'Asia/Seoul'; // 브라우저(timezoneId Asia/Seoul)와 같은 날짜로 시험 데이터를 만든다(자정~오전 9시에 날짜가 어긋나던 것)
 const { chromium } = require('playwright'); const http = require('http'), fs = require('fs'), path = require('path');
 // '오늘' 탭(v1.9.17: 오늘 홈 + 놀이) 점검 — 라이트·다크
 // node tests/e2e/today_check.js <저장소> <스크린샷 경로 앞부분>
@@ -69,7 +70,7 @@ const DATA = () => { const t = Date.now(); const k = d => { const x = new Date(t
     // ---- 5. 놀이: 대결·게임·밸런스 ----
     const vs = await pg.evaluate(() => ({ head: document.querySelector('#todayVs .today-sec').textContent, btn: document.getElementById('todayVsBtn').textContent, games: [...document.querySelectorAll('#todayGames [data-today-game]')].map(e => e.getAttribute('data-today-game')).join(',') }));
     ok(/오늘의 대결/.test(vs.head) && /(시간|분) 남음/.test(vs.head) && vs.btn === '한 판 하러 가기', scheme + ' 오늘의 대결 카드', JSON.stringify(vs));
-    ok(vs.games === 'jump,stack,tap,fly,balloon,moon', scheme + ' 미니게임 6개(v1.9.18)', vs.games);
+    ok(vs.games === 'jump,stack,tap,fly,balloon,moon,curl,quiz', scheme + ' 미니게임 7개 + 그림 퀴즈(v1.9.22)', vs.games);
     await pg.click('#todayGames [data-today-game="stack"]'); await sleep(400);
     ok(await pg.evaluate(() => document.getElementById('gameSheet').classList.contains('open')), scheme + ' 게임 카드 → 게임 시트');
     await pg.evaluate(() => history.back()); await sleep(400);

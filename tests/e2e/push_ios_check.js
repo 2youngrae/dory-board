@@ -52,6 +52,32 @@ async function swPush(ua, opts) {
   return { shown, closed, posted };
 }
 
+async function swClear() {
+  const listeners = {}, notes = [{ close() { notes.closed = (notes.closed || 0) + 1; } }, { close() { notes.closed = (notes.closed || 0) + 1; } }];
+  const self = { navigator: { userAgent: IPHONE_APP }, location: { origin: 'https://app.test' }, registration: { scope: 'https://app.test/', getNotifications: () => Promise.resolve(notes) }, clients: { matchAll: () => Promise.resolve([]) }, addEventListener(t, fn) { listeners[t] = fn; }, skipWaiting() {} };
+  const ctx = { self, setTimeout, clearTimeout, MessageChannel, URL, Promise, console, caches: { open: () => Promise.resolve({}), keys: () => Promise.resolve([]) }, fetch: () => Promise.reject(new Error('x')) };
+  ctx.globalThis = ctx; vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8'), ctx);
+  let wait = null; listeners.message({ data: { type: 'CLEAR_NOTIFICATIONS' }, waitUntil(p) { wait = p; } }); await wait;
+  return notes.closed || 0;
+}
+
+async function swSeq(ua, pushes, opts) {
+  opts = opts || {};
+  const listeners = {}, notes = [], shown = [];
+  const self = { navigator: { userAgent: ua }, location: { origin: 'https://app.test' },
+    registration: { scope: 'https://app.test/',
+      showNotification(title, o) { shown.push({ title, o: JSON.parse(JSON.stringify(o)) }); for (let i = notes.length - 1; i >= 0; i--) if (opts.replace && notes[i].tag === o.tag) notes.splice(i, 1); notes.push({ tag: o.tag, data: JSON.parse(JSON.stringify(o.data || {})), close() { const k = notes.indexOf(this); if (k >= 0 && !opts.sticky) notes.splice(k, 1); } }); return Promise.resolve(); },
+      getNotifications(f) { return Promise.resolve(notes.filter(n => !f || !f.tag || n.tag === f.tag)); } },
+    clients: { matchAll: () => Promise.resolve([]) }, addEventListener(t, fn) { listeners[t] = fn; }, skipWaiting() {} };
+  const ctx = { self, setTimeout, clearTimeout, MessageChannel, URL, Promise, console, caches: { open: () => Promise.resolve({}), keys: () => Promise.resolve([]) }, fetch: () => Promise.reject(new Error('x')) };
+  ctx.globalThis = ctx; vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8'), ctx);
+  for (const p of pushes) {
+    if (p === 'CLEAR') { let w = null; listeners.message({ data: { type: 'CLEAR_NOTIFICATIONS' }, waitUntil(x) { w = x; } }); await w; continue; }
+    let wait = null; listeners.push({ data: { json: () => p }, waitUntil(x) { wait = x; } }); await wait;
+  }
+  return { shown, notes };
+}
+
 /* ---------- 2) app.js: 가짜 서비스 워커·푸시 ---------- */
 function initFake(sc) {
   return `(() => {
@@ -97,6 +123,34 @@ function initFake(sc) {
   r = await swPush(ANDROID, { tab: 'shopping', failRich: true });
   ok(r.shown.length === 1, 'sw 안드로이드도 다시 띄움');
 
+  {
+    const r2 = await swClear();
+    ok(r2 === 2, 'sw: 앱이 지우라고 하면 서비스 워커가 남은 알림을 닫음', String(r2));
+  }
+  // ---- v1.9.21: 채팅 알림 하나로 합치기
+  {
+    const chat = (b) => ({ title: '💬 모고도리 · 새 채팅', body: b, tag: 'dory-notes', url: './#tab=notes&n=' + b });
+    let q = await swSeq(ANDROID, [chat('밥 먹었어?'), chat('나 지금 퇴근'), chat('저녁 뭐 먹지')], { replace: true });
+    let last = q.shown[q.shown.length - 1];
+    ok(last.title === '💬 모고도리 · 새 채팅 3개' && last.o.body === '밥 먹었어?\n나 지금 퇴근\n저녁 뭐 먹지' && q.notes.length === 1, '합치기 갤럭시: 알림 하나에 채팅 3개', JSON.stringify([last.title, last.o.body, q.notes.length]));
+    ok(q.shown[0].title === '💬 모고도리 · 새 채팅' && q.shown[0].o.body === '밥 먹었어?', '합치기: 첫 채팅은 그대로');
+    q = await swSeq(IPHONE_APP, [chat('하나'), chat('둘')], {});
+    last = q.shown[q.shown.length - 1];
+    ok(last.title === '💬 모고도리 · 새 채팅 2개' && q.notes.length === 1, '합치기 아이폰: 앞 알림을 닫고 하나로', JSON.stringify([last.title, q.notes.length]));
+    q = await swSeq(IPHONE_APP, [chat('하나'), chat('둘'), chat('셋')], { sticky: true });
+    last = q.shown[q.shown.length - 1];
+    ok(last.title === '💬 모고도리 · 새 채팅 3개' && last.o.body === '하나\n둘\n셋', '합치기 아이폰: 앞 알림이 안 닫혀도 맨 위 알림에 전부', JSON.stringify([last.title, last.o.body]));
+    q = await swSeq(ANDROID, ['1', '2', '3', '4', '5', '6', '7'].map(chat), { replace: true });
+    last = q.shown[q.shown.length - 1];
+    ok(last.title === '💬 모고도리 · 새 채팅 7개' && last.o.body === '4\n5\n6\n7\n…', '합치기: 최근 4줄만 + …', JSON.stringify(last.o.body));
+    q = await swSeq(ANDROID, [chat('앞'), 'CLEAR', chat('새로')], { replace: true });
+    last = q.shown[q.shown.length - 1];
+    ok(last.title === '💬 모고도리 · 새 채팅' && last.o.body === '새로', '합치기: 앱을 열어 지운 뒤에는 다시 1개부터');
+    q = await swSeq(ANDROID, [chat('채팅'), { title: '✅ 모고도리 · 할 일 추가', body: '우유', tag: 'dory-shopping', url: './#tab=todo' }], { replace: true });
+    ok(q.notes.length === 2 && q.shown[1].title === '✅ 모고도리 · 할 일 추가', '합치기: 할 일 알림은 채팅과 따로');
+    q = await swSeq(ANDROID, [chat('사진 전'), Object.assign(chat('📷 사진'), { title: '💬 모고도리 · 답장' })], { replace: true });
+    ok(q.shown[1].title === '💬 모고도리 · 새 채팅 2개', '합치기: 답장도 같은 묶음', q.shown[1].title);
+  }
   // ---- app.js
   const srv = http.createServer((q, rs) => { const u = q.url.split('?')[0]; const p = path.join(ROOT, decodeURIComponent(u)) + (u.endsWith('/') ? 'index.html' : '');
     fs.readFile(p, (e, d) => { if (e) { rs.writeHead(404); rs.end(); return; } rs.writeHead(200, { 'content-type': p.endsWith('.js') ? 'text/javascript' : p.endsWith('.css') ? 'text/css' : p.endsWith('.svg') ? 'image/svg+xml' : 'text/html' }); rs.end(d); }); }).listen(8793);
@@ -152,6 +206,64 @@ function initFake(sc) {
   a = await run('same', { perm: 'granted', sub: NEW, ls: { 'couple-board:push-user:v1': '모고도리', 'couple-board:push-synced:v1': String(Date.now()), 'couple-board:push-endpoint:v1': NEW } });
   ok(a.st.text === '알림 켜짐' && !a.rpc.some(x => /upsert_push_sub/.test(x)), '앱: 바뀐 게 없으면 서버에 다시 안 적음', a.rpc.join(' '));
 
+  // ---- v1.9.20: 상대가 앱을 보고 있으면 채팅 알림을 미룬다
+  {
+    const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: 'block', timezoneId: 'Asia/Seoul' });
+    let sent = [];
+    await ctx.route(/open-meteo|dapi\.kakao|daumcdn|jsdelivr|unpkg|googleapis/, x => x.abort());
+    await ctx.route(/fake\.supabase\.co/, x => {
+      const u = x.request().url();
+      if (u.indexOf('/functions/v1/notify-room') >= 0) { try { sent.push(JSON.parse(x.request().postData() || '{}')); } catch (e) { sent.push({}); } return x.fulfill({ contentType: 'application/json', body: '{"sent":1}' }); }
+      const fn = (u.split('/rpc/')[1] || '').split('?')[0];
+      if (fn === 'dory_get_board') return x.fulfill({ contentType: 'application/json', body: JSON.stringify([{ room: 'mogo-dori', data: { shopping: [], plans: [], anniversaries: [], notes: [] }, updated_at: new Date().toISOString() }]) });
+      if (fn === 'dory_upsert_board' || fn === 'dory_upsert_board_if') return x.fulfill({ contentType: 'application/json', body: JSON.stringify([{ updated_at: new Date().toISOString(), conflict: false }]) });
+      return x.fulfill({ contentType: 'application/json', body: '[]' });
+    });
+    const pg = await ctx.newPage(); const errs = []; pg.on('pageerror', e => errs.push(String(e)));
+    await pg.addInitScript(() => {
+      localStorage.setItem('couple-board:config:v1', JSON.stringify({ user: '모고도리', userManual: true, supa: { url: 'https://fake.supabase.co', key: 'eyJfake', room: 'mogo-dori' } }));
+      localStorage.setItem('couple-board:data:v1', JSON.stringify({ shopping: [], plans: [], anniversaries: [], notes: [] }));
+    });
+    await pg.goto('http://127.0.0.1:8793/#tab=notes'); await sleep(1500);
+    const H = (fn, ...a) => pg.evaluate(([f, a]) => { const d = CoupleBoardApp._debug.pushHold; return JSON.parse(JSON.stringify(d[f](...a) === undefined ? null : d[f](...a))); }, [fn, a]);
+    const note = (id, t) => ({ id, text: '안녕 ' + id, author: '모고도리', createdAt: t, updatedAt: t });
+    const qlen = () => pg.evaluate(() => CoupleBoardApp._debug.pushHold.q().length);
+    // 상대가 앱에 있음 → 바로 안 보냄
+    await pg.evaluate(() => CoupleBoardApp._debug.pushHold.forceOnline(true));
+    let t0 = Date.now();
+    await pg.evaluate(n => CoupleBoardApp._debug.pushHold.notify('notes', n), note('n1', t0)); await sleep(300);
+    ok(sent.length === 0 && await qlen() === 1, '미루기: 상대가 앱을 보고 있으면 채팅 알림을 바로 안 보냄', String(sent.length));
+    // 상대가 읽음 → 안 보냄
+    await pg.evaluate(t => CoupleBoardApp._debug.pushHold.peerRead({ user: '도리', at: t + 5 }), t0);
+    await pg.evaluate(() => CoupleBoardApp._debug.pushHold.tick()); await sleep(300);
+    ok(sent.length === 0 && await qlen() === 0, '미루기: 상대가 읽으면 알림 안 보냄');
+    // 상대가 앱을 떠남 → 그때 보냄
+    t0 = Date.now() + 1000;
+    await pg.evaluate(n => CoupleBoardApp._debug.pushHold.notify('notes', n), note('n2', t0));
+    await pg.evaluate(() => { CoupleBoardApp._debug.pushHold.forceOnline(false); CoupleBoardApp._debug.pushHold.tick(); }); await sleep(400);
+    ok(sent.length === 1 && /안녕 n2/.test(sent[0].body || ''), '미루기: 상대가 앱을 떠나면 그때 보냄', JSON.stringify(sent.map(x => x.body)));
+    // 내가 앱을 내림(화면 숨김) → 들고 있던 것 바로 보냄
+    await pg.evaluate(() => CoupleBoardApp._debug.pushHold.forceOnline(true));
+    await pg.evaluate(n => CoupleBoardApp._debug.pushHold.notify('notes', n), note('n3', Date.now() + 2000));
+    await pg.evaluate(() => { Object.defineProperty(document, 'hidden', { get: () => true, configurable: true }); Object.defineProperty(document, 'visibilityState', { get: () => 'hidden', configurable: true }); document.dispatchEvent(new Event('visibilitychange')); }); await sleep(400);
+    ok(sent.length === 2 && /안녕 n3/.test(sent[1].body || '') && await qlen() === 0, '미루기: 내가 앱을 내리면 바로 보냄', String(sent.length));
+    await pg.evaluate(() => { Object.defineProperty(document, 'hidden', { get: () => false, configurable: true }); Object.defineProperty(document, 'visibilityState', { get: () => 'visible', configurable: true }); });
+    // 2분이 지나도록 안 읽음 → 보냄
+    await pg.evaluate(n => CoupleBoardApp._debug.pushHold.notify('notes', n), note('n4', Date.now() + 3000));
+    await pg.evaluate(() => { CoupleBoardApp._debug.pushHold.q()[0].queued -= 121000; CoupleBoardApp._debug.pushHold.tick(); }); await sleep(400);
+    ok(sent.length === 3 && /안녕 n4/.test(sent[2].body || ''), '미루기: 2분 넘게 안 읽으면 보냄', String(sent.length));
+    // 상대가 앱에 있을 때 반응 → 안 보냄 / 할 일 알림은 그대로
+    await pg.evaluate(() => CoupleBoardApp._debug.pushHold.react({ id: 'p1', text: '도리 말', author: '도리', createdAt: 1, updatedAt: 1 }, '❤️')); await sleep(300);
+    ok(sent.length === 3, '미루기: 상대가 앱에 있으면 반응 알림은 안 보냄');
+    await pg.evaluate(() => CoupleBoardApp._debug.pushHold.notify('shopping', { id: 's1', name: '우유', createdAt: Date.now(), updatedAt: Date.now() })); await sleep(300);
+    ok(sent.length === 4, '미루기: 할 일 알림은 그대로 바로 보냄', String(sent.length));
+    // 상대가 앱에 없으면 채팅도 바로
+    await pg.evaluate(() => CoupleBoardApp._debug.pushHold.forceOnline(false));
+    await pg.evaluate(n => CoupleBoardApp._debug.pushHold.notify('notes', n), note('n5', Date.now() + 4000)); await sleep(300);
+    ok(sent.length === 5 && await qlen() === 0, '미루기: 상대가 앱에 없으면 채팅 알림 바로 보냄', String(sent.length));
+    ok(errs.length === 0, '미루기: 페이지 오류 없음', errs.join(' | '));
+    await ctx.close();
+  }
   console.log(res.length + ' checks, ' + res.filter(x => !x).length + ' failure(s)');
   await b.close(); srv.close();
   process.exit(res.every(Boolean) ? 0 : 1);

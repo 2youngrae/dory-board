@@ -15,7 +15,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="도리 보드">
-<link rel="stylesheet" href="styles.css?v=137">
+<link rel="stylesheet" href="styles.css?v=141">
 </head>
 <body>
 <!-- v1.8.76: 아이콘(Lucide, ISC 라이선스 — lucide.dev). 쓰는 것만 넣었다. <svg class="i"><use href="#i-이름"/></svg>로 쓴다. -->
@@ -416,6 +416,50 @@
           <button type="button" class="btn primary" id="locSend" disabled>위치 보내기</button>
         </div>
       </div>
+      <!-- v1.9.23: 보내기 전 사진 편집 — 자르기 · 모자이크 · 그리기 -->
+      <div class="pe" id="photoEdit" role="dialog" aria-modal="true" aria-label="사진 편집" hidden>
+        <div class="pe-top">
+          <button type="button" class="pe-btn" id="peCancel">취소</button>
+          <b class="pe-title" id="peTitle">사진 편집</b>
+          <button type="button" class="pe-btn pe-done" id="peDone">완료</button>
+        </div>
+        <div class="pe-stage" id="peStage">
+          <div class="pe-wrap" id="peWrap">
+            <canvas id="peCanvas" aria-label="편집 중인 사진"></canvas>
+            <div class="pe-crop" id="peCrop" hidden>
+              <i class="pe-grid" aria-hidden="true"></i>
+              <span class="pe-h" data-h="nw"></span><span class="pe-h" data-h="ne"></span><span class="pe-h" data-h="sw"></span><span class="pe-h" data-h="se"></span>
+            </div>
+          </div>
+        </div>
+        <div class="pe-opts" id="peOpts"></div>
+        <div class="pe-modes" role="tablist">
+          <button type="button" class="pe-mode on" data-mode="crop" role="tab" aria-selected="true">✂️<small>자르기</small></button>
+          <button type="button" class="pe-mode" data-mode="mosaic" role="tab" aria-selected="false">🔲<small>모자이크</small></button>
+          <button type="button" class="pe-mode" data-mode="draw" role="tab" aria-selected="false">✏️<small>그리기</small></button>
+          <button type="button" class="pe-mode pe-undo" id="peUndo" aria-label="되돌리기" disabled>↩️<small>되돌리기</small></button>
+        </div>
+      </div>
+      <!-- v1.9.22: 그림 퀴즈 내기 — 제시어를 보고 그려서 채팅으로 보낸다 -->
+      <div class="loc-dim" id="drawDim" hidden></div>
+      <div class="loc-sheet draw-sheet" id="drawSheet" role="dialog" aria-modal="true" aria-labelledby="drawSheetTitle" hidden>
+        <div class="loc-grab" aria-hidden="true"></div>
+        <div class="draw-head"><h3 id="drawSheetTitle">🎨 그림 퀴즈 내기</h3><button type="button" class="icon-btn" id="drawClose" aria-label="그림 퀴즈 닫기">✕</button></div>
+        <div class="draw-word">
+          <div class="draw-word-main"><small id="drawWordCat">제시어</small><b id="drawWord"></b><input id="drawWordInput" type="text" maxlength="12" autocomplete="off" enterkeyhint="done" aria-label="제시어 직접 쓰기" placeholder="맞힐 말을 써요" hidden></div>
+          <div class="draw-word-acts"><button type="button" id="drawReroll">🔄 다른 거</button><button type="button" id="drawOwn">✏️ 직접</button></div>
+        </div>
+        <canvas class="draw-pad" id="drawPad" aria-label="그림 그리는 칸"></canvas>
+        <div class="draw-tools">
+          <div class="draw-colors" id="drawColors"></div>
+          <div class="draw-tl">
+            <button type="button" id="drawPen" class="on" aria-label="연필" aria-pressed="true">✏️</button>
+            <button type="button" id="drawEraser" aria-label="지우개" aria-pressed="false">🧽</button>
+            <button type="button" id="drawUndo" aria-label="한 획 되돌리기">↩️</button>
+          </div>
+        </div>
+        <button type="button" class="btn primary draw-send" id="drawSend" disabled>보내기</button>
+      </div>
       <!-- v1.8.94: 받은(보낸) 위치를 전체 화면 지도로 -->
       <div class="map-sheet loc-view" id="locView" role="dialog" aria-modal="true" aria-labelledby="locViewTitle" hidden>
         <div class="map-canvas" id="locViewMap"></div>
@@ -585,7 +629,7 @@
             <b>안드로이드(크롬)</b>: ⋮ → <b>앱 설치</b> · <b>홈 화면에 추가</b><br>
             <b>삼성 인터넷</b>: ≡ 메뉴 → <b>현재 페이지 추가</b> → <b>홈 화면</b>
           </p>
-          <p class="note-text">도리 보드 <span id="appVersionNote">v1.9.19</span> · 오프라인에서도 열립니다.</p>
+          <p class="note-text">도리 보드 <span id="appVersionNote">v1.9.23</span> · 오프라인에서도 열립니다.</p>
         </div>
       </div>
 
@@ -595,7 +639,7 @@
         <div class="card">
           <div class="version-line">
             <span class="version-who" id="myVersionLabel">내 버전 (모고도리):</span>
-            <span class="version-val" id="myVersionValue">v1.9.19</span>
+            <span class="version-val" id="myVersionValue">v1.9.23</span>
           </div>
           <div class="version-line">
             <span class="version-who" id="peerVersionLabel">상대 버전 (도리):</span>
@@ -782,10 +826,10 @@
   </div>
 </div>
 
-<script src="core.js?v=137"></script>
-<script src="games.js?v=137"></script>
-<script src="couple.js?v=137"></script>
-<script src="picker.js?v=137"></script>
-<script src="app.js?v=137"></script>
+<script src="core.js?v=141"></script>
+<script src="games.js?v=141"></script>
+<script src="couple.js?v=141"></script>
+<script src="picker.js?v=141"></script>
+<script src="app.js?v=141"></script>
 </body>
 </html>
