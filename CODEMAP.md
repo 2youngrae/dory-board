@@ -32,7 +32,7 @@
 | `app.js` | 16316 | 화면·이벤트·저장·동기화·실시간·푸시·사진 (아래 구역표) |
 | `sw.js` | 381 | 서비스 워커: 오프라인 캐시·푸시 표시·알림 클릭 |
 | `schema.sql` | 1810 | Supabase 표·RPC 함수·예약 예시 (아래 절 목록) |
-| `supabase/functions/cleanup-photos/index.ts` | 263 | Edge Function · v1.8.79 |
+| `supabase/functions/cleanup-photos/index.ts` | 269 | Edge Function · v1.9.27 |
 | `supabase/functions/link-preview/index.ts` | 227 | Edge Function · v1.8.73 |
 | `supabase/functions/notify-room/index.ts` | 403 | Edge Function · v1.8.58 |
 | `supabase/functions/push-photo/index.ts` | 98 | Edge Function |
@@ -40,7 +40,7 @@
 | `supabase/functions/upload-photo/index.ts` | 285 | Edge Function · v1.8.82 |
 | `README.md` | 214 | 설치·설정 안내 |
 | `CLAUDE.md` | 25 | AI 작업 규칙(Claude Code가 자동으로 읽음) |
-| `CHANGELOG.md` | 2095 | 버전별 변경 이력(필요할 때만 검색) |
+| `CHANGELOG.md` | 2110 | 버전별 변경 이력(필요할 때만 검색) |
 
 ## 테스트 (tests/)
 

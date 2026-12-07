@@ -11,6 +11,7 @@
    어떻게 고르나 (모두 만족해야 지움)
      1) couple_board의 모든 방 보드 JSON 어디에도, 그리고 쪽지 보관함
         (couple_board_notes_archive, v1.8.51)에도 그 파일 경로가 없다.
+        (v1.9.27: 채팅 표·보관함은 사진이 붙은 행의 photo·photos만 읽는다 — 글·이모티콘만 있는 행은 받지 않음)
         (필드 이름에 기대지 않고 JSON 글자 전체에서 board-photos/<폴더>/<파일> 을 찾는다)
      2) 올린 지 GRACE_DAYS(기본 7일)가 지났다.
         → 막 올렸지만 아직 보드에 저장되지 않은 사진(전송 대기 중인 쪽지·편집 중인 항목)을 지키는 여유.
@@ -37,7 +38,7 @@ const corsHeaders: Record<string, string> = {
   'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
 };
 
-const FN_VERSION = 'v1.8.79';
+const FN_VERSION = 'v1.9.27';
 const BUCKET = 'board-photos';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_GRACE_DAYS = 7;
@@ -48,6 +49,11 @@ const FETCH_TIMEOUT_MS = 15000;
 const REF_RE = /\/board-photos\/([A-Za-z0-9_-]{1,40}\/[A-Za-z0-9_-]{1,80}\.(?:webp|jpe?g|png))/gi;
 const NAME_RE = /^[A-Za-z0-9_-]{1,80}\.(?:webp|jpe?g|png)$/i;
 const FOLDER_RE = /^[A-Za-z0-9_-]{1,40}$/;
+/* v1.9.27: 채팅 표·보관함은 사진이 붙은 행만, 사진 칸(photo·photos)만 읽는다.
+   쪽지의 사진은 앱 형식(core.js normItem)에서 photo(첫 장)·photos(여러 장)에만 담긴다 — 글·이모티콘·위치만 있는 행은 받지 않아
+   매일 읽는 양이 '사진 쪽지 수 × 주소 몇 개'로 줄어든다. 필터가 거부되면(400 등) 예전처럼 전체를 멈춘다(사진을 잘못 지우지 않게). */
+const NOTE_PHOTO_SELECT = 'photo:data->photo,photos:data->photos';
+const NOTE_PHOTO_FILTER = 'or=(data->photo.not.is.null,data->photos.not.is.null)';
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -108,14 +114,14 @@ async function collectArchived(ctx: Ctx, refs: Set<string>): Promise<void> {
   const PAGE = 1000;
   for (let offset = 0; offset < 1000000; offset += PAGE) {
     const res = await fetchT(
-      `${ctx.base}/rest/v1/couple_board_notes_archive?select=data&order=room.asc,id.asc&limit=${PAGE}&offset=${offset}`,
+      `${ctx.base}/rest/v1/couple_board_notes_archive?select=${NOTE_PHOTO_SELECT}&${NOTE_PHOTO_FILTER}&order=room.asc,id.asc&limit=${PAGE}&offset=${offset}`,
       { headers: ctx.headers },
     );
     if (res.status === 404) { try { await res.body?.cancel(); } catch (_) { /* 무시 */ } return; }
     if (!res.ok) throw new Error(`archive_read_${res.status}`);
     const rows = await res.json();
     if (!Array.isArray(rows)) throw new Error('archive_read_shape');
-    for (const row of rows) addRefs(refs, row && row.data);
+    for (const row of rows) addRefs(refs, row);
     if (rows.length < PAGE) return;
   }
 }
@@ -126,14 +132,14 @@ async function collectTable(ctx: Ctx, refs: Set<string>, table: string, order: s
   const PAGE = 1000;
   for (let offset = 0; offset < 1000000; offset += PAGE) {
     const res = await fetchT(
-      `${ctx.base}/rest/v1/${table}?select=data&order=${order}&limit=${PAGE}&offset=${offset}`,
+      `${ctx.base}/rest/v1/${table}?select=${NOTE_PHOTO_SELECT}&${NOTE_PHOTO_FILTER}&order=${order}&limit=${PAGE}&offset=${offset}`,
       { headers: ctx.headers },
     );
     if (res.status === 404) { try { await res.body?.cancel(); } catch (_) { /* 무시 */ } return; }
     if (!res.ok) throw new Error(`${table}_read_${res.status}`);
     const rows = await res.json();
     if (!Array.isArray(rows)) throw new Error(`${table}_read_shape`);
-    for (const row of rows) addRefs(refs, row && row.data);
+    for (const row of rows) addRefs(refs, row);
     if (rows.length < PAGE) return;
   }
 }

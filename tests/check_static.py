@@ -937,6 +937,11 @@ ok('!it.quiz && !it.stk) ? h(\'button\'' in app or "!it.quiz && !it.stk) ? h('bu
 ok('if (stk.sel) {' in app and 'var sentStk = sendSticker(stk.sel);' in app, 'v1.9.26 app: 이모티콘 미리 보기 중 전송 버튼 → 이모티콘 전송')
 ok(all(f'data-h="{h}"' in html for h in ('n', 's', 'w', 'e')) and "} else if (a.h.length === 1) {" in app and '.pe-h[data-h="n"]' in _css, 'v1.9.26: 자르기 틀 위·아래·왼쪽·오른쪽 선으로 크기 조절')
 
+# v1.9.27: cleanup-photos — 채팅 표·보관함은 사진 있는 행의 사진 칸만 읽기 (tests/cleanup_photos_check.mjs)
+_cp = (ROOT/'supabase/functions/cleanup-photos/index.ts').read_text()
+ok("const FN_VERSION = 'v1.9.27';" in _cp and "'photo:data->photo,photos:data->photos'" in _cp and "'or=(data->photo.not.is.null,data->photos.not.is.null)'" in _cp, 'v1.9.27 cleanup-photos: 사진 있는 행·사진 칸만 읽기')
+ok('select=data&' not in _cp and _cp.count('${NOTE_PHOTO_SELECT}&${NOTE_PHOTO_FILTER}') == 2 and 'select=room,data' in _cp, 'v1.9.27 cleanup-photos: 채팅 표·보관함 둘 다 필터(보드 JSON은 그대로 전체)')
+
 
 ok('create table if not exists public.push_photos' in sql, 'v1.8.9 schema: push_photos 표')
 ok('alter table public.push_photos enable row level security' in sql, 'v1.8.9 schema: push_photos RLS')

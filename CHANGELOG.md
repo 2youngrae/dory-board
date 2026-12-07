@@ -2092,3 +2092,18 @@ v1.8.63에서 `변환 중` 배지를 없앤 뒤에도, 그림이 아직 없을 �
 - 서버 변경 없음.
 - 점검: `sticker_check.js` +4(미리 보기 중 전송 버튼·글 + 이모티콘 순서), `photo_edit_check.js` +7(선 네 개·오른쪽/위/왼쪽/아래 선·사진 끝에서 멈춤·1:1에서 선 끌기), check_static +2.
 - 실제 폰에서는 확인하지 못함(특히 손가락으로 선 잡는 감).
+
+## 10-125) 사진 정리 작업이 사진 있는 메시지만 읽기 (cleanup-photos v1.9.27)
+
+- 요청: 매일 도는 '안 쓰는 사진 정리'(Edge Function `cleanup-photos`, 매일 04:17 KST)가 채팅 메시지 전체를 읽던 것을 사진 있는 메시지만 읽게.
+- 채팅 표(`couple_notes`)·오래된 메시지 보관함(`couple_board_notes_archive`)을
+  - 사진이 붙은 행만: `or=(data->photo.not.is.null,data->photos.not.is.null)`
+  - 사진 칸만: `select=photo:data->photo,photos:data->photos` 로 읽는다.
+  - 쪽지의 사진은 앱 형식(core.js `normItem`)에서 `photo`(첫 장)·`photos`(여러 장)에만 담긴다(그림 퀴즈 그림도 `photo`). 글·이모티콘·위치만 있는 행은 받지 않는다.
+  - 매일 읽는 양이 '전체 메시지 JSON'에서 '사진 메시지 수 × 주소 몇 개'로 준다.
+- 보드 JSON(`couple_board`, 할 일·데이트 사진)은 예전처럼 전체를 읽는다(채팅을 뺀 뒤라 작음).
+- 안전장치 그대로: 필터가 거부되거나(400) 읽기에 실패하면 아무것도 지우지 않는다. 7일 유예·한 번에 300개도 그대로.
+- 앱 변경 없음(앱 버전 v1.9.26 그대로). **서버 함수 `cleanup-photos`만 다시 배포** 필요(`verify_jwt = true` 그대로).
+  - 배포 뒤 `schema.sql` 7-d)의 dry_run으로 한 번 확인 권장: 응답이 `ok: true`이고 `version: "v1.9.27"`, `referenced`가 배포 전과 같은 정도인지.
+- 점검: 새 `tests/cleanup_photos_check.mjs` 8(가짜 Supabase로 함수 실행 — 요청 모양·쓰는 사진 지킴(한 장·여러 장·퀴즈·썸네일·보관함·보드)·안 쓰는 사진만 지움·dry_run·필터 거부 시 안 지움), 로컬 PostgreSQL에서 같은 조건(`data->'photo' is not null or data->'photos' is not null`)이 글·이모티콘 행은 빼고 사진 행은 모두 고르는 것 확인, check_static +2.
+- 실제 Supabase(PostgREST)에서 이 필터 문법이 받아들여지는지는 확인하지 못함 — 거부되면 함수가 `scan_failed`로 멈추고 아무것도 지우지 않으므로, 배포 직후 dry_run 응답을 꼭 확인.
