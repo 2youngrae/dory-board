@@ -928,6 +928,16 @@
     if (!quiz) return '';
     return (quiz.cat ? quiz.cat + ' · ' : '') + quiz.len + '글자';
   }
+  /* v1.9.25: 이모티콘 쪽지 — 그림은 stickers.js가 그리고, 쪽지에는 이름('d.love')만 담는다.
+     예전 앱·알림·검색·답장 인용은 text('[이모티콘] 사랑해')로 본다. */
+  function normNoteSticker(raw) {
+    var v = typeof raw === 'string' ? raw.trim() : '';
+    return /^[mdbp]\.[a-z]{2,12}$/.test(v) ? v : '';
+  }
+  function stickerNoteText(label) {
+    var t = String(label == null ? '' : label).replace(/\s+/g, ' ').trim().slice(0, 20);
+    return '[이모티콘]' + (t ? ' ' + t : '');
+  }
   /* 예전 앱·알림·검색용 글 */
   function quizNoteText(quiz) {
     var q = normNoteQuiz(quiz);
@@ -1103,6 +1113,9 @@
       // v1.9.22: 그림 퀴즈. 없으면 키를 만들지 않는다.
       var qz = normNoteQuiz(raw.quiz);
       if (qz) it.quiz = qz;
+      // v1.9.25: 이모티콘(이름만). 없으면 키를 만들지 않는다.
+      var sk = normNoteSticker(raw.stk);
+      if (sk) it.stk = sk;
     }
     // 사진(선택). 쪽지는 v1.8.13부터 여러 장(최대 6장)을 photos 배열로 담고,
     // 예전처럼 photo 한 장만 있는 쪽지·할 일·데이트도 그대로 읽는다.
@@ -2977,6 +2990,8 @@
     quizAnswer: quizAnswer,
     quizHint: quizHint,
     quizNoteText: quizNoteText,
+    normNoteSticker: normNoteSticker,
+    stickerNoteText: stickerNoteText,
     quizGuess: quizGuess,
     quizGiveUp: quizGiveUp,
     quizDurText: quizDurText,

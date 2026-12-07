@@ -1302,6 +1302,12 @@ check('오늘: 가장 이른 날·생일·음력·미래는 빼고', run("JSON.s
 check('오늘: 없으면 null', run("CoupleBoardCore.togetherSince([{ title: '도리 생일', date: '1995-01-01' }], '2026-12-06')"), None)
 check('오늘: 탭 별명 home', run("CoupleBoardCore.normTab('home')"), 'today')
 
+# v1.9.25: 이모티콘 쪽지
+check('이모티콘: 이름만 담음', run("CoupleBoardCore.normalizeBoard({ notes: [{ id: 's', author: '도리', text: '[이모티콘] 사랑해', stk: 'b.love', createdAt: 1, updatedAt: 1 }] }).notes[0].stk"), 'b.love')
+check('이모티콘: 모양이 다르면 버림', run("JSON.stringify(CoupleBoardCore.normalizeBoard({ notes: [{ id: 'a', author: '도리', text: 'x', stk: '../x' }, { id: 'b', author: '도리', text: 'x', stk: 'q.love' }, { id: 'c', author: '도리', text: 'x', stk: 'd.LOVE' }, { id: 'e', author: '도리', text: 'x', stk: 5 }] }).notes.map(function (n) { return 'stk' in n; }))"), '[false,false,false,false]')
+check('이모티콘: 없으면 키 없음', run("'stk' in CoupleBoardCore.normalizeBoard({ notes: [{ id: 'a', author: '도리', text: 'x' }] }).notes[0]"), False)
+check('이모티콘: 예전 앱용 글', run("CoupleBoardCore.stickerNoteText('  사랑해 ') + '|' + CoupleBoardCore.stickerNoteText('')"), '[이모티콘] 사랑해|[이모티콘]')
+
 print()
 print(f"{len(fails)} failure(s)")
 sys.exit(1 if fails else 0)

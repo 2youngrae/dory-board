@@ -25,7 +25,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.9.24';
+  var APP_VERSION = 'v1.9.25';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -2480,6 +2480,7 @@
   }
   function toggleNotePhotoMenu() {
     if (notePhotoMenuOpen()) return closeNotePhotoMenu();
+    if (stickerPanelOpen()) closeStickerPanel(); // v1.9.25: 사진 메뉴를 열면 이모티콘 판은 접는다
     var full = notePhotosFull();
     ['notePhotoCamBtn', 'notePhotoAlbumBtn'].forEach(function (id) {
       var b = $id(id);
@@ -4680,6 +4681,163 @@
     });
   }
 
+  /* ================= 이모티콘 (v1.9.25) =================
+     입력줄의 😊를 누르면 키보드 자리에 이모티콘 판이 열린다(탭: 나 · 상대 · 둘이 · 고슴도치 · 최근).
+     하나를 누르면 입력줄 위에 크게 미리 보이고, 같은 것을 한 번 더 누르거나 미리 보기를 누르면 보낸다.
+     쪽지에는 이름(stk: 'd.love')과 예전 앱·알림·검색용 글('[이모티콘] 사랑해')만 담는다 — 그림은 stickers.js가 코드로 그린다.
+     말풍선 없이 크게(120px) 움직이고, 반응·답장·삭제는 보통 쪽지와 같다. 서버 변경 없음. */
+  var STK_RECENT_KEY = 'dory.stkRecent';
+  var STK_RECENT_MAX = 12;
+  var stk = { open: false, tab: '', sel: '', mounts: [], prev: null };
+  function stickersReady() { return !!(root.DoryStickers && root.DoryCouple); }
+  function stkCode(who) { return who === '도리' ? 'd' : (who === '모고도리' ? 'm' : ''); }
+  function stkRecent() {
+    var v = [];
+    try { v = JSON.parse(root.localStorage.getItem(STK_RECENT_KEY) || '[]'); } catch (e) { v = []; }
+    return (Array.isArray(v) ? v : []).filter(function (id) { return typeof id === 'string' && root.DoryStickers && root.DoryStickers.has(id); }).slice(0, STK_RECENT_MAX);
+  }
+  function stkRemember(id) {
+    var v = stkRecent().filter(function (x) { return x !== id; });
+    v.unshift(id);
+    try { root.localStorage.setItem(STK_RECENT_KEY, JSON.stringify(v.slice(0, STK_RECENT_MAX))); } catch (e) { /* 저장 못 해도 보내기는 된다 */ }
+  }
+  /* 판의 탭: [{ key, label, ids }] — 내 캐릭터가 먼저 */
+  function stkTabs() {
+    var all = root.DoryStickers.list();
+    var me = stkCode(cfg.user) || 'm', you = me === 'm' ? 'd' : 'm';
+    function of(pre) { return all.filter(function (s) { return s.id.indexOf(pre + '.') === 0; }).map(function (s) { return s.id; }); }
+    var name = { m: '모고도리', d: '도리' };
+    return [
+      { key: 'recent', label: '🕘', aria: '최근', ids: stkRecent() },
+      { key: me, label: name[me], ids: of(me) },
+      { key: you, label: name[you], ids: of(you) },
+      { key: 'b', label: '둘이', ids: of('b') },
+      { key: 'p', label: '🦔', aria: '고슴도치', ids: of('p') }
+    ];
+  }
+  function stkText(id) { var i = root.DoryStickers && root.DoryStickers.info(id); return i ? i.text : ''; }
+  function stkUnmount() { stk.mounts.forEach(function (m) { try { m.destroy(); } catch (e) { /* 무시 */ } }); stk.mounts = []; }
+  function stickerPanelOpen() { return !!stk.open; }
+  function paintStickerPanel() {
+    var box = $id('stkPanel');
+    if (!box || !stickersReady()) return;
+    stkUnmount();
+    var tabs = stkTabs();
+    if (!stk.tab) stk.tab = tabs[0].ids.length ? 'recent' : tabs[1].key;
+    var cur = tabs.filter(function (t) { return t.key === stk.tab; })[0] || tabs[1];
+    var tabRow = h('div', { className: 'stk-tabs', attrs: { role: 'tablist' } }, tabs.map(function (t) {
+      return h('button', {
+        className: 'stk-tab' + (t.key === cur.key ? ' on' : ''),
+        attrs: { type: 'button', role: 'tab', 'data-stk-tab': t.key, 'aria-selected': t.key === cur.key ? 'true' : 'false', 'aria-label': t.aria || t.label },
+        text: t.label,
+        on: { click: function () { stk.tab = t.key; paintStickerPanel(); } }
+      });
+    }));
+    var gridKids = cur.ids.map(function (id) {
+      var c = h('canvas', { className: 'stk-cell-art', attrs: { 'aria-hidden': 'true' } });
+      stk.mounts.push(root.DoryStickers.mount(c, id, { still: true }));
+      return h('button', {
+        className: 'stk-cell' + (stk.sel === id ? ' sel' : ''),
+        attrs: { type: 'button', 'data-stk': id, 'aria-label': stkText(id) + ' 이모티콘' },
+        on: { click: function () { pickSticker(id); } }
+      }, [c]);
+    });
+    var body = cur.ids.length ? h('div', { className: 'stk-grid' }, gridKids)
+      : h('p', { className: 'stk-empty', text: '최근에 보낸 이모티콘이 여기에 모여요' });
+    box.textContent = '';
+    box.appendChild(tabRow);
+    box.appendChild(body);
+  }
+  function paintStickerPreview() {
+    var wrap = $id('stkPreview');
+    if (!wrap) return;
+    if (stk.prev) { try { stk.prev.destroy(); } catch (e) { /* 무시 */ } stk.prev = null; }
+    wrap.textContent = '';
+    if (!stk.sel || !stickersReady()) { wrap.hidden = true; return; }
+    var c = h('canvas', { className: 'stk-preview-art', attrs: { 'aria-hidden': 'true' } });
+    stk.prev = root.DoryStickers.mount(c, stk.sel);
+    wrap.appendChild(h('button', {
+      className: 'stk-preview-send', attrs: { type: 'button', 'aria-label': stkText(stk.sel) + ' 이모티콘 보내기' },
+      on: { click: function () { sendSticker(stk.sel); } }
+    }, [c]));
+    wrap.appendChild(h('button', {
+      className: 'icon-btn stk-preview-close', text: '×', attrs: { type: 'button', 'aria-label': '미리 보기 닫기' },
+      on: { click: function () { stk.sel = ''; paintStickerPreview(); paintStickerPanel(); } }
+    }));
+    wrap.hidden = false;
+  }
+  function pickSticker(id) {
+    if (stk.sel === id) { sendSticker(id); return; }
+    stk.sel = id;
+    paintStickerPreview();
+    Array.prototype.forEach.call(document.querySelectorAll('#stkPanel .stk-cell'), function (b) {
+      b.classList.toggle('sel', b.getAttribute('data-stk') === id);
+    });
+  }
+  function openStickerPanel() {
+    if (!stickersReady()) { toast('이모티콘을 불러오지 못했어요'); return false; }
+    if (noteEditOpen()) closeNoteEdit();
+    if (notePhotoMenuOpen()) closeNotePhotoMenu();
+    var el = $id('noteText');
+    if (el && document.activeElement === el && el.blur) el.blur();
+    var near = chatAtEnd();
+    stk.open = true; stk.sel = '';
+    var box = $id('stkPanel'); if (box) box.hidden = false;
+    var btn = $id('stkBtn'); if (btn) btn.setAttribute('aria-expanded', 'true');
+    if (document.body && document.body.classList) document.body.classList.add('stk-open');
+    paintStickerPanel();
+    paintStickerPreview();
+    if (near) scrollChatToEndNextFrame();
+    backOpen('stickers', closeStickerPanel);
+    return true;
+  }
+  function closeStickerPanel(fromBack) {
+    if (!stk.open) return false;
+    stk.open = false; stk.sel = '';
+    stkUnmount();
+    paintStickerPreview();
+    var box = $id('stkPanel'); if (box) { box.hidden = true; box.textContent = ''; }
+    var btn = $id('stkBtn'); if (btn) btn.setAttribute('aria-expanded', 'false');
+    if (document.body && document.body.classList) document.body.classList.remove('stk-open');
+    if (fromBack !== true) backClosed('stickers');
+    return true;
+  }
+  function toggleStickerPanel() { return stk.open ? (closeStickerPanel(), false) : openStickerPanel(); }
+  function sendSticker(id) {
+    if (!stickersReady() || !root.DoryStickers.has(id)) return null;
+    var data = { author: cfg.user, text: C.stickerNoteText(stkText(id)), stk: id };
+    var reply = ui.replyTo;
+    if (reply) data.replyTo = reply;
+    var item = addNoteOptimistic(data);
+    if (reply) { ui.replyTo = null; renderReplyBar(); }
+    markChatReadIfVisible({ defer: true, noPush: true });
+    rtSendNote(item);
+    outboxQueue(item);
+    stkRemember(id);
+    stk.sel = '';
+    paintStickerPreview();
+    if (stk.open && stk.tab === 'recent') paintStickerPanel();
+    else Array.prototype.forEach.call(document.querySelectorAll('#stkPanel .stk-cell.sel'), function (b) { b.classList.remove('sel'); });
+    scrollChatToEndNextFrame();
+    return item;
+  }
+  /* 말풍선 자리에 들어갈 움직이는 이모티콘(이름을 모르는 예전·새 이모티콘이면 null → 글로 보인다) */
+  function stickerBubbleArt(it) {
+    if (!it || !it.stk || !stickersReady() || !root.DoryStickers.has(it.stk)) return null;
+    var c = h('canvas', { className: 'msg-sticker', attrs: { role: 'img', 'aria-label': (stkText(it.stk) || '이모티콘') + ' 이모티콘' } });
+    root.DoryStickers.mount(c, it.stk);
+    return c;
+  }
+  function bindStickers() {
+    var btn = $id('stkBtn');
+    if (btn) {
+      btn.addEventListener('mousedown', function (e) { e.preventDefault(); }); // 누를 때 입력칸 포커스를 빼앗지 않게(키보드 깜빡임 방지)
+      btn.addEventListener('click', function () { toggleStickerPanel(); });
+    }
+    var el = $id('noteText');
+    if (el) el.addEventListener('focus', function () { if (stk.open) closeStickerPanel(); });
+  }
+
   /* ================= 렌더링 ================= */
   function renderAll() {
     renderHeader();
@@ -6550,6 +6708,8 @@
       : (live.thumbs ? live.thumbs.slice() : pendingSendPhotos(live));
     var quizCard = (it.quiz && !live) ? quizBubbleCard(it, mine) : null; // v1.9.22: 그림 퀴즈는 사진·글 대신 퀴즈 카드
     if (quizCard) photos = [];
+    var stkArt = (!quizCard && !it.loc) ? stickerBubbleArt(it) : null; // v1.9.25: 이모티콘은 말풍선 없이 크게
+    if (stkArt) photos = [];
     var bubbleKids = [];
     // v1.8.19: 답장이면 말풍선 맨 위에 인용 블록(누르면 원본으로 이동)
     if (it.replyTo) {
@@ -6580,15 +6740,16 @@
       bubbleKids.push((!live && photos[0]) ? applyPhotoPlaceholder(one, photoPlaceholderOf(it.id, 0)) : one); // v1.8.55
     }
     // v1.8.73: 글 속 링크는 누르면 열리고, 첫 링크는 미리보기 카드(제목·사진)를 말풍선 안에 붙인다.
-    var locCard = it.loc ? locBubbleCard(it) : (quizCard || null); // v1.8.94: 위치 쪽지는 글(예전 앱용) 대신 위치 카드 · v1.9.22 퀴즈 카드도 같은 자리
-    if (locCard) bubbleKids.push(locCard);
+    if (stkArt) bubbleKids.push(stkArt);
+    var locCard = it.loc ? locBubbleCard(it) : (quizCard || stkArt || null); // v1.8.94: 위치 쪽지는 글(예전 앱용) 대신 위치 카드 · v1.9.22 퀴즈 카드도 같은 자리
+    if (locCard && !stkArt) bubbleKids.push(locCard);
     var link = (it.text && !locCard) ? firstLinkOf(it.text) : '';
     if (it.text && !locCard) bubbleKids.push(link
       ? h('div', { className: 'body' }, linkifyText(it.text))
       : h('div', { className: 'body', text: it.text }));
     var card = link ? linkCardFor(link, it) : null;
     if (card) bubbleKids.push(card);
-    var bubble = h('div', { className: 'bubble' + (photos.length ? ' photo' : '') + (photos.length && !it.text && !rx ? ' photo-only' : '') + (card ? ' has-link' : '') + (locCard ? (quizCard ? ' has-quiz' : ' has-loc') : '') }, bubbleKids);
+    var bubble = h('div', { className: 'bubble' + (photos.length ? ' photo' : '') + (photos.length && !it.text && !rx ? ' photo-only' : '') + (card ? ' has-link' : '') + (locCard ? (stkArt ? ' has-sticker' : (quizCard ? ' has-quiz' : ' has-loc')) : '') }, bubbleKids);
     /* v1.8.20: 꾹 누르면(0.45초) 이 쪽지의 이모지 고르개가 열린다.
        v1.8.30: 좌우로 밀면 답장 — 미는 동안 뒤에 ↩ 힌트가 보이도록 말풍선을 감싼다.
        v1.8.33: 아직 보드에 없는 전송 준비 중인 말풍선은 메뉴·답장을 달지 않는다. */
@@ -7415,7 +7576,7 @@
             attrs: { type: 'button', 'data-act': 'notice', 'aria-label': noticeIsNote(it.id) ? '공지 내리기' : '채팅방 공지로 올리기' },
             on: { click: function () { noticeFromMenu(it.id); } }
           }),
-          (isMyNote(it) && !it.loc && !it.quiz) ? h('button', { // v1.8.94: 위치 쪽지는 글을 고치지 않는다(v1.9.22 그림 퀴즈도)
+          (isMyNote(it) && !it.loc && !it.quiz && !it.stk) ? h('button', { // v1.8.94: 위치 쪽지는 글을 고치지 않는다(v1.9.22 그림 퀴즈도)
             className: 'msg-act act-edit', text: '수정', // v1.8.70: 이모지 없이
             attrs: { type: 'button', 'data-act': 'edit', 'aria-label': '수정' },
             on: { click: function () { editNoteFromMenu(it.id); } }
@@ -7473,6 +7634,7 @@
     if (ui.reactOpen) closeReactPicker();
     if (editState) closeEditSheet();   // 다른 항목의 수정 시트가 떠 있으면 닫는다
     if (ui.replyTo) cancelReply();     // 답장 중이었으면 인용 줄은 접고 수정에 집중한다
+    if (stickerPanelOpen()) closeStickerPanel(); // v1.9.25
     noteEditState.id = String(it.id);
     noteEditState.original = String(it.text || '');
     var bar = $id('noteEditBar'), origin = $id('noteEditOrigin'), el = noteEditTextEl();
@@ -12247,6 +12409,13 @@
       base.url = noteUrl(item.id);
       return base;
     }
+    if (item.stk) { // v1.9.25: 이모티콘 — '💬 모고도리 · 이모티콘' / '사랑해'
+      var sl = (root.DoryStickers && root.DoryStickers.info(item.stk)) || null;
+      base.title = '💬 ' + who + ' · ' + (item.replyTo ? '답장' : '이모티콘');
+      base.body = sl ? sl.text + ' (이모티콘)' : (pushBrief(item.text, 60) || '이모티콘');
+      base.url = noteUrl(item.id);
+      return base;
+    }
     if (item.quiz) { // v1.9.22: 그림 퀴즈 — '🎨 모고도리 · 그림 퀴즈' / '음식 · 3글자 — 맞혀 봐요!'
       base.title = '🎨 ' + who + ' · 그림 퀴즈';
       base.body = C.quizHint(item.quiz) + ' — 맞혀 봐요!';
@@ -13744,6 +13913,7 @@
     if (tab !== 'notes') hideNewBelow(); // v1.8.73
     // v1.8.42: 다른 탭으로 가면 사진 붙이기 메뉴도 접는다.
     if (tab !== 'notes' && notePhotoMenuOpen()) closeNotePhotoMenu();
+    if (tab !== 'notes' && stickerPanelOpen()) closeStickerPanel(); // v1.9.25
     ui.tab = tab;
     // v1.8.16: 다른 탭으로 가면 쪽지 입력 중(탭바 감춤) 상태를 바로 푼다.
     if (tab !== 'notes') setChatTyping(false);
@@ -14073,6 +14243,7 @@
     }
     if ($id('planMapToggle')) $id('planMapToggle').addEventListener('click', function () { togglePlanMap(); });
     bindPlanMapSheet(); // v1.8.90: 전체 화면 지도 시트
+    bindStickers(); // v1.9.25: 이모티콘 판
 
     $id('planForm').addEventListener('submit', function (e) {
       e.preventDefault();
@@ -15257,6 +15428,12 @@
         setCrop: function (k) { pe.crop = k; pePaintCrop(); },
         slots: function () { return notePicker.map(function (x) { return { key: x.key, state: x.state, edited: !!x.edited, src: String(x.src || '').slice(0, 30), settled: x.settled }; }); },
         ratio: photoRatioOf, addSlot: function (src) { var sl = readyNoteSlot(src); if (sl) { sl.editSrc = src; notePicker.push(sl); renderNotePhotoStrip(); } return !!sl; }
+      },
+      stickers: { // v1.9.25: 이모티콘 점검용
+        open: openStickerPanel, close: closeStickerPanel, isOpen: stickerPanelOpen, pick: pickSticker, send: sendSticker,
+        state: function () { return { open: stk.open, tab: stk.tab, sel: stk.sel, mounts: stk.mounts.length }; },
+        recent: stkRecent, push: function (it) { return pushMessageFor('notes', it); }, recv: rtOnBroadcast,
+        back: function () { return backStack.map(function (x) { return x.name; }); }
       },
       quiz: { // v1.9.22: 그림 퀴즈 점검용
         start: quizStart, open: openDrawSheet, close: closeDrawSheet, isOpen: drawSheetOpen,

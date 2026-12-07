@@ -15,7 +15,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="도리 보드">
-<link rel="stylesheet" href="styles.css?v=142">
+<link rel="stylesheet" href="styles.css?v=143">
 </head>
 <body>
 <!-- v1.8.76: 아이콘(Lucide, ISC 라이선스 — lucide.dev). 쓰는 것만 넣었다. <svg class="i"><use href="#i-이름"/></svg>로 쓴다. -->
@@ -397,8 +397,13 @@
                v1.9.3: 아이폰 사파리가 여러 줄 입력칸을 주소칸으로 보고 '자동 완성 연락처'(집·직장 주소)를 띄우지 않게
                name에 search를 넣는다(사파리는 autocomplete="off"를 무시하지만 이름에 search가 있는 칸은 연락처 자동 완성에서 뺀다). -->
           <textarea id="noteText" name="search_chat_msg" rows="1" maxlength="300" autocomplete="off" data-lpignore="true" data-1p-ignore="true" enterkeyhint="send" aria-label="메시지" placeholder="메시지 입력…"></textarea>
+          <!-- v1.9.25: 이모티콘 판 열기 -->
+          <button type="button" class="icon-btn stk-btn" id="stkBtn" aria-controls="stkPanel" aria-expanded="false" aria-label="이모티콘">😊</button>
           <button class="btn primary send" type="submit">전송</button>
         </div>
+        <!-- v1.9.25: 이모티콘 — 고른 것을 크게 미리 보기(누르면 전송) + 키보드 자리의 이모티콘 판 -->
+        <div class="stk-preview" id="stkPreview" hidden></div>
+        <div class="stk-panel" id="stkPanel" role="region" aria-label="이모티콘" hidden></div>
       </form>
       <!-- v1.8.94: 내 위치 보내기 — 보내기 전 확인 창 -->
       <div class="loc-dim" id="locDim" hidden></div>
@@ -629,7 +634,7 @@
             <b>안드로이드(크롬)</b>: ⋮ → <b>앱 설치</b> · <b>홈 화면에 추가</b><br>
             <b>삼성 인터넷</b>: ≡ 메뉴 → <b>현재 페이지 추가</b> → <b>홈 화면</b>
           </p>
-          <p class="note-text">도리 보드 <span id="appVersionNote">v1.9.24</span> · 오프라인에서도 열립니다.</p>
+          <p class="note-text">도리 보드 <span id="appVersionNote">v1.9.25</span> · 오프라인에서도 열립니다.</p>
         </div>
       </div>
 
@@ -639,7 +644,7 @@
         <div class="card">
           <div class="version-line">
             <span class="version-who" id="myVersionLabel">내 버전 (모고도리):</span>
-            <span class="version-val" id="myVersionValue">v1.9.24</span>
+            <span class="version-val" id="myVersionValue">v1.9.25</span>
           </div>
           <div class="version-line">
             <span class="version-who" id="peerVersionLabel">상대 버전 (도리):</span>
@@ -826,10 +831,11 @@
   </div>
 </div>
 
-<script src="core.js?v=142"></script>
-<script src="games.js?v=142"></script>
-<script src="couple.js?v=142"></script>
-<script src="picker.js?v=142"></script>
-<script src="app.js?v=142"></script>
+<script src="core.js?v=143"></script>
+<script src="games.js?v=143"></script>
+<script src="couple.js?v=143"></script>
+<script src="stickers.js?v=143"></script>
+<script src="picker.js?v=143"></script>
+<script src="app.js?v=143"></script>
 </body>
 </html>

@@ -32,7 +32,7 @@ const res = []; const ok = (c, n, x) => { res.push(c); console.log((c ? 'ok   ' 
     ok((await pg.$$eval('#notePhotoMenu [role=menuitem]', els => els.map(e => e.textContent.trim()).join('|'))) === '사진 촬영|앨범에서 선택|내 위치 보내기', scheme + ' 메뉴 순서');
     await pg.screenshot({ path: OUT + '-' + scheme + '-menu.png' });
     const row = await pg.evaluate(() => { const t = document.getElementById('noteText').getBoundingClientRect(); return Math.round(t.width); });
-    ok(row >= 220, scheme + ' 입력칸 너비 충분([+] 하나)', row + 'px');
+    ok(row >= 185, scheme + ' 입력칸 너비 충분([+] 하나 · v1.9.25 😊 더함)', row + 'px');
     ok((await pg.$$('.msg-loc')).length === 1, scheme + ' 받은 위치는 위치 카드');
     await pg.click('#noteLocBtn'); await sleep(1200);
     ok(!(await pg.isVisible('#notePhotoMenu')), scheme + ' 위치를 고르면 메뉴는 닫힘');
