@@ -3452,7 +3452,7 @@ input.dp-native { position: absolute !important; width: 1px !important; height: 
 .msg.mine .bubble.has-sticker .msg-quote { background: var(--surface-2); color: var(--muted); border-left-color: var(--accent-2); }
 .msg.mine .bubble.has-sticker .msg-quote .q-who { color: var(--accent); opacity: 1; }
 .msg.mine .bubble.has-sticker .msg-quote { margin-left: auto; }
-.msg-sticker { display: block; width: 120px; height: 120px; image-rendering: pixelated; }
+.msg-sticker { display: block; width: 120px; height: 120px; }
 /* 입력줄 😊 */
 .chat-composer .stk-btn {
   flex: none; width: 36px; height: 40px; padding: 0; margin: 0 -2px;
@@ -3471,7 +3471,7 @@ input.dp-native { position: absolute !important; width: 1px !important; height: 
 }
 .stk-preview[hidden] { display: none; }
 .stk-preview-send { display: block; padding: 0; border: 0; background: none; cursor: pointer; }
-.stk-preview-art { display: block; width: 128px; height: 128px; image-rendering: pixelated; }
+.stk-preview-art { display: block; width: 128px; height: 128px; }
 .stk-preview-close { width: 28px; height: 28px; font-size: 18px; color: var(--muted); }
 /* 키보드 자리의 이모티콘 판 */
 .stk-panel {
@@ -3494,7 +3494,7 @@ input.dp-native { position: absolute !important; width: 1px !important; height: 
 }
 .stk-cell { aspect-ratio: 1 / 1; padding: 2px; border: 0; border-radius: 12px; background: transparent; cursor: pointer; }
 .stk-cell.sel { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent-2); }
-.stk-cell-art { display: block; width: 100%; height: 100%; image-rendering: pixelated; }
+.stk-cell-art { display: block; width: 100%; height: 100%; }
 .stk-empty { margin: auto; padding: 24px; color: var(--muted); font-size: 13px; text-align: center; }
 body.stk-open .tabbar { display: none; }
 body.stk-open main { padding-bottom: calc(var(--sab) + 8px); }

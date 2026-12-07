@@ -928,11 +928,12 @@
     if (!quiz) return '';
     return (quiz.cat ? quiz.cat + ' · ' : '') + quiz.len + '글자';
   }
-  /* v1.9.25: 이모티콘 쪽지 — 그림은 stickers.js가 그리고, 쪽지에는 이름('d.love')만 담는다.
+  /* v1.9.25: 이모티콘 쪽지 — 그림은 stickers.js가 그리고, 쪽지에는 이름('h.love')만 담는다.
+     v1.9.29: 고슴도치 h.* 42종 + 예전 'p.roll'(데굴데굴)만 남김. 예전 이름(m.·d.·b.·p.)도 그대로 남겨 두고, 그림이 없으면 화면에서 글로 보인다.
      예전 앱·알림·검색·답장 인용은 text('[이모티콘] 사랑해')로 본다. */
   function normNoteSticker(raw) {
     var v = typeof raw === 'string' ? raw.trim() : '';
-    return /^[mdbp]\.[a-z]{2,12}$/.test(v) ? v : '';
+    return /^[mdbph]\.[a-z]{2,12}$/.test(v) ? v : '';
   }
   function stickerNoteText(label) {
     var t = String(label == null ? '' : label).replace(/\s+/g, ' ').trim().slice(0, 20);

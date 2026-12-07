@@ -30,7 +30,7 @@
 | `core.js` | D-DAY 계산, 데이터 정규화, 항목 단위 병합, 공유 링크 인코딩 (DOM 없음) |
 | `games.js` | 미니게임 세 개(도리 점프·탑 쌓기·하트 타이밍)를 캔버스에 그리는 놀이 부분 (v1.9.4, 점수 저장은 app.js) |
 | `couple.js` | 우리 둘 도트 캐릭터(모고도리·도리)와 고슴도치 펫이 걷고 손잡고 반응하는 작은 무대 (v1.9.6, 펫 v1.9.8) |
-| `stickers.js` | 채팅 이모티콘 40종 — 도트 캐릭터에 표정·소품·글을 덧그린 움직이는 그림(쪽지에는 이름만 저장) (v1.9.25) |
+| `stickers.js` + `stickers-hog1.webp` | 채팅 이모티콘 — 고슴도치 42종(그림 한 장에서 몸·장식 조각을 잘라 따로 움직임) + 예전 도트 '데굴데굴' 1종(쪽지에는 이름만 저장) (v1.9.25 · v1.9.29) |
 | `app.js` | 화면 렌더링, 이벤트, 저장(localStorage), Supabase REST 동기화(5초 폴링) |
 | `manifest.json` | PWA 설치 정보(standalone, 테마색, 아이콘) |
 | `sw.js` | 오프라인 캐시 Service Worker + 푸시 알림 표시/클릭 처리 |
@@ -210,4 +210,4 @@ git push -u origin main
 - **테스트**: 저장소 루트에서 `python3 tests/test_core.py` · `python3 tests/test_app.py` · `python3 tests/check_static.py` · `python3 tests/smoke.py` (준비: `pip install quickjs pillow numpy` — `quickjs`는 Python 3.12 이하에서 설치됩니다. 3.13이면 `python3.12 -m venv .venv` 후 그 안에서 설치. 시간대는 테스트가 스스로 한국 시간으로 맞춥니다) — 넷 다 실패 0건·exit code 0이면 통과입니다.
 - **서버 작업**: `schema.sql`은 번호 붙은 절 단위로 실행합니다. Edge Function은 `supabase/functions/<이름>/index.ts` 한 파일씩 배포합니다(`upload-photo`·`push-photo`는 `verify_jwt = false`, 나머지는 `true`).
 
-현재 앱 버전: **v1.9.28** · 자세한 변경 이력은 `CHANGELOG.md`
+현재 앱 버전: **v1.9.29** · 자세한 변경 이력은 `CHANGELOG.md`

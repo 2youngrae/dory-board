@@ -925,9 +925,9 @@ _sjs = (ROOT/'stickers.js').read_text()
 ok(f'<script src="stickers.js?v={CACHE}"></script>' in html and html.index('couple.js?v=') < html.index('stickers.js?v=') < html.index('app.js?v='), 'v1.9.25 index.html: stickers.js를 couple.js 다음·app.js 앞에')
 ok(f"'./stickers.js?v={CACHE}'," in sw, 'v1.9.25 sw.js: stickers.js 미리 받기')
 ok('root.DoryStickers = {' in _sjs and 'prefers-reduced-motion' in _sjs and 'IntersectionObserver' in _sjs and 'canvas.isConnected === false' in _sjs, 'v1.9.25 stickers.js: 보일 때만 움직이고 화면에서 빠지면 멈춤')
-for _bad in ('fetch(', 'XMLHttpRequest', 'localStorage', 'data:image', 'new Image'):
-    ok(_bad not in _sjs, f'v1.9.25 stickers.js: {_bad} 없음(그림은 코드로만)')
-ok('function normNoteSticker(raw)' in core and 'var sk = normNoteSticker(raw.stk);' in core and '[mdbp]' in core, 'v1.9.25 core: 쪽지 stk(이름만·모양 검사)')
+for _bad in ('fetch(', 'XMLHttpRequest', 'localStorage', 'data:image'):
+    ok(_bad not in _sjs, f'v1.9.25 stickers.js: {_bad} 없음(쪽지에 그림을 담지 않음)')
+ok('function normNoteSticker(raw)' in core and 'var sk = normNoteSticker(raw.stk);' in core and '[mdbph]' in core, 'v1.9.25 core: 쪽지 stk(이름만·모양 검사)')
 ok('id="stkBtn"' in html and 'id="stkPanel"' in html and 'id="stkPreview"' in html, 'v1.9.25 html: 😊 버튼·이모티콘 판·미리 보기')
 ok('function sendSticker(id)' in app and "text: C.stickerNoteText(stkText(id)), stk: id" in app and "backOpen('stickers', closeStickerPanel)" in app, 'v1.9.25 app: 이름+예전 앱용 글로 전송 · 뒤로 가기로 판 닫기')
 ok("' has-sticker'" in app and '.bubble.has-sticker' in _css and 'body.stk-open .tabbar { display: none; }' in _css, 'v1.9.25: 말풍선 틀 없는 이모티콘 · 판이 열리면 탭바 감춤')
@@ -946,6 +946,12 @@ ok('select=data&' not in _cp and _cp.count('${NOTE_PHOTO_SELECT}&${NOTE_PHOTO_FI
 ok('var FPS = opts.fps == null ? 30' in _cjs and 'now - state.last < 1000 / FPS - 2' in _cjs and 'function drawSig()' in _cjs and 'if (sig === null || sig !== lastSig) { draw(); lastSig = sig; }' in _cjs, 'v1.9.28 couple.js: 초당 30장까지 · 같은 모습이면 다시 그리지 않음')
 ok('fps:' not in app[app.index('function coupleMountToday'):app.index('function coupleMountToday') + 2500], 'v1.9.28 app: 세 무대(맨 위·오늘 탭·빈 채팅) 모두 기본값(30장)으로')
 
+
+# v1.9.29: 고슴도치 이모티콘 42종(그림 한 장) — 예전 m/d/b/p 이모티콘은 뺌 (tests/e2e/sticker_check.js)
+ok((ROOT/'stickers-hog1.webp').is_file() and (ROOT/'stickers-hog1.webp').stat().st_size < 400_000 and "var ATLAS = 'stickers-hog1.webp';" in _sjs and "  './stickers-hog1.webp'," in sw, 'v1.9.29: 이모티콘 그림 한 장(400KB 미만)을 앱과 함께 받아 둠(sw PRECACHE)')
+ok("'h.' + d[0]" in _sjs and "{ id: 'p.roll', name: 'roll', text: '데굴데굴'" in _sjs and 'var FPS = 30;' in _sjs and 'waiters.push(' in _sjs, 'v1.9.29 stickers.js: h.* 이름 + 예전 데굴데굴(p.roll) · 초당 30장 · 그림을 받으면 그때 그림')
+ok("{ key: 'h', label: '🦔', aria: '고슴도치', ids: all }" in app and 'function stkCode' not in app and 'function stickersReady() { return !!root.DoryStickers; }' in app, 'v1.9.29 app: 판 탭은 최근·🦔 두 개')
+ok('image-rendering: pixelated' not in _css.split('.msg-sticker {')[1].split('}')[0], 'v1.9.29 css: 이모티콘은 부드럽게(도트 렌더링 아님)')
 
 ok('create table if not exists public.push_photos' in sql, 'v1.8.9 schema: push_photos 표')
 ok('alter table public.push_photos enable row level security' in sql, 'v1.8.9 schema: push_photos RLS')

@@ -25,7 +25,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.9.28';
+  var APP_VERSION = 'v1.9.29';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -4696,16 +4696,16 @@
     });
   }
 
-  /* ================= 이모티콘 (v1.9.25) =================
-     입력줄의 😊를 누르면 키보드 자리에 이모티콘 판이 열린다(탭: 나 · 상대 · 둘이 · 고슴도치 · 최근).
+  /* ================= 이모티콘 (v1.9.25 · v1.9.29 고슴도치 42종) =================
+     입력줄의 😊를 누르면 키보드 자리에 이모티콘 판이 열린다(탭: 최근 · 🦔 고슴도치).
      하나를 누르면 입력줄 위에 크게 미리 보이고, 같은 것을 한 번 더 누르거나 미리 보기를 누르면 보낸다.
-     쪽지에는 이름(stk: 'd.love')과 예전 앱·알림·검색용 글('[이모티콘] 사랑해')만 담는다 — 그림은 stickers.js가 코드로 그린다.
+     쪽지에는 이름(stk: 'h.love')과 예전 앱·알림·검색용 글('[이모티콘] 사랑해')만 담는다 — 그림은 stickers.js가 앱에 든 그림 한 장에서 잘라 그린다.
+     v1.9.29: 예전 이모티콘(m.·d.·b.·p.)은 뺐다 — 예전에 보낸 것은 글('[이모티콘] …')로 보인다.
      말풍선 없이 크게(120px) 움직이고, 반응·답장·삭제는 보통 쪽지와 같다. 서버 변경 없음. */
   var STK_RECENT_KEY = 'dory.stkRecent';
   var STK_RECENT_MAX = 12;
   var stk = { open: false, tab: '', sel: '', mounts: [], prev: null };
-  function stickersReady() { return !!(root.DoryStickers && root.DoryCouple); }
-  function stkCode(who) { return who === '도리' ? 'd' : (who === '모고도리' ? 'm' : ''); }
+  function stickersReady() { return !!root.DoryStickers; }
   function stkRecent() {
     var v = [];
     try { v = JSON.parse(root.localStorage.getItem(STK_RECENT_KEY) || '[]'); } catch (e) { v = []; }
@@ -4716,18 +4716,12 @@
     v.unshift(id);
     try { root.localStorage.setItem(STK_RECENT_KEY, JSON.stringify(v.slice(0, STK_RECENT_MAX))); } catch (e) { /* 저장 못 해도 보내기는 된다 */ }
   }
-  /* 판의 탭: [{ key, label, ids }] — 내 캐릭터가 먼저 */
+  /* 판의 탭: [{ key, label, ids }] */
   function stkTabs() {
-    var all = root.DoryStickers.list();
-    var me = stkCode(cfg.user) || 'm', you = me === 'm' ? 'd' : 'm';
-    function of(pre) { return all.filter(function (s) { return s.id.indexOf(pre + '.') === 0; }).map(function (s) { return s.id; }); }
-    var name = { m: '모고도리', d: '도리' };
+    var all = root.DoryStickers.list().map(function (s) { return s.id; });
     return [
       { key: 'recent', label: '🕘', aria: '최근', ids: stkRecent() },
-      { key: me, label: name[me], ids: of(me) },
-      { key: you, label: name[you], ids: of(you) },
-      { key: 'b', label: '둘이', ids: of('b') },
-      { key: 'p', label: '🦔', aria: '고슴도치', ids: of('p') }
+      { key: 'h', label: '🦔', aria: '고슴도치', ids: all }
     ];
   }
   function stkText(id) { var i = root.DoryStickers && root.DoryStickers.info(id); return i ? i.text : ''; }
