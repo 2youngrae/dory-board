@@ -933,6 +933,10 @@ ok('function sendSticker(id)' in app and "text: C.stickerNoteText(stkText(id)), 
 ok("' has-sticker'" in app and '.bubble.has-sticker' in _css and 'body.stk-open .tabbar { display: none; }' in _css, 'v1.9.25: 말풍선 틀 없는 이모티콘 · 판이 열리면 탭바 감춤')
 ok('!it.quiz && !it.stk) ? h(\'button\'' in app or "!it.quiz && !it.stk) ? h('button'" in app, 'v1.9.25 app: 이모티콘 쪽지는 수정 메뉴 없음')
 
+# v1.9.26: 미리 보기 중 전송 버튼 · 자르기 틀 선 잡기
+ok('if (stk.sel) {' in app and 'var sentStk = sendSticker(stk.sel);' in app, 'v1.9.26 app: 이모티콘 미리 보기 중 전송 버튼 → 이모티콘 전송')
+ok(all(f'data-h="{h}"' in html for h in ('n', 's', 'w', 'e')) and "} else if (a.h.length === 1) {" in app and '.pe-h[data-h="n"]' in _css, 'v1.9.26: 자르기 틀 위·아래·왼쪽·오른쪽 선으로 크기 조절')
+
 
 ok('create table if not exists public.push_photos' in sql, 'v1.8.9 schema: push_photos 표')
 ok('alter table public.push_photos enable row level security' in sql, 'v1.8.9 schema: push_photos RLS')

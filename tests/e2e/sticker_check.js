@@ -61,6 +61,11 @@ const res = []; const ok = (c, n, x) => { res.push(c); console.log((c ? 'ok   ' 
     const pv2 = await A.pg.evaluate(() => document.querySelector('.stk-preview-art').toDataURL());
     ok(pv1 !== pv2, scheme + ' 미리 보기는 움직임');
     await A.pg.screenshot({ path: OUT + '-' + scheme + '-preview.png' });
+    // v1.9.26: 미리 보기가 떠 있을 때 입력줄 전송 버튼 → 그 이모티콘 전송
+    await A.pg.click('#noteForm .btn.send'); await sleep(400);
+    let viaSend = await A.pg.evaluate(() => CoupleBoardApp._debug.board().notes.filter(x => x.stk));
+    ok(viaSend.length === 1 && viaSend[0].stk === 'p.love' && await A.pg.isHidden('#stkPreview') && await A.pg.evaluate(() => CoupleBoardApp._debug.stickers.state().open), scheme + ' 미리 보기 중 전송 버튼 → 이모티콘 전송(판은 열린 채)', viaSend.map(x => x.stk).join(','));
+    await A.pg.click('#stkPanel [data-stk="p.love"]'); await sleep(200);
     // 다른 걸 누르면 미리 보기가 바뀜, × 닫기
     await A.pg.click('#stkPanel [data-stk="p.run"]'); await sleep(200);
     ok(await A.pg.evaluate(() => CoupleBoardApp._debug.stickers.state().sel) === 'p.run', scheme + ' 다른 걸 누르면 미리 보기 바뀜');
@@ -69,7 +74,7 @@ const res = []; const ok = (c, n, x) => { res.push(c); console.log((c ? 'ok   ' 
     // 같은 걸 두 번 누르면 전송
     await A.pg.click('#stkPanel [data-stk="p.love"]'); await sleep(150);
     await A.pg.click('#stkPanel [data-stk="p.love"]'); await sleep(500);
-    const sent = await A.pg.evaluate(() => CoupleBoardApp._debug.board().notes.filter(x => x.stk)[0]);
+    const sent = await A.pg.evaluate(() => CoupleBoardApp._debug.board().notes.filter(x => x.stk)[1]);
     ok(sent && sent.stk === 'p.love' && sent.text === '[이모티콘] 좋아해' && sent.author === '모고도리' && !sent.photo, scheme + ' 두 번 누르면 전송: 이름 + 예전 앱용 글(사진 없음)', JSON.stringify(sent));
     ok(JSON.stringify(sent).length < 260, scheme + ' 쪽지 크기 작음', JSON.stringify(sent).length + 'B');
     ok(await A.pg.evaluate(() => CoupleBoardApp._debug.stickers.state().open) && await A.pg.isHidden('#stkPreview'), scheme + ' 보낸 뒤에도 판은 열린 채(연달아 보내기)');
@@ -86,12 +91,20 @@ const res = []; const ok = (c, n, x) => { res.push(c); console.log((c ? 'ok   ' 
     await A.pg.click('#stkPanel [data-stk-tab="b"]'); await sleep(150);
     await A.pg.click('#stkPanel [data-stk="b.love"]'); await sleep(150);
     await A.pg.click('.stk-preview-send'); await sleep(400);
-    ok(await A.pg.evaluate(() => CoupleBoardApp._debug.board().notes.filter(x => x.stk).map(x => x.stk).join(',')) === 'p.love,b.love', scheme + ' 미리 보기를 눌러도 전송');
+    ok(await A.pg.evaluate(() => CoupleBoardApp._debug.board().notes.filter(x => x.stk).map(x => x.stk).join(',')) === 'p.love,p.love,b.love', scheme + ' 미리 보기를 눌러도 전송');
     ok(await A.pg.evaluate(() => CoupleBoardApp._debug.stickers.recent().join(',')) === 'b.love,p.love', scheme + ' 최근은 새것이 앞');
     await A.pg.screenshot({ path: OUT + '-' + scheme + '-sent.png' });
     // 알림 글
     const push = await A.pg.evaluate(it => CoupleBoardApp._debug.stickers.push(it), sent);
     ok(push && push.title === '💬 모고도리 · 이모티콘' && push.body === '좋아해 (이모티콘)', scheme + ' 알림: 💬 모고도리 · 이모티콘 / 좋아해 (이모티콘)', push && push.title + ' / ' + push.body);
+    // v1.9.26: 글을 써 둔 채 이모티콘을 골라 전송 → 이모티콘 다음에 글
+    await A.pg.evaluate(() => { document.getElementById('noteText').value = '같이 먹자'; });
+    await A.pg.click('#stkPanel [data-stk-tab="p"]'); await sleep(100);
+    await A.pg.click('#stkPanel [data-stk="p.eat"]'); await sleep(150);
+    await A.pg.click('#noteForm .btn.send'); await sleep(400);
+    const tail2 = await A.pg.evaluate(() => CoupleBoardApp._debug.board().notes.slice().sort((a, b) => a.createdAt - b.createdAt).slice(-2).map(n => n.stk || n.text).join(','));
+    ok(tail2 === 'p.eat,같이 먹자' && await A.pg.evaluate(() => document.getElementById('noteText').value) === '', scheme + ' 글 + 이모티콘 → 이모티콘 다음 글', tail2);
+    if (await A.pg.evaluate(() => !CoupleBoardApp._debug.stickers.state().open)) { await A.pg.click('#stkBtn'); await sleep(150); }
     // 입력칸을 누르면 판이 닫힘
     await A.pg.click('#noteText'); await sleep(250);
     ok(!(await A.pg.evaluate(() => CoupleBoardApp._debug.stickers.state().open)) && await A.pg.isHidden('#stkPanel') && await A.pg.evaluate(() => CoupleBoardApp._debug.stickers.back().length) === 0, scheme + ' 입력칸을 누르면 판 닫힘(뒤로 가기 칸도 걷음)');

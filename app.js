@@ -25,7 +25,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.9.25';
+  var APP_VERSION = 'v1.9.26';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -3888,6 +3888,21 @@
     if (a.kind === 'move') {
       k.x = Math.max(0, Math.min(W - k.w, a.k.x + (p.x - a.p.x)));
       k.y = Math.max(0, Math.min(H - k.h, a.k.y + (p.y - a.p.y)));
+    } else if (a.h.length === 1) {
+      // v1.9.26: 위·아래·왼쪽·오른쪽 선 — 반대쪽 선을 붙잡고 그 방향으로만 늘이기.
+      //   비율이 정해져 있으면 다른 쪽 길이도 비율대로(가운데를 지키며, 사진 밖으로는 안 나가게)
+      var r1 = peRatioVal(), horiz = a.h === 'e' || a.h === 'w', s1 = (a.h === 'w' || a.h === 'n') ? -1 : 1;
+      var an = horiz ? (s1 < 0 ? a.k.x + a.k.w : a.k.x) : (s1 < 0 ? a.k.y + a.k.h : a.k.y);
+      var lim = horiz ? (s1 > 0 ? W - an : an) : (s1 > 0 ? H - an : an);
+      var other = horiz ? H : W;
+      if (r1) lim = Math.min(lim, horiz ? other * r1 : other / r1);
+      var len = Math.max(minS, Math.min(lim, ((horiz ? p.x : p.y) - an) * s1));
+      var olen = r1 ? (horiz ? len / r1 : len * r1) : (horiz ? a.k.h : a.k.w);
+      if (r1 && olen < minS) { olen = minS; len = horiz ? olen * r1 : olen / r1; }
+      var oc = horiz ? a.k.y + a.k.h / 2 : a.k.x + a.k.w / 2;
+      var o0 = Math.max(0, Math.min(other - olen, oc - olen / 2));
+      if (horiz) { k.w = Math.round(len); k.x = Math.round(s1 > 0 ? an : an - k.w); k.h = Math.round(olen); k.y = Math.round(r1 ? o0 : a.k.y); }
+      else { k.h = Math.round(len); k.y = Math.round(s1 > 0 ? an : an - k.h); k.w = Math.round(olen); k.x = Math.round(r1 ? o0 : a.k.x); }
     } else {
       // 반대쪽 모서리를 붙잡고 늘이기
       var ax = a.h.indexOf('w') >= 0 ? a.k.x + a.k.w : a.k.x, ay = a.h.indexOf('n') >= 0 ? a.k.y + a.k.h : a.k.y;
@@ -14318,6 +14333,12 @@
     function submitNote() {
       var el = $id('noteText');
       var text = (el.value || '').trim();
+      // v1.9.26: 이모티콘 미리 보기가 떠 있으면 전송 버튼으로 그 이모티콘을 보낸다.
+      //   입력칸에 쓴 글·고른 사진이 있으면 카톡처럼 이모티콘 다음에 이어서 보낸다.
+      if (stk.sel) {
+        var sentStk = sendSticker(stk.sel);
+        if (!text && !notePicker.length) return !!sentStk;
+      }
       /* v1.8.33: 고른 사진이 아직 변환·업로드 중이어도 전송을 막지 않는다.
          - 사진이 모두 준비된 경우: 예전(v1.8.32)과 똑같이 바로 보낸다.
          - 준비 중인 사진이 있으면: 내 화면에는 지금 고른 사진으로 말풍선을 띄우고,

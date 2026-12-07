@@ -35,6 +35,21 @@ const D = 'CoupleBoardApp._debug.photoEdit';
     let st = await pg.evaluate(D => eval(D).state(), D);
     ok(await pg.evaluate(D => eval(D).isOpen(), D) && st.mode === 'crop' && st.w === 1200 && st.h === 800, scheme + ' 편집기 열림(자르기, 원본 크기)', JSON.stringify(st));
     ok(await pg.isVisible('#peCrop') && await pg.evaluate(() => document.querySelectorAll('#peOpts [data-ratio]').length === 5), scheme + ' 자르기 틀·비율 다섯 개');
+    // v1.9.26: 자유 비율 — 위·아래·왼쪽·오른쪽 선을 잡고 한 방향으로만 늘이고 줄이기
+    ok(await pg.evaluate(() => ['n', 's', 'w', 'e'].every(h => { const el = document.querySelector('#peCrop .pe-h[data-h="' + h + '"]'); const r = el && el.getBoundingClientRect(); return r && r.width > 20 && r.height > 20; })), scheme + ' 선 네 개에 잡는 곳');
+    const drag = async (h, dx, dy) => { const bb = await pg.locator('#peCrop .pe-h[data-h="' + h + '"]').boundingBox(); await pg.mouse.move(bb.x + bb.width / 2, bb.y + bb.height / 2); await pg.mouse.down(); await pg.mouse.move(bb.x + bb.width / 2 + dx, bb.y + bb.height / 2 + dy, { steps: 5 }); await pg.mouse.up(); return pg.evaluate(D => eval(D).state().crop, D); };
+    let ec = await drag('e', -60, 25);
+    ok(ec.x === 0 && ec.y === 0 && ec.h === 800 && ec.w < 1200 && ec.w > 900, scheme + ' 오른쪽 선: 폭만 줄고 왼쪽·높이 그대로', JSON.stringify(ec));
+    ec = await drag('n', 30, 50);
+    ok(ec.y > 0 && ec.y + ec.h === 800 && ec.x === 0 && ec.w < 1200 && ec.w > 900, scheme + ' 위 선: 높이만 줄고 아래·폭 그대로', JSON.stringify(ec));
+    const w0 = ec.w; ec = await drag('w', 40, 0);
+    ok(ec.x > 0 && ec.x + ec.w === w0 && ec.h === 800 - (await pg.evaluate(D => eval(D).state().crop.y, D)), scheme + ' 왼쪽 선: 오른쪽 고정', JSON.stringify(ec));
+    const h0 = ec.y + ec.h; ec = await drag('s', 0, -40);
+    ok(ec.y + ec.h < h0 && ec.y + ec.h > 0, scheme + ' 아래 선: 위 고정·높이 줄어듦', JSON.stringify(ec));
+    ec = await drag('e', 900, 0);
+    ok(ec.x + ec.w === 1200, scheme + ' 선을 사진 밖으로 끌어도 사진 끝에서 멈춤', JSON.stringify(ec));
+    await pg.click('#peOpts [data-ratio="free"]');
+    // 1:1 비율 → 가운데 정사각형
     // 1:1 비율 → 가운데 정사각형
     await pg.click('#peOpts [data-ratio="1"]');
     st = await pg.evaluate(D => eval(D).state(), D);
@@ -44,6 +59,9 @@ const D = 'CoupleBoardApp._debug.photoEdit';
     await pg.mouse.move(se.x + se.width / 2, se.y + se.height / 2); await pg.mouse.down(); await pg.mouse.move(se.x - 60, se.y - 30, { steps: 5 }); await pg.mouse.up();
     st = await pg.evaluate(D => eval(D).state(), D);
     ok(st.crop.w === st.crop.h && st.crop.w < 800 && st.crop.x === 200 && st.crop.y === 0, scheme + ' 모서리 끌기: 정사각형 유지·반대쪽 고정', JSON.stringify(st.crop));
+    // v1.9.26: 비율이 정해져 있으면 선을 끌어도 그 비율(정사각형) 유지
+    const sq = st.crop; const sl = await drag('w', -40, 0);
+    ok(sl.w === sl.h && sl.x + sl.w === sq.x + sq.w && sl.w > sq.w, scheme + ' 1:1에서 왼쪽 선: 정사각형 유지·오른쪽 고정', JSON.stringify(sl));
     // 틀 가운데를 끌어 옮기기
     const cb = await pg.locator('#peCrop').boundingBox();
     await pg.mouse.move(cb.x + cb.width / 2, cb.y + cb.height / 2); await pg.mouse.down(); await pg.mouse.move(cb.x + cb.width / 2 + 500, cb.y + cb.height / 2 + 500, { steps: 5 }); await pg.mouse.up();

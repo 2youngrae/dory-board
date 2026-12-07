@@ -3406,6 +3406,23 @@ input.dp-native { position: absolute !important; width: 1px !important; height: 
 .pe-h[data-h="sw"] { left: -4px; bottom: -4px; border-right: 0; border-top: 0; cursor: nesw-resize; }
 .pe-h[data-h="se"] { right: -4px; bottom: -4px; border-left: 0; border-top: 0; cursor: nwse-resize; }
 .pe-h::after { content: ""; position: absolute; inset: -12px; } /* 손가락으로 잡기 쉽게 */
+/* v1.9.26: 위·아래·왼쪽·오른쪽 선을 잡고도 늘이고 줄인다(가운데 짧은 막대 표시, 잡는 곳은 선 전체) */
+.pe-h.pe-e { width: auto; height: auto; border: 0; }
+.pe-h.pe-e::after { inset: 0; }
+.pe-h.pe-e::before { content: ""; position: absolute; left: 50%; top: 50%; background: #fff; border-radius: 2px; box-shadow: 0 0 0 1px rgba(0,0,0,.25); }
+/* 잡는 곳은 대부분 틀 안쪽(사진이 화면 끝까지 차 있어도 손가락이 닿게), 막대는 선 위에 */
+.pe-h[data-h="n"], .pe-h[data-h="s"] { left: 24px; right: 24px; height: 34px; cursor: ns-resize; }
+.pe-h[data-h="n"] { top: -6px; }
+.pe-h[data-h="s"] { bottom: -6px; }
+.pe-h[data-h="n"]::before, .pe-h[data-h="s"]::before { width: 26px; height: 5px; margin-left: -13px; }
+.pe-h[data-h="n"]::before { top: 3px; }
+.pe-h[data-h="s"]::before { top: auto; bottom: 3px; }
+.pe-h[data-h="w"], .pe-h[data-h="e"] { top: 24px; bottom: 24px; width: 34px; cursor: ew-resize; }
+.pe-h[data-h="w"] { left: -6px; }
+.pe-h[data-h="e"] { right: -6px; }
+.pe-h[data-h="w"]::before, .pe-h[data-h="e"]::before { width: 5px; height: 26px; margin-top: -13px; }
+.pe-h[data-h="w"]::before { left: 3px; }
+.pe-h[data-h="e"]::before { left: auto; right: 3px; }
 .pe-opts { flex: none; display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: nowrap; overflow-x: auto; padding: 10px 12px 4px; height: 50px; box-sizing: border-box; scrollbar-width: none; }
 .pe-opts::-webkit-scrollbar { display: none; }
 .pe-chip { flex: none; border: 0; border-radius: 99px; padding: 6px 11px; background: rgba(255,255,255,.12); color: #fff; font: inherit; font-size: 13px; font-weight: 800; cursor: pointer; }
