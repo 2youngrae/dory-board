@@ -261,6 +261,31 @@ function initFake(sc) {
     await pg.evaluate(() => CoupleBoardApp._debug.pushHold.forceOnline(false));
     await pg.evaluate(n => CoupleBoardApp._debug.pushHold.notify('notes', n), note('n5', Date.now() + 4000)); await sleep(300);
     ok(sent.length === 5 && await qlen() === 0, '미루기: 상대가 앱에 없으면 채팅 알림 바로 보냄', String(sent.length));
+    // v1.9.24: 버킷리스트 추가 · 밸런스 게임(그날 처음 고를 때만)
+    await pg.evaluate(() => { location.hash = '#tab=today'; }); await sleep(600);
+    let n0 = sent.length;
+    await pg.fill('#bucketInput', '오로라 보러 가기'); await pg.press('#bucketInput', 'Enter'); await sleep(400);
+    let last = sent[sent.length - 1] || {};
+    ok(sent.length === n0 + 1 && last.title === '🪣 모고도리 · 버킷리스트 추가' && last.body === '오로라 보러 가기 — 같이 해 봐요!' && last.tag === 'dory-bucket' && last.url === './#tab=today', '버킷리스트: 담으면 알림', JSON.stringify(last));
+    n0 = sent.length;
+    await pg.click('#todayBalance [data-pick="a"]'); await sleep(400);
+    last = sent[sent.length - 1] || {};
+    ok(sent.length === n0 + 1 && last.title === '⚖️ 모고도리 · 밸런스 게임 골랐어요' && /^나도 고르면 서로 뭘 골랐는지 보여요 · .+ vs .+/.test(last.body) && /^dory-balance-\d{4}-\d{2}-\d{2}$/.test(last.tag), '밸런스: 처음 고르면 알림(내 답은 안 밝힘)', JSON.stringify(last));
+    await pg.click('#todayBalance [data-pick="b"]'); await sleep(400);
+    ok(sent.length === n0 + 1, '밸런스: 바꿀 때는 알림 안 보냄', String(sent.length));
+    // 상대가 먼저 골랐으면 결과까지 · 상대가 앱에 있으면 안 보냄
+    const res2 = await pg.evaluate(() => { const b = CoupleBoardApp._debug.board(); const d = b.balance[0].day; b.balance = [{ id: 'bal-' + d + '-도리', day: d, user: '도리', q: b.balance[0].q, pick: 'a', createdAt: 1, updatedAt: 1 }]; return d; });
+    n0 = sent.length;
+    await pg.evaluate(() => CoupleBoardApp._debug.renderAll && CoupleBoardApp._debug.renderAll());
+    await pg.evaluate(() => { location.hash = '#tab=shopping'; }); await sleep(200); await pg.evaluate(() => { location.hash = '#tab=today'; }); await sleep(400);
+    await pg.click('#todayBalance [data-pick="a"]'); await sleep(400);
+    last = sent[sent.length - 1] || {};
+    ok(sent.length === n0 + 1 && /^통했다! 둘 다 .+ 💕$/.test(last.body), '밸런스: 상대가 먼저 골랐으면 결과(통했다)', JSON.stringify(last));
+    await pg.evaluate(() => CoupleBoardApp._debug.pushHold.forceOnline(true));
+    n0 = sent.length;
+    await pg.fill('#bucketInput', '스카이다이빙'); await pg.press('#bucketInput', 'Enter'); await sleep(400);
+    ok(sent.length === n0, '버킷리스트: 상대가 앱을 보고 있으면 알림 안 보냄', String(sent.length));
+    await pg.evaluate(() => CoupleBoardApp._debug.pushHold.forceOnline(false));
     ok(errs.length === 0, '미루기: 페이지 오류 없음', errs.join(' | '));
     await ctx.close();
   }

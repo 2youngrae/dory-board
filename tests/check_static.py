@@ -917,6 +917,9 @@ ok('function openPhotoEdit(slot)' in app and 'function replaceSlotWithEdit(slot,
 ok('slot.editSrc = url;' in app and 'encodeBestPhoto(peCanvas(), true)' in app, 'v1.9.23 app: 편집은 변환된 data:로, 결과도 같은 규칙으로 줄임')
 ok('naturalThumb(photoThumb(photos[0]' in app and '.thumb.natural.has-ratio' in _css and 'calc(360px * var(--r))' in _css, 'v1.9.23: 채팅 사진 한 장은 잘리지 않게 원래 비율')
 
+# v1.9.24: 버킷리스트·밸런스 게임 알림
+ok('function todayNotify(title, body, tag)' in app and "'dory-bucket'" in app and "'dory-balance-' + day" in app and 'if (first) balanceNotify(day, pick);' in app, 'v1.9.24 app: 버킷리스트 추가·밸런스 첫 선택 알림')
+
 
 ok('create table if not exists public.push_photos' in sql, 'v1.8.9 schema: push_photos 표')
 ok('alter table public.push_photos enable row level security' in sql, 'v1.8.9 schema: push_photos RLS')

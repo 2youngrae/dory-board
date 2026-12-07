@@ -25,7 +25,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.9.23';
+  var APP_VERSION = 'v1.9.24';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -13298,6 +13298,7 @@
     var id = C.balanceId(day, cfg.user);
     if (!board.balance) board.balance = [];
     var it = findItem('balance', id), now = Date.now();
+    var first = !it || !!it.deleted || !it.pick; // v1.9.24: 그날 처음 고름 → 알림
     if (it) {
       if (it.pick === pick && !it.deleted) return;
       it.pick = pick; it.q = q; it.deleted = false; delete it.deleted; it.updatedAt = now;
@@ -13307,7 +13308,8 @@
     // 오래된 날(14일 넘은 것)은 지움 표시로 정리(보드가 커지지 않게)
     var cut = C.addDaysKey(day, -14);
     board.balance.forEach(function (x) { if (x && !x.deleted && x.day && x.day < cut) { x.deleted = true; x.updatedAt = now; } });
-    commit();
+    commit(first ? { immediate: true } : undefined);
+    if (first) balanceNotify(day, pick);
   }
   function renderTodayBalance(t) {
     var q = C.dailyBalance(t), picks = C.balancePicks(board.balance, t);
@@ -13338,8 +13340,30 @@
     var now = Date.now();
     board.bucket.push({ id: C.newId(), title: v.slice(0, 80), done: false, by: cfg.user, createdAt: now, updatedAt: now });
     inp.value = '';
-    commit();
+    commit({ immediate: true }); // v1.9.24: 알림을 받고 열었을 때 바로 보이게 곧장 올린다
     toast('버킷리스트에 담았어요');
+    todayNotify('🪣 ' + cfg.user + ' · 버킷리스트 추가', v.slice(0, 80) + ' — 같이 해 봐요!', 'dory-bucket'); // v1.9.24
+  }
+  /* v1.9.24: 오늘 탭(버킷리스트·밸런스 게임) 알림 — 상대가 앱을 보고 있으면 화면으로 충분(실시간으로 바로 보인다) */
+  function todayNotify(title, body, tag) {
+    if (!syncConfigured()) return false;
+    if (peerInApp()) return false;
+    postNotifyRoom({
+      room: roomCode(),
+      exclude_endpoint: (push.sub && push.sub.endpoint) || '',
+      title: title, body: body, tag: tag, url: './#tab=today'
+    });
+    return true;
+  }
+  /* 밸런스 게임: 그날 처음 고를 때만 알린다(바꿀 때는 안 보냄). 상대가 먼저 골랐으면 결과까지 */
+  function balanceNotify(day, pick) {
+    var q = C.dailyBalance(day), you = partnerOf(cfg.user);
+    var yp = C.balancePicks(board.balance, day)[you];
+    var body;
+    if (!yp) body = '나도 고르면 서로 뭘 골랐는지 보여요 · ' + q.a + ' vs ' + q.b;
+    else if (yp === pick) body = '통했다! 둘 다 ' + (pick === 'a' ? q.a : q.b) + ' 💕';
+    else body = '서로 달라요 😆 ' + cfg.user + ' ' + (pick === 'a' ? q.a : q.b) + ' · ' + you + ' ' + (yp === 'a' ? q.a : q.b);
+    return todayNotify('⚖️ ' + cfg.user + ' · 밸런스 게임 골랐어요', body, 'dory-balance-' + day);
   }
   function bucketToggle(id) {
     var it = findItem('bucket', id);
