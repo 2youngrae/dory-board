@@ -942,6 +942,10 @@ _cp = (ROOT/'supabase/functions/cleanup-photos/index.ts').read_text()
 ok("const FN_VERSION = 'v1.9.27';" in _cp and "'photo:data->photo,photos:data->photos'" in _cp and "'or=(data->photo.not.is.null,data->photos.not.is.null)'" in _cp, 'v1.9.27 cleanup-photos: 사진 있는 행·사진 칸만 읽기')
 ok('select=data&' not in _cp and _cp.count('${NOTE_PHOTO_SELECT}&${NOTE_PHOTO_FILTER}') == 2 and 'select=room,data' in _cp, 'v1.9.27 cleanup-photos: 채팅 표·보관함 둘 다 필터(보드 JSON은 그대로 전체)')
 
+# v1.9.28: 캐릭터 무대 배터리 — 초당 30장 · 바뀐 게 없으면 안 그림 (tests/e2e/couple_check.js)
+ok('var FPS = opts.fps == null ? 30' in _cjs and 'now - state.last < 1000 / FPS - 2' in _cjs and 'function drawSig()' in _cjs and 'if (sig === null || sig !== lastSig) { draw(); lastSig = sig; }' in _cjs, 'v1.9.28 couple.js: 초당 30장까지 · 같은 모습이면 다시 그리지 않음')
+ok('fps:' not in app[app.index('function coupleMountToday'):app.index('function coupleMountToday') + 2500], 'v1.9.28 app: 세 무대(맨 위·오늘 탭·빈 채팅) 모두 기본값(30장)으로')
+
 
 ok('create table if not exists public.push_photos' in sql, 'v1.8.9 schema: push_photos 표')
 ok('alter table public.push_photos enable row level security' in sql, 'v1.8.9 schema: push_photos RLS')

@@ -30,6 +30,10 @@ const res = []; const ok = (c, n, x) => { res.push(c); console.log((c ? 'ok   ' 
     ok(top && top.w >= 100 && top.h >= 40 && top.right <= 390, scheme + ' 머리줄에 무대', JSON.stringify(top));
     const st0 = await A.pg.evaluate(() => CoupleBoardApp._debug.couple.top().state());
     ok(st0.running && !st0.still && st0.chars.length === 2, scheme + ' 움직이는 중', JSON.stringify(st0));
+    // v1.9.28(배터리): 초당 30장까지만 · 바뀐 게 없으면 다시 그리지 않음
+    const d0 = await A.pg.evaluate(() => CoupleBoardApp._debug.couple.top().draws()); await sleep(2000);
+    const d1 = await A.pg.evaluate(() => CoupleBoardApp._debug.couple.top().draws());
+    ok(A.pg && (await A.pg.evaluate(() => CoupleBoardApp._debug.couple.top().fps)) === 30 && d1 - d0 > 0 && d1 - d0 <= 64, scheme + ' 맨 위 무대: 초당 30장 이하로 그림', (d1 - d0) / 2 + '장/초');
     await sleep(1500);
     // v1.9.14부터 둘 다 한참 서 있을 수도 있어(무작위) 실제 시간 + 흉내 시간(최대 20초) 안에 걸으면 통과
     const xs = await A.pg.evaluate((x0) => { const s = CoupleBoardApp._debug.couple.top(); for (let i = 0; i < 400; i++) { const x = s.state().chars.map(c => c.x); if (x[0] !== x0[0] || x[1] !== x0[1]) return x; s.step(0.05); } return s.state().chars.map(c => c.x); }, st0.chars.map(c => c.x));
@@ -158,6 +162,17 @@ const res = []; const ok = (c, n, x) => { res.push(c); console.log((c ? 'ok   ' 
   const x1 = await R.pg.evaluate(() => CoupleBoardApp._debug.couple.top().state()); await sleep(1500);
   const x2 = await R.pg.evaluate(() => CoupleBoardApp._debug.couple.top().state());
   ok(x1.still && x1.chars[0].x === x2.chars[0].x && x1.chars[1].x === x2.chars[1].x, '동작 줄이기면 걷지 않음');
+  // v1.9.28: 가만히 서 있으면(동작 줄이기) 거의 다시 그리지 않음(눈 깜빡임 셋이 각각 2.5~6초마다 두 번씩 · 말풍선)
+  const r0 = await R.pg.evaluate(() => CoupleBoardApp._debug.couple.top().draws()); await sleep(2000);
+  const r1 = await R.pg.evaluate(() => CoupleBoardApp._debug.couple.top().draws());
+  ok(r1 - r0 <= 16, '가만히 서 있으면 거의 다시 그리지 않음(2초에 ' + (r1 - r0) + '번 — 눈 깜빡임·말풍선 때만, 예전엔 120번)');
+  // v1.9.28: 오늘 탭 캐릭터 무대도 같은 규칙
+  const T = await phone('light', { tab: 'today' });
+  const t0 = await T.pg.evaluate(() => { const s = CoupleBoardApp._debug.couple.today(); return s && { fps: s.fps, d: s.draws(), run: s.state().running }; }); await sleep(2000);
+  const t1 = await T.pg.evaluate(() => CoupleBoardApp._debug.couple.today().draws());
+  ok(t0 && t0.fps === 30 && t0.run && t1 - t0.d > 0 && t1 - t0.d <= 64, '오늘 탭 무대: 초당 30장 이하로 그림', t0 && (t1 - t0.d) / 2 + '장/초');
+  ok(T.errs.length === 0, '오늘 탭 무대 페이지 오류 없음', T.errs.join(' | '));
+  await T.ctx.close();
   ok(R.errs.length === 0, '동작 줄이기 페이지 오류 없음', R.errs.join(' | '));
   await R.ctx.close();
   console.log(res.length + ' checks, ' + res.filter(x => !x).length + ' failure(s)');

@@ -738,6 +738,7 @@ collect('JSON.stringify(runPhase194())', c194)
 # v1.9.24: 버킷리스트 추가·밸런스 게임 선택 알림 (tests/e2e/push_ios_check.js).
 # v1.9.25: 채팅 이모티콘 40종(😊 판·미리 보기·말풍선 없는 움직이는 그림) (tests/e2e/sticker_check.js).
 # v1.9.26: 이모티콘 미리 보기 중 전송 버튼 · 사진 자르기 틀 선 잡기 (tests/e2e/sticker_check.js · photo_edit_check.js).
+# v1.9.28: 캐릭터 무대 배터리 절약(초당 30장 · 안 바뀌면 안 그림) (tests/e2e/couple_check.js).
 # v1.9.10: 상대 '입력 중' 말풍선 떨림 없애기(입력 그침 0.8초 유예·부드럽게 자라고 접힘·다시 그릴 때 깜빡임 없음).
 # v1.9.9: 고슴도치를 세밀한 도트로 다시 그림(tests/e2e/couple_check.js).
 # v1.9.8: 도트 캐릭터가 늘 상대 쪽을 봄·고슴도치 펫(tests/e2e/couple_check.js).

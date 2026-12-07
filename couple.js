@@ -6,6 +6,7 @@
              react('ann') 둘이 만세 + 하트 비, 캐릭터를 누르면 폴짝 + 하트 + 한마디.
    그림은 27×34 칸 도트를(v1.9.12, 고슴도치와 같은 작은 칸) 코드로 칠하고, 바깥 테두리는 자동으로 둘러 그린다(칸마다 정수 배 확대라 선명).
    화면에 안 보이거나(IntersectionObserver) 앱이 가려지면 멈춘다. '동작 줄이기' 설정이면 걷지 않고 서 있기만.
+   v1.9.28(배터리): 초당 30장까지만 움직이고(opts.fps, 0이면 화면 주사율대로), 바뀐 게 없으면(가만히 서 있을 때) 다시 그리지 않는다.
 
    쓰는 법:
      var st = DoryCouple.mount(divEl, { scale: 2, me: '모고도리' });
@@ -277,6 +278,8 @@
     // 고슴도치: 두 사람 중 한 명(owner)을 졸졸 따라다니고, 가끔 혼자 킁킁 돌아다닌다
     var pet = { x: 0, tx: 0, dir: 1, pose: 'idle', frame: 0, ft: 0, jump: 0, vy: 0, busy: 0, ball: 0, owner: 0, side: -1, st: 'follow', stT: rnd0(3, 7), rollA: 0, pause: 0, say: '', sayT: 0, blinkT: 3, blink: 0 };
     var hearts = [], sparks = [];
+    var FPS = opts.fps == null ? 30 : Math.max(0, Number(opts.fps) || 0);   // v1.9.28: 초당 최대 장수(0 = 제한 없음)
+    var lastSig = '', drawn = 0;                                           // v1.9.28: 마지막으로 그린 모습(같으면 건너뜀) · 그린 횟수(점검용)
     var state = { mode: 'wander', modeT: 6, meetX: 0, holdT: 0, alive: true, visible: true, raf: 0, last: 0, placed: false, cycles: 0, talkT: rnd0(3, 6) };
 
     function size() {
@@ -517,6 +520,7 @@
     }
     function draw() {
       if (!ctx) return;
+      drawn++;
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.imageSmoothingEnabled = false;
       ctx.clearRect(0, 0, cw, ch);
@@ -643,15 +647,27 @@
       if (!state.alive) return;
       state.raf = 0;
       if (!state.visible) return;
+      // v1.9.28: 초당 FPS장까지만(120Hz 화면에서도 30장). 2ms 여유는 60Hz 화면에서 한 장 걸러 정확히 30장이 되게.
+      if (FPS && state.last && now - state.last < 1000 / FPS - 2) { state.raf = root.requestAnimationFrame(loop); return; }
       var dt = state.last ? Math.min(0.1, (now - state.last) / 1000) : 0;
       state.last = now;
       update(dt);
-      draw();
+      // v1.9.28: 지난번과 똑같은 모습이면(가만히 서 있음) 그리지 않는다. 하트·반짝이가 떠 있으면 늘 그린다.
+      var sig = drawSig();
+      if (sig === null || sig !== lastSig) { draw(); lastSig = sig; }
       state.raf = root.requestAnimationFrame(loop);
+    }
+    /* v1.9.28: 화면에 보이는 모든 것을 기기 화소 단위로 적은 한 줄 — 같으면 그림도 같다 */
+    function drawSig() {
+      if (hearts.length || sparks.length) return null;
+      var out = [cw, ch, dpr];
+      chars.forEach(function (c) { out.push(Math.round(c.x * dpr), Math.round(c.jump * dpr), c.pose, c.frame, c.blink > 0 ? 1 : 0, lookAt(c), c.holdSide || 0, c.say || '', c.bubSide == null ? '' : c.bubSide); });
+      out.push(Math.round(pet.x * dpr), Math.round(pet.jump * dpr), pet.pose, pet.frame, pet.blink > 0 ? 1 : 0, pet.dir, pet.say || '', pet.bubSide == null ? '' : pet.bubSide);
+      return out.join('|');
     }
     function run() {
       if (!state.alive || state.raf || !root.requestAnimationFrame) return;
-      state.last = 0;
+      state.last = 0; lastSig = '';
       state.raf = root.requestAnimationFrame(loop);
     }
     function pause() { if (state.raf && root.cancelAnimationFrame) root.cancelAnimationFrame(state.raf); state.raf = 0; }
@@ -717,6 +733,7 @@
       },
       setMe: function (v) { me = v || me; },
       state: function () { return { mode: state.mode, chars: chars.map(function (c) { return { who: c.who, act: c.act, x: Math.round(c.x), look: lookAt(c), pose: c.pose, say: c.say, bub: c.bub || null, jump: Math.round(c.jump) }; }), pet: { x: Math.round(pet.x), dir: pet.dir, st: pet.st, frame: pet.frame, pose: pet.pose, owner: chars[pet.owner].who, jump: Math.round(pet.jump), say: pet.say, bub: pet.bub || null }, talk: talkQ.length, talkT: state.talkT, size: { w: MW, h: MH, cw: cw, ch: ch, q: Q, bl: bl, br: br, bt: bt }, hearts: hearts.length, running: !!state.raf, still: still }; },
+      draws: function () { return drawn; }, fps: FPS, // v1.9.28 점검용
       step: function (sec) { var n = Math.ceil(sec / 0.05); for (var i = 0; i < n; i++) update(0.05); draw(); }, // 점검용
       talk: function (lines, first) { chars.concat([pet]).forEach(function (k) { k.say = ''; k.sayT = 0; }); talk(lines || pick(TALKS), 0, first); }, // 점검용: 이야기 바로 시작
       meet: function () { state.mode = 'wander'; state.modeT = 0; state.cycles = 0; chars.forEach(function (c) { c.busy = 0; c.react = ''; }); }, // 점검용: 다음 차례에 만나기
