@@ -2928,7 +2928,7 @@ function checkPhase19() {
   eq('v1.8.30: 말풍선에 ↩(답장) 버튼 없음', msgs[0].querySelector('.msg-reply'), null);
   eq('v1.8.30: 시간은 그대로 남음', !!msgs[0].querySelector('.msg-meta .time'), true);
   eq('v1.8.11: 입력창은 메시지 입력…', byId('noteText').getAttribute('placeholder'), '메시지 입력…');
-  eq('v1.8.11: 전송 버튼', byId('noteForm').querySelector('.btn.send').textContent, '전송');
+  eq('v1.8.11: 전송 버튼(v1.9.34부터 아이콘 · 이름은 aria-label)', byId('noteForm').querySelector('.btn.send').getAttribute('aria-label'), '전송');
   eq('v1.8.11: 사진 버튼은 입력바 안', !!byId('noteForm').querySelector('.chat-composer #notePhotoBtn'), true);
   return __T;
 }

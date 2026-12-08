@@ -971,6 +971,13 @@ ok('if (mine) {\n      var qlen = Math.min(C.quizLen(C.quizAnswer(q)), 12);' in 
 ok('function enterIsNewline()' in app and app.count('if (enterIsNewline()) return;') == 2 and all('enterkeyhint="enter"' in re.search(r'<textarea id="' + _t + '"[^>]*>', html).group(0) for _t in ('noteText', 'noteEditText')), 'v1.9.33 app: 화면 키보드 Enter = 줄바꿈(입력·수정 칸), 물리 키보드만 Enter 전송')
 ok('var NOTE_TEXT_MAX = 1000;' in core and 'it.text = str(raw.text, NOTE_TEXT_MAX).trim();' in core and html.count('maxlength="1000"') >= 2 and 'maxlength="300"' not in re.search(r'<textarea id="noteEditText"[^>]*>', html).group(0), 'v1.9.33: 채팅 글 1000자까지(입력·수정 칸·저장)')
 ok("document.body.classList.toggle('kb-open', kbWatch.open)" in app and 'body.chat-typing.kb-open main { padding-bottom: 8px; }' in _css, 'v1.9.33: 화면 키보드가 떠 있으면 입력줄 아래 홈 막대 여백 없앰')
+# v1.9.34: 채팅 입력줄 — 이모티콘은 선 아이콘, 전송은 아이콘 버튼(이름은 aria-label)
+_stk = re.search(r'<button[^>]*id="stkBtn"[^>]*>(.*?)</button>', html, re.S)
+ok(_stk and '#i-smile' in _stk.group(1) and '😊' not in _stk.group(1), 'v1.9.34 html: 이모티콘 버튼은 선 아이콘(#i-smile)')
+_snd = re.search(r'<button class="btn primary send"[^>]*>(.*?)</button>', html, re.S)
+ok(_snd and '#i-send' in _snd.group(1) and 'aria-label="전송"' in _snd.group(0) and '전송' not in re.sub(r'<[^>]+>', '', _snd.group(1)), 'v1.9.34 html: 전송 버튼은 종이비행기 아이콘 + aria-label')
+ok('<symbol id="i-smile"' in html and '<symbol id="i-send"' in html, 'v1.9.34 html: i-smile·i-send 아이콘 묶음')
+ok('border-radius: 50%' in css[css.find('.chat-composer .btn.send {'):css.find('.chat-composer .btn.send {')+200], 'v1.9.34 css: 전송은 40px 동그란 버튼')
 
 ok('create table if not exists public.push_photos' in sql, 'v1.8.9 schema: push_photos 표')
 ok('alter table public.push_photos enable row level security' in sql, 'v1.8.9 schema: push_photos RLS')
