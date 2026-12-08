@@ -4023,8 +4023,8 @@ function runPhase28() {
   eq('v1.8.16 입력창: 자동완성 띠 방지(data-lpignore)', byId('noteText').getAttribute('data-lpignore'), 'true');
   eq('v1.8.16 입력창: 자동완성 띠 방지(data-1p-ignore)', byId('noteText').getAttribute('data-1p-ignore'), 'true');
   eq('v1.8.16 입력창: 한 줄에서 시작', byId('noteText').getAttribute('rows'), '1');
-  eq('v1.8.16 입력창: 300자 제한 유지', byId('noteText').getAttribute('maxlength'), '300');
-  eq('v1.8.16 입력창: 키보드 전송 키', byId('noteText').getAttribute('enterkeyhint'), 'send');
+  eq('v1.8.16 입력창: 글자 수 제한(v1.9.33부터 1000자)', byId('noteText').getAttribute('maxlength'), '1000');
+  eq('v1.8.16 입력창: 키보드 Enter 키(v1.9.33: 화면 키보드는 줄바꿈)', byId('noteText').getAttribute('enterkeyhint'), 'enter');
   eq('v1.8.16 입력창: placeholder', byId('noteText').getAttribute('placeholder'), '메시지 입력…');
   eq('v1.8.16 폼: autocomplete off', byId('noteForm').getAttribute('autocomplete'), 'off');
   eq('v1.8.16 폼: data-form-type other', byId('noteForm').getAttribute('data-form-type'), 'other');

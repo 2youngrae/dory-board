@@ -520,6 +520,8 @@
      - createdAt·updatedAt: 0보다 큰 유한한 수(서버에 저장된 그 항목인지 확인하는 값).
      - 글도 사진도 없고 지운 표시도 아니면 버린다(빈 쪽지).
      통과하면 정규화된 쪽지 한 건, 아니면 null. */
+  /* v1.9.33: 채팅 한 개의 글자 수 한도(예전 300). 서버는 쪽지 한 개를 16KB까지 받으므로 한글 1000자(약 3KB)도 넉넉하다. */
+  var NOTE_TEXT_MAX = 1000;
   function safeNote(raw) {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
     var id = str(raw.id, 40).trim();
@@ -900,7 +902,8 @@
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
     var answer = quizDecode(raw.a);
     if (!answer || !quizClean(answer)) return null;
-    var out = { a: quizEncode(answer), cat: str(raw.cat, 10).trim(), len: quizLen(answer) };
+    // v1.9.32: 글자 수(len)는 담지 않는다 — 상대에게 힌트가 되지 않게(내 화면에선 정답에서 센다)
+    var out = { a: quizEncode(answer), cat: str(raw.cat, 10).trim() };
     if (!out.cat) delete out.cat;
     var tries = Array.isArray(raw.tries) ? raw.tries : [];
     out.tries = tries.map(function (t) {
@@ -924,9 +927,9 @@
     return normNoteQuiz({ a: quizEncode(answer), cat: cat });
   }
   function quizAnswer(quiz) { return quiz ? quizDecode(quiz.a) : ''; }
+  /* v1.9.32: 상대에게 보이는 힌트는 분류(있을 때)만 — 글자 수는 알려 주지 않는다 */
   function quizHint(quiz) {
-    if (!quiz) return '';
-    return (quiz.cat ? quiz.cat + ' · ' : '') + quiz.len + '글자';
+    return quiz && quiz.cat ? String(quiz.cat) : '';
   }
   /* v1.9.25: 이모티콘 쪽지 — 그림은 stickers.js가 그리고, 쪽지에는 이름('h.love')만 담는다.
      v1.9.29: 고슴도치 h.* 42종 + 예전 'p.roll'(데굴데굴)만 남김. 예전 이름(m.·d.·b.·p.)도 그대로 남겨 두고, 그림이 없으면 화면에서 글로 보인다.
@@ -944,7 +947,8 @@
     var q = normNoteQuiz(quiz);
     if (!q) return '';
     if (q.res) return '🎨 그림 퀴즈 — 정답: ' + quizAnswer(q) + (q.res.gave ? '' : ' (' + q.res.by + ' ' + q.res.n + '번 만에 맞힘)');
-    return '🎨 그림 퀴즈 (' + quizHint(q) + ')';
+    var hint = quizHint(q);
+    return '🎨 그림 퀴즈' + (hint ? ' (' + hint + ')' : '');
   }
   /* 맞히기 한 번 → { quiz: 다음 상태, ok: 맞혔나 } (이미 끝났거나 빈 답이면 null) */
   function quizGuess(quiz, user, guess, now) {
@@ -1102,7 +1106,7 @@
       it.pick = raw.pick === 'a' || raw.pick === 'b' ? raw.pick : '';
     } else {
       it.author = normUser(raw.author);
-      it.text = str(raw.text, 300).trim();
+      it.text = str(raw.text, NOTE_TEXT_MAX).trim(); // v1.9.33: 300자 → 1000자
       // v1.8.19: 반응·답장(인용). 없으면 키를 만들지 않아 예전 저장본과 모양이 같다.
       var rx = normReactions(raw.reactions);
       if (hasReactions(rx)) it.reactions = rx;

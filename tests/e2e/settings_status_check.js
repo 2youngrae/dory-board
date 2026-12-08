@@ -34,6 +34,12 @@ const res = []; const ok = (c, n, x) => { res.push(c); console.log((c ? 'ok   ' 
         ok(/인터넷이나 서버/.test(await pg.textContent('#statusAlert')), scheme + ' 문제: 사람 말 안내');
       }
       ok(await pg.evaluate(() => document.documentElement.scrollWidth <= 390), scheme + ' 가로 넘침 없음');
+      // v1.9.32: 두 칸씩 나란히 — 칸이 화면 밖으로 넘치지 않고, 4개여도 두 줄
+      const lay = await pg.evaluate(() => { const els = [...document.querySelectorAll('#statusRows .st-row')]; const rs = els.map(e => e.getBoundingClientRect()); const card = document.querySelector('.status-card').getBoundingClientRect();
+        return { tops: [...new Set(rs.map(r => Math.round(r.top)))].length, n: els.length, inside: rs.every(r => r.left >= card.left - 0.5 && r.right <= card.right + 0.5), fixIn: [...document.querySelectorAll('#statusRows .st-fix')].every(f => { const a = f.getBoundingClientRect(), p = f.closest('.st-row').getBoundingClientRect(); return a.right <= p.right + 0.5 && a.left >= p.left; }), h: Math.round(document.getElementById('statusSection').getBoundingClientRect().height) }; });
+      console.log('     ', mode, scheme, '상태 한눈에 높이', lay.h + 'px');
+      ok(lay.tops === Math.ceil(lay.n / 2) && lay.inside && lay.fixIn, scheme + ' 상태 칸 두 개씩 나란히(' + lay.n + '개 → ' + lay.tops + '줄)·버튼이 칸 안', JSON.stringify(lay));
+      if (mode === 'ok' && scheme === 'light') await pg.locator('#statusSection').screenshot({ path: OUT + '-status.png' });
       ok(errs.length === 0, scheme + ' 페이지 오류 없음', errs.join(' | '));
       await pg.screenshot({ path: OUT + '-' + mode + '-' + scheme + '.png' });
       await pg.evaluate(() => { const v = document.getElementById('view-settings'); v.scrollTop = 99999; }); await sleep(300);

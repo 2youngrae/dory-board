@@ -47,13 +47,30 @@ const res = []; const ok = (c, n, x) => { res.push(c); console.log((c ? 'ok   ' 
     await pg.tap('#noteText'); for (const h of [150, 300]) await kb(h);
     s = await st();
     ok(s.typing && s.focus && !s.bar, mode + ': 다시 누르면 다시 입력 모드', JSON.stringify(s));
-    // 4) 키보드가 열린 채 보내기를 눌러도(키보드 유지) 입력 모드 그대로
-    await pg.fill('#noteText', '안녕'); await pg.keyboard.press('Enter'); await sleep(300);
+    // v1.9.33: 화면 키보드가 떠 있으면 아래 홈 막대 자리를 비우지 않음(kb-open)
+    const pad = await pg.evaluate(() => ({ cls: document.body.classList.contains('kb-open'), pb: getComputedStyle(document.querySelector('main')).paddingBottom }));
+    ok(pad.cls && pad.pb === '8px', mode + ': 화면 키보드가 떠 있으면 입력줄 아래 여백 8px(홈 막대 자리 안 비움)', JSON.stringify(pad));
+    // v1.9.33: 화면 키보드의 Enter는 줄바꿈(보내지 않음)
+    const n0 = await pg.evaluate(() => CoupleBoardApp._debug.board().notes.length);
+    await pg.fill('#noteText', '안녕'); await pg.keyboard.press('Enter'); await pg.keyboard.type('잘 자'); await sleep(200);
+    const nl = await pg.evaluate(() => ({ v: document.getElementById('noteText').value, n: CoupleBoardApp._debug.board().notes.length }));
+    ok(nl.v === '안녕\n잘 자' && nl.n === n0, mode + ': 화면 키보드 Enter = 줄바꿈(보내지 않음)', JSON.stringify(nl));
+    // 4) 키보드가 열린 채 [전송]을 눌러도(키보드 유지) 입력 모드 그대로 · 줄바꿈 그대로 보내짐
+    await pg.evaluate(() => document.querySelector('#noteForm .btn.send').dispatchEvent(new MouseEvent('click', { bubbles: true }))); await sleep(300);
+    const sentNl = await pg.evaluate(() => CoupleBoardApp._debug.board().notes.slice().sort((a, b) => a.createdAt - b.createdAt).pop().text);
+    ok(sentNl === '안녕\n잘 자', mode + ': [전송]으로 여러 줄 그대로 보냄', JSON.stringify(sentNl));
+    const multi = await pg.evaluate(() => { const b = [...document.querySelectorAll('.msg.mine .bubble .body')].pop(); return b ? b.getClientRects().length + '|' + Math.round(b.getBoundingClientRect().height) + '|' + getComputedStyle(b).whiteSpace : ''; });
+    ok(/pre-wrap$/.test(multi) && Number(multi.split('|')[1]) > 30, mode + ': 말풍선에서도 두 줄로 보임', multi);
     s = await st();
     ok(s.typing && !s.bar, mode + ': 보내도 키보드가 있으면 그대로', JSON.stringify(s));
     await kb(0);
     s = await st();
     ok(!s.typing && s.bar, mode + ': 그 뒤 키보드를 내리면 탭바 복귀', JSON.stringify(s));
+    ok(!(await pg.evaluate(() => document.body.classList.contains('kb-open'))), mode + ': 키보드가 내려가면 kb-open 풀림');
+    // v1.9.33: 물리 키보드(화면 키보드 없음) — Shift+Enter 줄바꿈, Enter 전송
+    await pg.fill('#noteText', '물리'); await pg.keyboard.press('Shift+Enter'); await pg.keyboard.type('키보드'); await pg.keyboard.press('Enter'); await sleep(300);
+    const phys = await pg.evaluate(() => ({ v: document.getElementById('noteText').value, t: CoupleBoardApp._debug.board().notes.slice().sort((a, b) => a.createdAt - b.createdAt).pop().text }));
+    ok(phys.v === '' && phys.t === '물리\n키보드', mode + ': 물리 키보드 Shift+Enter 줄바꿈 · Enter 전송', JSON.stringify(phys));
     ok(errs.length === 0, mode + ': 페이지 오류 없음', errs.join(' | '));
     await ctx.close();
   }

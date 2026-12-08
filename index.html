@@ -15,7 +15,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="도리 보드">
-<link rel="stylesheet" href="styles.css?v=148">
+<link rel="stylesheet" href="styles.css?v=150">
 </head>
 <body>
 <!-- v1.8.76: 아이콘(Lucide, ISC 라이선스 — lucide.dev). 쓰는 것만 넣었다. <svg class="i"><use href="#i-이름"/></svg>로 쓴다. -->
@@ -104,11 +104,14 @@
         <h2 id="h-today"><span class="h-emoji" id="todayEmoji" aria-hidden="true">☀️</span>오늘</h2>
         <button type="button" class="icon-btn today-gear" id="todaySettings" data-tab="settings" aria-selected="false" aria-label="설정"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-settings"/></svg></button>
       </div>
+      <!-- v1.9.32: 캐릭터는 왼쪽, 글은 오른쪽 — 무대 높이를 글에 맞춰 줄임 -->
       <div class="today-hero card" id="todayHero">
         <div class="couple-stage couple-stage-today" id="coupleToday" aria-hidden="true"></div>
-        <p class="today-names" id="todayNames">모고도리 ♥ 도리</p>
-        <p class="today-days" id="todayDays"></p>
-        <div class="today-wx" id="todayWx" hidden></div>
+        <div class="today-hero-text">
+          <p class="today-names" id="todayNames">모고도리 ♥ 도리</p>
+          <p class="today-days" id="todayDays"></p>
+          <div class="today-wx" id="todayWx" hidden></div>
+        </div>
       </div>
       <div class="today-two" id="todayTwo"></div>
       <div class="card today-card" id="todayQa"></div>
@@ -375,7 +378,7 @@
             <button type="button" class="icon-btn note-edit-close" id="noteEditCancel" aria-label="수정 취소">×</button>
           </div>
           <div class="note-edit-row">
-            <textarea id="noteEditText" name="search_chat_edit" rows="1" maxlength="300" autocomplete="off" data-lpignore="true" data-1p-ignore="true" enterkeyhint="done" aria-label="메시지 수정" placeholder="메시지 입력…"></textarea>
+            <textarea id="noteEditText" name="search_chat_edit" rows="1" maxlength="1000" autocomplete="off" data-lpignore="true" data-1p-ignore="true" enterkeyhint="enter" aria-label="메시지 수정" placeholder="메시지 입력…"></textarea>
             <button type="button" class="btn primary note-edit-save" id="noteEditSave">저장</button>
           </div>
         </div>
@@ -396,7 +399,7 @@
           <!-- v1.8.16: input → textarea(한 줄에서 시작해 두 줄까지 늘어남 · Enter는 전송)
                v1.9.3: 아이폰 사파리가 여러 줄 입력칸을 주소칸으로 보고 '자동 완성 연락처'(집·직장 주소)를 띄우지 않게
                name에 search를 넣는다(사파리는 autocomplete="off"를 무시하지만 이름에 search가 있는 칸은 연락처 자동 완성에서 뺀다). -->
-          <textarea id="noteText" name="search_chat_msg" rows="1" maxlength="300" autocomplete="off" data-lpignore="true" data-1p-ignore="true" enterkeyhint="send" aria-label="메시지" placeholder="메시지 입력…"></textarea>
+          <textarea id="noteText" name="search_chat_msg" rows="1" maxlength="1000" autocomplete="off" data-lpignore="true" data-1p-ignore="true" enterkeyhint="enter" aria-label="메시지" placeholder="메시지 입력…"></textarea>
           <!-- v1.9.25: 이모티콘 판 열기 -->
           <button type="button" class="icon-btn stk-btn" id="stkBtn" aria-controls="stkPanel" aria-expanded="false" aria-label="이모티콘">😊</button>
           <button class="btn primary send" type="submit">전송</button>
@@ -635,7 +638,7 @@
             <b>안드로이드(크롬)</b>: ⋮ → <b>앱 설치</b> · <b>홈 화면에 추가</b><br>
             <b>삼성 인터넷</b>: ≡ 메뉴 → <b>현재 페이지 추가</b> → <b>홈 화면</b>
           </p>
-          <p class="note-text">도리 보드 <span id="appVersionNote">v1.9.31</span> · 오프라인에서도 열립니다.</p>
+          <p class="note-text">도리 보드 <span id="appVersionNote">v1.9.33</span> · 오프라인에서도 열립니다.</p>
         </div>
       </div>
 
@@ -645,7 +648,7 @@
         <div class="card">
           <div class="version-line">
             <span class="version-who" id="myVersionLabel">내 버전 (모고도리):</span>
-            <span class="version-val" id="myVersionValue">v1.9.31</span>
+            <span class="version-val" id="myVersionValue">v1.9.33</span>
           </div>
           <div class="version-line">
             <span class="version-who" id="peerVersionLabel">상대 버전 (도리):</span>
@@ -832,11 +835,11 @@
   </div>
 </div>
 
-<script src="core.js?v=148"></script>
-<script src="games.js?v=148"></script>
-<script src="couple.js?v=148"></script>
-<script src="stickers.js?v=148"></script>
-<script src="picker.js?v=148"></script>
-<script src="app.js?v=148"></script>
+<script src="core.js?v=150"></script>
+<script src="games.js?v=150"></script>
+<script src="couple.js?v=150"></script>
+<script src="stickers.js?v=150"></script>
+<script src="picker.js?v=150"></script>
+<script src="app.js?v=150"></script>
 </body>
 </html>

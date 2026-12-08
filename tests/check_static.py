@@ -961,6 +961,17 @@ ok('function scrollToNoteSoon(id)' in app and 'var ANCHOR_WAIT_MS = 10000;' in a
 _kbfn = app.split('function keyboardClosedWhileTyping()')[1].split('function setChatTyping(')[0]
 ok('.blur()' not in _kbfn and 'setChatTyping(false);' in _kbfn and 'setChatTyping(true); return false;' in _kbfn, 'v1.9.31 app: 키보드가 내려가면 탭바만 되돌리고 입력칸은 그대로 · 다시 올라오면 입력 모드')
 
+# v1.9.32: 오늘 무대 가로 배치 · 상태 한눈에 두 칸씩 · 그림 퀴즈 글자 수 감춤 (today_check · settings_status_check · quiz_check)
+ok('<div class="today-hero-text">' in html and html.index('id="coupleToday"') < html.index('class="today-hero-text"') < html.index('id="todayDays"') and '.today-hero-text {' in _css and 'flex-direction: row;' in _css.split('.today-hero {')[1].split('}')[0], 'v1.9.32: 오늘 무대 — 캐릭터 왼쪽 · 글 오른쪽')
+ok('#statusRows { display: grid; grid-template-columns: 1fr 1fr;' in _css and 'grid-template-areas: "dot k fix" "v v v";' in _css, 'v1.9.32 css: 상태 한눈에 두 칸씩 나란히')
+ok("return quiz && quiz.cat ? String(quiz.cat) : '';" in core and 'len: quizLen(answer)' not in core and "'글자'" not in core.split('function quizHint(')[1].split('}')[0], 'v1.9.32 core: 그림 퀴즈 힌트는 분류만(글자 수 없음·쪽지에도 안 담음)')
+ok('if (mine) {\n      var qlen = Math.min(C.quizLen(C.quizAnswer(q)), 12);' in app, 'v1.9.32 app: 글자 칸은 낸 사람 화면에만')
+
+# v1.9.33: 화면 키보드 Enter는 줄바꿈 · 키보드가 떠 있으면 홈 막대 자리 안 비움 (tests/e2e/keyboard_back_check.js)
+ok('function enterIsNewline()' in app and app.count('if (enterIsNewline()) return;') == 2 and all('enterkeyhint="enter"' in re.search(r'<textarea id="' + _t + '"[^>]*>', html).group(0) for _t in ('noteText', 'noteEditText')), 'v1.9.33 app: 화면 키보드 Enter = 줄바꿈(입력·수정 칸), 물리 키보드만 Enter 전송')
+ok('var NOTE_TEXT_MAX = 1000;' in core and 'it.text = str(raw.text, NOTE_TEXT_MAX).trim();' in core and html.count('maxlength="1000"') >= 2 and 'maxlength="300"' not in re.search(r'<textarea id="noteEditText"[^>]*>', html).group(0), 'v1.9.33: 채팅 글 1000자까지(입력·수정 칸·저장)')
+ok("document.body.classList.toggle('kb-open', kbWatch.open)" in app and 'body.chat-typing.kb-open main { padding-bottom: 8px; }' in _css, 'v1.9.33: 화면 키보드가 떠 있으면 입력줄 아래 홈 막대 여백 없앰')
+
 ok('create table if not exists public.push_photos' in sql, 'v1.8.9 schema: push_photos 표')
 ok('alter table public.push_photos enable row level security' in sql, 'v1.8.9 schema: push_photos RLS')
 ok('revoke all on public.push_photos from anon, authenticated' in sql, 'v1.8.9 schema: anon/authenticated 차단')
@@ -1096,7 +1107,7 @@ ok('role="log"' in notes_view, 'v1.8.11: 대화 목록은 log(새 쪽지 알림)
 ok('class="chat-form"' in notes_view and 'chat-composer' in notes_view, 'v1.8.11: 입력바(chat-composer)')
 ok('placeholder="메시지 입력…"' in notes_view, 'v1.8.11: 입력 안내 메시지 입력…')
 ok('class="btn primary send"' in notes_view, 'v1.8.11: 전송 버튼')
-ok('enterkeyhint="send"' in notes_view, 'v1.8.11: 키보드 전송 키')
+ok('enterkeyhint="enter"' in notes_view, 'v1.8.11: 키보드 Enter 키(v1.9.33: 화면 키보드는 줄바꿈 — 전송 키 아님)')
 ok("function chatDayLabel(" in app and "년 '" in app and "요일'" in app, 'v1.8.11: 날짜 구분선(2026년 11월 30일 월요일)')
 ok('function chatTime(' in app and "'오전 ' :" in app and "'오후 '" in app, 'v1.8.11: 시간은 오전/오후 H:MM')
 ok("className: 'chat-day'" in app, 'v1.8.11: 날짜 구분선 요소')
@@ -1391,9 +1402,9 @@ ok('10-10)' in _README and 'v1.8.15' in _README, 'v1.8.15: README 기록')
 # --- v1.8.16: 키보드 공간·입력창 개선 ---
 _note_tag = re.search(r'<textarea id="noteText"[^>]*>', html).group(0)
 ok(bool(_note_tag), 'v1.8.16 html: 쪽지 입력칸은 textarea')
-for _attr, _val in [('rows', '1'), ('maxlength', '300'), ('autocomplete', 'off'),
+for _attr, _val in [('rows', '1'), ('maxlength', '1000'), ('autocomplete', 'off'),
                     ('data-lpignore', 'true'), ('data-1p-ignore', 'true'),
-                    ('enterkeyhint', 'send'), ('placeholder', '메시지 입력…'), ('aria-label', '메시지')]:
+                    ('enterkeyhint', 'enter'), ('placeholder', '메시지 입력…'), ('aria-label', '메시지')]:
     ok(f'{_attr}="{_val}"' in _note_tag, f'v1.8.16 html: textarea {_attr}="{_val}"')
 ok('required' not in _note_tag, 'v1.8.16 html: textarea required 없음')
 _note_form_tag = re.search(r'<form class="chat-form" id="noteForm"[^>]*>', html).group(0)

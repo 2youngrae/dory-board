@@ -1305,6 +1305,7 @@ check('오늘: 탭 별명 home', run("CoupleBoardCore.normTab('home')"), 'today'
 # v1.9.25: 이모티콘 쪽지
 check('이모티콘: 이름만 담음', run("CoupleBoardCore.normalizeBoard({ notes: [{ id: 's', author: '도리', text: '[이모티콘] 사랑해', stk: 'b.love', createdAt: 1, updatedAt: 1 }] }).notes[0].stk"), 'b.love')
 check('이모티콘: 모양이 다르면 버림', run("JSON.stringify(CoupleBoardCore.normalizeBoard({ notes: [{ id: 'a', author: '도리', text: 'x', stk: '../x' }, { id: 'b', author: '도리', text: 'x', stk: 'q.love' }, { id: 'c', author: '도리', text: 'x', stk: 'd.LOVE' }, { id: 'e', author: '도리', text: 'x', stk: 5 }] }).notes.map(function (n) { return 'stk' in n; }))"), '[false,false,false,false]')
+check('채팅 글: 1000자까지 보관(v1.9.33, 예전 300자)', run("(function(){ var t = new Array(1201).join('가'); var n = CoupleBoardCore.normalizeBoard({ notes: [{ id: 'L', author: '도리', text: t, createdAt: 1, updatedAt: 1 }] }).notes[0]; var s = CoupleBoardCore.safeNote({ id: 'L', author: '도리', text: t, createdAt: 1, updatedAt: 1 }); return n.text.length + '|' + s.text.length; })()"), '1000|1000')
 check('이모티콘: 고슴도치 h.* (v1.9.29)', run("CoupleBoardCore.normalizeBoard({ notes: [{ id: 's', author: '도리', text: '[이모티콘] 사랑해', stk: 'h.love', createdAt: 1, updatedAt: 1 }] }).notes[0].stk"), 'h.love')
 check('이모티콘: 없으면 키 없음', run("'stk' in CoupleBoardCore.normalizeBoard({ notes: [{ id: 'a', author: '도리', text: 'x' }] }).notes[0]"), False)
 check('이모티콘: 예전 앱용 글', run("CoupleBoardCore.stickerNoteText('  사랑해 ') + '|' + CoupleBoardCore.stickerNoteText('')"), '[이모티콘] 사랑해|[이모티콘]')

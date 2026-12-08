@@ -69,15 +69,20 @@ const res = []; const ok = (c, n, x) => { res.push(c); console.log((c ? 'ok   ' 
     await A.pg.click('#drawSend'); await sleep(600);
     ok(!(await A.pg.evaluate(() => CoupleBoardApp._debug.quiz.isOpen())) && (await A.pg.evaluate(() => CoupleBoardApp._debug.quiz.back().length)) === 0, scheme + ' 보내면 시트 닫힘(뒤로 가기 칸도 걷음)');
     const sent = await A.pg.evaluate(() => { const n = CoupleBoardApp._debug.board().notes.filter(x => x.quiz)[0]; return n; });
-    ok(sent && /^data:image\/jpeg;base64,/.test(sent.photo) && sent.text === '🎨 그림 퀴즈 (3글자)' && sent.quiz.len === 3 && JSON.stringify(sent).indexOf('붕어빵') < 0, scheme + ' 쪽지: 그림 + 감춘 정답 + 예전 앱용 글', sent && sent.text);
+    ok(sent && /^data:image\/jpeg;base64,/.test(sent.photo) && sent.text === '🎨 그림 퀴즈' && !('len' in sent.quiz) && JSON.stringify(sent).indexOf('붕어빵') < 0, scheme + ' 쪽지: 그림 + 감춘 정답 + 예전 앱용 글(v1.9.32: 글자 수 없음)', sent && sent.text);
     const mine = await A.pg.evaluate(() => { const m = document.querySelector('.msg.mine .msg-quiz'); return m && { t: m.textContent, img: !!m.querySelector('img'), slots: m.querySelectorAll('.msg-quiz-slots i').length, input: !!m.querySelector('input') }; });
     ok(mine && mine.img && mine.slots === 3 && mine.t.indexOf('정답 붕어빵') >= 0 && !mine.input, scheme + ' 내 말풍선: 그림·글자 칸·정답(나만)·맞히기 칸 없음', mine && mine.t);
     await A.pg.screenshot({ path: OUT + '-' + scheme + '-mine.png' });
     // 도리 폰으로 전달(실시간 쪽지)
     await B.pg.evaluate(() => { location.hash = '#tab=notes'; }); await sleep(400);
     await B.pg.evaluate(item => CoupleBoardApp._debug.quiz.recv({ event: 'note', payload: { user: '모고도리', item: item, sentAt: Date.now() } }), sent); await sleep(400);
-    const th = await B.pg.evaluate(() => { const m = document.querySelector('.msg.theirs .msg-quiz'); return m && { t: m.textContent, input: !!m.querySelector('.msg-quiz-guess input') }; });
-    ok(th && th.input && th.t.indexOf('🎨 모고도리의 그림 퀴즈') >= 0 && th.t.indexOf('3글자') >= 0 && th.t.indexOf('붕어빵') < 0, scheme + ' 도리: 그림 + 글자 수 + 맞히기 칸(정답 안 보임)', th && th.t);
+    const th = await B.pg.evaluate(() => { const m = document.querySelector('.msg.theirs .msg-quiz'); return m && { t: m.textContent, input: !!m.querySelector('.msg-quiz-guess input'), slots: m.querySelectorAll('.msg-quiz-slots i').length, aria: [...m.querySelectorAll('[aria-label]')].map(e => e.getAttribute('aria-label')).join('|') }; });
+    ok(th && th.input && th.t.indexOf('🎨 모고도리의 그림 퀴즈') >= 0 && th.t.indexOf('붕어빵') < 0, scheme + ' 도리: 그림 + 맞히기 칸(정답 안 보임)', th && th.t);
+    ok(th && th.slots === 0 && !/글자/.test(th.t) && !/글자/.test(th.aria), scheme + ' 도리: 글자 수(글·글자 칸) 안 보임(v1.9.32)', th && JSON.stringify(th));
+    const qp = await B.pg.evaluate(it => CoupleBoardApp._debug.stickers.push(it), sent);
+    ok(qp && qp.body === '맞혀 봐요!' && !/글자/.test(qp.body), scheme + ' 알림에도 글자 수 없음', qp && qp.body);
+    const qpc = await B.pg.evaluate(it => CoupleBoardApp._debug.stickers.push(Object.assign({}, it, { quiz: Object.assign({}, it.quiz, { cat: '음식' }) })), sent);
+    ok(qpc && qpc.body === '음식 — 맞혀 봐요!', scheme + ' 분류가 있으면 분류만 알림', qpc && qpc.body);
     await B.pg.fill('.msg-quiz-guess input', '호떡'); await B.pg.click('.msg-quiz-guess button'); await sleep(400);
     const miss = await B.pg.evaluate(() => ({ m: (document.querySelector('.msg-quiz-miss') || {}).textContent, focus: document.activeElement && document.activeElement.closest && !!document.activeElement.closest('.msg-quiz-guess') }));
     ok(miss.m === '땡! 호떡 아님 (1번째)', scheme + ' 틀리면 땡! (1번째)', JSON.stringify(miss));
@@ -106,7 +111,7 @@ const res = []; const ok = (c, n, x) => { res.push(c); console.log((c ? 'ok   ' 
     await A.pg.mouse.move(cx, cy); await A.pg.mouse.down(); await A.pg.mouse.move(cx + 60, cy + 30, { steps: 5 }); await A.pg.mouse.up();
     await A.pg.click('#drawSend'); await sleep(500);
     const q2 = await A.pg.evaluate(() => CoupleBoardApp._debug.board().notes.filter(x => x.quiz && !x.quiz.res)[0]);
-    ok(q2 && q2.quiz.cat && q2.text.indexOf(q2.quiz.cat + ' · ') >= 0, scheme + ' 추천 제시어로 낸 퀴즈는 분류 힌트', q2 && q2.text);
+    ok(q2 && q2.quiz.cat && q2.text === '🎨 그림 퀴즈 (' + q2.quiz.cat + ')' && !('len' in q2.quiz), scheme + ' 추천 제시어로 낸 퀴즈는 분류 힌트만(글자 수 없음)', q2 && q2.text);
     await B.pg.evaluate(item => CoupleBoardApp._debug.quiz.recv({ event: 'note', payload: { user: '모고도리', item: item, sentAt: Date.now() } }), q2); await sleep(400);
     await B.pg.click('.msg-quiz-give'); await sleep(400);
     const gave = await B.pg.evaluate(() => [...document.querySelectorAll('.msg-quiz-solved.gave')].map(x => x.textContent).join('|'));

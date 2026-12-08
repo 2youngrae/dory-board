@@ -25,7 +25,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.9.31';
+  var APP_VERSION = 'v1.9.33';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -4357,9 +4357,13 @@
     var tries = q.tries || [];
     var body = [
       h('div', { className: 'msg-quiz-t', text: '🎨 ' + (mine ? '내' : it.author + '의') + ' 그림 퀴즈' }),
-      h('div', { className: 'msg-quiz-s', text: C.quizHint(q) }),
-      h('div', { className: 'msg-quiz-slots', attrs: { 'aria-label': q.len + '글자' } }, Array.apply(null, Array(Math.min(q.len, 12))).map(function () { return h('i'); }))
+      C.quizHint(q) ? h('div', { className: 'msg-quiz-s', text: C.quizHint(q) }) : null
     ];
+    // v1.9.32: 글자 칸(□□□)은 낸 사람 화면에만 — 상대에게는 글자 수를 알려 주지 않는다
+    if (mine) {
+      var qlen = Math.min(C.quizLen(C.quizAnswer(q)), 12);
+      body.push(h('div', { className: 'msg-quiz-slots', attrs: { 'aria-label': qlen + '글자' } }, Array.apply(null, Array(qlen)).map(function () { return h('i'); })));
+    }
     var last = tries[tries.length - 1];
     if (mine) {
       body.push(h('div', { className: 'msg-quiz-ans', text: '정답 ' + C.quizAnswer(q) + ' · ' + (OTHER[cfg.user] || '상대') + '에겐 안 보여요' }));
@@ -6276,6 +6280,8 @@
     if (h > kbWatch.base) kbWatch.base = h;
     var wasOpen = kbWatch.open;
     kbWatch.open = (kbWatch.base - h) > VV_KEYBOARD_MIN;
+    // v1.9.33: 화면 키보드가 떠 있는 동안 표시 — 아이폰 아래 홈 막대 자리(safe area)를 비우지 않게(CSS)
+    if (wasOpen !== kbWatch.open && document.body && document.body.classList) document.body.classList.toggle('kb-open', kbWatch.open);
     var a = document.activeElement;
     var inChat = !!a && (a === $id('noteText') || a === $id('noteEditText'));
     // v1.9.31: 입력칸에 커서가 남은 채 키보드가 다시 올라오면(다시 누름) 입력 모드로 되돌린다
@@ -6287,6 +6293,17 @@
     if (typingTimer) { clearTimeout(typingTimer); typingTimer = 0; }
     setChatTyping(false);
     return true;
+  }
+
+  /* v1.9.33: 지금 Enter가 줄바꿈이어야 하나 — 화면 키보드가 떠 있으면(보이는 높이가 키보드만큼 줄었으면) 그렇다.
+     보이는 높이를 못 재는 브라우저는 손가락 화면(pointer: coarse)이면 화면 키보드로 본다. */
+  function enterIsNewline() {
+    var vv = root.visualViewport;
+    if (vv && kbWatch.base) {
+      var hh = Number(vv.height) || 0;
+      if (hh) return (kbWatch.base - hh) > VV_KEYBOARD_MIN;
+    }
+    try { return !!(root.matchMedia && root.matchMedia('(pointer: coarse)').matches); } catch (e) { return false; }
   }
 
   function setChatTyping(on) {
@@ -12460,9 +12477,9 @@
       base.url = noteUrl(item.id);
       return base;
     }
-    if (item.quiz) { // v1.9.22: 그림 퀴즈 — '🎨 모고도리 · 그림 퀴즈' / '음식 · 3글자 — 맞혀 봐요!'
+    if (item.quiz) { // v1.9.22: 그림 퀴즈 — '🎨 모고도리 · 그림 퀴즈' / '음식 — 맞혀 봐요!'(v1.9.32: 글자 수는 빼고)
       base.title = '🎨 ' + who + ' · 그림 퀴즈';
-      base.body = C.quizHint(item.quiz) + ' — 맞혀 봐요!';
+      base.body = (C.quizHint(item.quiz) ? C.quizHint(item.quiz) + ' — ' : '') + '맞혀 봐요!'; // v1.9.32: 글자 수 없이
       base.url = noteUrl(item.id);
       return base;
     }
@@ -13375,9 +13392,9 @@
     var tg = C.togetherSince(visible(board.anniversaries), t);
     if (tg) {
       box.className = 'today-days';
+      // v1.9.32: 오른쪽 좁은 칸에 두 줄로 — '함께한 지' / '1,012일째'(크게). 글 내용은 그대로
       box.appendChild(document.createTextNode('함께한 지 '));
-      box.appendChild(h('em', { text: tg.days.toLocaleString('ko-KR') }));
-      box.appendChild(document.createTextNode('일째'));
+      box.appendChild(h('span', { className: 'td-big' }, [h('em', { text: tg.days.toLocaleString('ko-KR') }), document.createTextNode('일째')]));
       box.setAttribute('title', tg.title + ' ' + tg.date + '부터');
     } else {
       box.className = 'today-days hint';
@@ -14475,9 +14492,12 @@
 
     // v1.8.16: textarea라 Enter가 줄바꿈이 된다 → 조합 중이 아닐 때 Enter는 전송.
     //   Shift+Enter는 줄바꿈으로 남기고, 한글 조합 중(e.isComposing·keyCode 229)은 건드리지 않는다.
+    // v1.9.33: 화면 키보드(폰 자판)의 Enter는 줄바꿈 — 보내기는 [전송] 버튼으로(카톡처럼).
+    //   물리 키보드(화면 키보드가 안 떠 있음)일 때만 Enter = 전송, Shift+Enter = 줄바꿈.
     $id('noteText').addEventListener('keydown', function (e) {
       if (!e || e.key !== 'Enter') return;
       if (e.shiftKey || e.isComposing || e.keyCode === 229) return;
+      if (enterIsNewline()) return;
       if (e.preventDefault) e.preventDefault();
       submitNote();
     });
@@ -14521,6 +14541,7 @@
         }
         if (e.key !== 'Enter') return;
         if (e.shiftKey || e.isComposing || e.keyCode === 229) return;
+        if (enterIsNewline()) return; // v1.9.33: 화면 키보드면 줄바꿈(저장은 ✓ 버튼)
         if (e.preventDefault) e.preventDefault();
         saveNoteEdit();
       });

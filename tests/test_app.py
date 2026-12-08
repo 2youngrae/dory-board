@@ -742,6 +742,8 @@ collect('JSON.stringify(runPhase194())', c194)
 # v1.9.29: 채팅 이모티콘을 고슴도치 42종(그림 한 장 stickers-hog1.webp · 몸과 장식이 따로 움직임)으로 교체 (tests/e2e/sticker_check.js).
 # v1.9.30: 이모티콘 판 스크롤 지킴 · 알림으로 연 쪽지가 아직 없으면 잠깐 기다렸다가 이동 (tests/e2e/sticker_check.js).
 # v1.9.31: 폰에 물리 키보드를 이었을 때 화면 키보드가 내려가도 입력칸을 놓지 않음 (tests/e2e/keyboard_back_check.js).
+# v1.9.32: 오늘 무대 가로 배치 · 상태 한눈에 두 칸씩 · 그림 퀴즈 글자 수 감춤 (tests/e2e/today_check.js · settings_status_check.js · quiz_check.js).
+# v1.9.33: 화면 키보드 Enter는 줄바꿈(물리 키보드만 Enter 전송) · 키보드가 떠 있으면 홈 막대 여백 없앰 (tests/e2e/keyboard_back_check.js).
 # v1.9.10: 상대 '입력 중' 말풍선 떨림 없애기(입력 그침 0.8초 유예·부드럽게 자라고 접힘·다시 그릴 때 깜빡임 없음).
 # v1.9.9: 고슴도치를 세밀한 도트로 다시 그림(tests/e2e/couple_check.js).
 # v1.9.8: 도트 캐릭터가 늘 상대 쪽을 봄·고슴도치 펫(tests/e2e/couple_check.js).
