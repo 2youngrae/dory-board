@@ -1,5 +1,5 @@
 const { chromium } = require('playwright'); const http = require('http'), fs = require('fs'), path = require('path');
-// 키보드가 열린 채 '뒤로 가기'로 키보드만 내렸을 때 하단 탭바가 돌아오는지(v1.9.11)
+// 키보드가 열린 채 '뒤로 가기'로 키보드만 내렸을 때 하단 탭바가 돌아오는지(v1.9.11) · 물리 키보드로 계속 입력되는지(v1.9.31)
 // 안드로이드는 이때 입력칸 포커스가 그대로라 blur가 오지 않는다 → 보이는 높이(visualViewport)를 흉내 내어 점검.
 // node tests/e2e/keyboard_back_check.js <저장소> <스크린샷 경로 앞부분>
 const ROOT = process.argv[2], OUT = process.argv[3];
@@ -33,9 +33,17 @@ const res = []; const ok = (c, n, x) => { res.push(c); console.log((c ? 'ok   ' 
     // 2) 뒤로 가기로 키보드만 내림(포커스는 그대로 = blur 없음)
     for (const h of [200, 80, 0]) await kb(h);
     s = await st();
-    ok(!s.typing && !s.focus && s.bar, mode + ': 키보드만 내려가도 탭바가 다시 보임', JSON.stringify(s));
+    ok(!s.typing && s.focus && s.bar, mode + ': 키보드만 내려가도 탭바가 다시 보임(입력칸 커서는 그대로 — v1.9.31)', JSON.stringify(s));
     if (mode === 'visual') await pg.screenshot({ path: OUT + '-after.png' });
-    // 3) 다시 입력칸을 누르면 또 입력 모드
+    // 2-1) v1.9.31: 물리 키보드 — 화면 키보드가 떴다가 저절로 내려가도 친 글자가 입력칸에 들어간다
+    await pg.keyboard.type('물리키보드');
+    s = await st();
+    const typed = await pg.evaluate(() => document.getElementById('noteText').value);
+    ok(typed === '물리키보드' && s.focus, mode + ': 키보드가 내려간 뒤에도 물리 키보드로 친 글자가 들어감', JSON.stringify([typed, s]));
+    await pg.keyboard.press('Enter'); await sleep(300);
+    const lastTxt = await pg.evaluate(() => CoupleBoardApp._debug.board().notes.slice().sort((a, b) => a.createdAt - b.createdAt).pop().text);
+    ok(lastTxt === '물리키보드' && (await pg.evaluate(() => document.getElementById('noteText').value)) === '', mode + ': 물리 키보드 Enter로 전송', lastTxt);
+    // 3) 다시 입력칸을 누르면 또 입력 모드(커서가 남아 있어도 키보드가 올라오면)
     await pg.tap('#noteText'); for (const h of [150, 300]) await kb(h);
     s = await st();
     ok(s.typing && s.focus && !s.bar, mode + ': 다시 누르면 다시 입력 모드', JSON.stringify(s));

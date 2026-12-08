@@ -957,6 +957,10 @@ ok('image-rendering: pixelated' not in _css.split('.msg-sticker {')[1].split('}'
 ok('var keepTop = (oldGrid && stk.painted === cur.key) ? oldGrid.scrollTop : 0;' in app and 'paintStickerPreview(); stkMarkSel(); }' in app, 'v1.9.30 app: 미리 보기를 닫거나 보내도 이모티콘 판 스크롤 그대로')
 ok('function scrollToNoteSoon(id)' in app and 'var ANCHOR_WAIT_MS = 10000;' in app and 'if (anchor) scrollToNoteSoon(anchor);' in app and 'if (anchorId) scrollToNoteSoon(anchorId);' in app, 'v1.9.30 app: 알림으로 연 쪽지는 도착할 때까지(최대 10초) 기다렸다가 이동')
 
+# v1.9.31: 물리 키보드 — 화면 키보드가 내려가도 입력칸을 놓지 않음 (tests/e2e/keyboard_back_check.js)
+_kbfn = app.split('function keyboardClosedWhileTyping()')[1].split('function setChatTyping(')[0]
+ok('.blur()' not in _kbfn and 'setChatTyping(false);' in _kbfn and 'setChatTyping(true); return false;' in _kbfn, 'v1.9.31 app: 키보드가 내려가면 탭바만 되돌리고 입력칸은 그대로 · 다시 올라오면 입력 모드')
+
 ok('create table if not exists public.push_photos' in sql, 'v1.8.9 schema: push_photos 표')
 ok('alter table public.push_photos enable row level security' in sql, 'v1.8.9 schema: push_photos RLS')
 ok('revoke all on public.push_photos from anon, authenticated' in sql, 'v1.8.9 schema: anon/authenticated 차단')
