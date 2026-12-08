@@ -953,6 +953,10 @@ ok("'h.' + d[0]" in _sjs and "{ id: 'p.roll', name: 'roll', text: '데굴데굴'
 ok("{ key: 'h', label: '🦔', aria: '고슴도치', ids: all }" in app and 'function stkCode' not in app and 'function stickersReady() { return !!root.DoryStickers; }' in app, 'v1.9.29 app: 판 탭은 최근·🦔 두 개')
 ok('image-rendering: pixelated' not in _css.split('.msg-sticker {')[1].split('}')[0], 'v1.9.29 css: 이모티콘은 부드럽게(도트 렌더링 아님)')
 
+# v1.9.30: 이모티콘 판 스크롤 지킴 · 알림으로 연 쪽지가 아직 없으면 잠깐 기다림 (tests/e2e/sticker_check.js)
+ok('var keepTop = (oldGrid && stk.painted === cur.key) ? oldGrid.scrollTop : 0;' in app and 'paintStickerPreview(); stkMarkSel(); }' in app, 'v1.9.30 app: 미리 보기를 닫거나 보내도 이모티콘 판 스크롤 그대로')
+ok('function scrollToNoteSoon(id)' in app and 'var ANCHOR_WAIT_MS = 10000;' in app and 'if (anchor) scrollToNoteSoon(anchor);' in app and 'if (anchorId) scrollToNoteSoon(anchorId);' in app, 'v1.9.30 app: 알림으로 연 쪽지는 도착할 때까지(최대 10초) 기다렸다가 이동')
+
 ok('create table if not exists public.push_photos' in sql, 'v1.8.9 schema: push_photos 표')
 ok('alter table public.push_photos enable row level security' in sql, 'v1.8.9 schema: push_photos RLS')
 ok('revoke all on public.push_photos from anon, authenticated' in sql, 'v1.8.9 schema: anon/authenticated 차단')
@@ -1664,7 +1668,7 @@ for _needle, _label in [
     ("return s ? './#tab=notes&n=' + s : './#tab=notes';", '쪽지 주소 형식(v1.8.20: id 없으면 #tab=notes)'),
     ('var anchor = noteAnchorId(h);', 'hashchange에서 쪽지 id'),
     ('var anchorId = noteAnchorId(location.hash);', '시작할 때 쪽지 id'),
-    ('if (anchorId) scrollToNote(anchorId);', '시작할 때 그 쪽지로'),
+    ('if (anchorId) scrollToNoteSoon(anchorId);', '시작할 때 그 쪽지로(v1.9.30: 도착 기다림)'),
     ("attrs: { 'data-note-id': it.id }", '쪽지마다 id를 DOM에'),
     ('var chatKeepScroll = false;', '다시 그릴 때 대화 위치 유지'),
     ('if (!chatKeepScroll) scrollChatToEnd();', '위치 유지 규칙 적용'),
@@ -1952,7 +1956,7 @@ _pick_fn = app[app.index('function ensureReactPickerVisible(id) {'):app.index('f
 ok('if (next < 0) next = 0;' in _pick_fn, 'v1.8.21 app: 목록 맨 위를 넘지 않음')
 ok('if (next > limit) next = limit;' in _pick_fn, 'v1.8.21 app: 목록 맨 아래(스크롤 한계)를 넘지 않음')
 ok('typeof box.scrollTop !== \'number\'' in _pick_fn, 'v1.8.21 app: 측정이 안 되는 환경은 조용히 넘어감')
-ok('if (anchorId) scrollToNote(anchorId);' in app, 'v1.8.20 쪽지로 바로 열기는 그대로')
+ok('if (anchorId) scrollToNoteSoon(anchorId);' in app, 'v1.8.20 쪽지로 바로 열기는 그대로(v1.9.30: 기다렸다가 이동)')
 _README21 = _README
 ok('## 10-16) 맨 아래 쪽지의 반응 고르개가 입력줄에 가리지 않게 (v1.8.21)' in _README21, 'v1.8.21 README: 절 제목')
 ok('서비스 워커**: `v1.8.21`(캐시 `?v=43`)' in _README21, 'v1.8.21 README: 서비스 워커 버전')

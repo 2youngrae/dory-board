@@ -160,6 +160,34 @@ const res = []; const ok = (c, n, x) => { res.push(c); console.log((c ? 'ok   ' 
     ok(await B.pg.evaluate(() => { const c = document.querySelector('[data-note-id="old2"] canvas.msg-sticker'); if (!c) return 0; const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 3; i < d.length; i += 4) if (d[i]) n++; return n; }) > 2000, scheme + ' 예전에 보낸 데굴데굴(p.roll)은 그림으로 움직임');
     // 예전 '최근' 기록(p.·m.)은 판에서 빠짐
     ok(await B.pg.evaluate(() => { localStorage.setItem('dory.stkRecent', JSON.stringify(['p.love', 'h.cry', 'p.roll', 'm.hi'])); return CoupleBoardApp._debug.stickers.recent().join(','); }) === 'h.cry,p.roll', scheme + ' 예전 최근 기록은 걸러짐');
+    // v1.9.30: 판을 내려 고르고 미리 보기를 닫거나 보내도 보던 자리 그대로
+    await B.pg.evaluate(() => { location.hash = '#tab=notes'; }); await sleep(200);
+    if (await B.pg.evaluate(() => !CoupleBoardApp._debug.stickers.state().open)) { await B.pg.click('#stkBtn'); await sleep(200); }
+    await B.pg.click('#stkPanel [data-stk-tab="h"]'); await sleep(200);
+    await B.pg.evaluate(() => { document.querySelector('#stkPanel .stk-grid').scrollTop = 400; }); await sleep(150);
+    const top0 = await B.pg.evaluate(() => document.querySelector('#stkPanel .stk-grid').scrollTop);
+    await B.pg.evaluate(() => document.querySelector('#stkPanel [data-stk="h.gasp"]').click()); await sleep(200);
+    await B.pg.click('.stk-preview-close'); await sleep(200);
+    const top1 = await B.pg.evaluate(() => document.querySelector('#stkPanel .stk-grid').scrollTop);
+    ok(top0 > 300 && Math.abs(top1 - top0) < 2, scheme + ' 미리 보기 × 닫아도 판 스크롤 그대로', top0 + ' → ' + top1);
+    await B.pg.evaluate(() => document.querySelector('#stkPanel [data-stk="h.gasp"]').click()); await sleep(150);
+    await B.pg.click('.stk-preview-send'); await sleep(400);
+    const top2 = await B.pg.evaluate(() => document.querySelector('#stkPanel .stk-grid').scrollTop);
+    ok(Math.abs(top2 - top0) < 2, scheme + ' 보낸 뒤에도 판 스크롤 그대로', top0 + ' → ' + top2);
+    await B.pg.click('#stkPanel [data-stk-tab="recent"]'); await sleep(150);
+    await B.pg.evaluate(() => document.querySelector('#stkPanel [data-stk="h.gasp"]').click()); await sleep(150);
+    await B.pg.click('.stk-preview-send'); await sleep(400);
+    ok(await B.pg.evaluate(() => [...document.querySelectorAll('#stkPanel .stk-cell')].map(c => c.dataset.stk)[0]) === 'h.gasp', scheme + ' 최근 탭에서 보내도 판 정상');
+    await B.pg.click('#stkPanel [data-stk-tab="h"]'); await sleep(150);
+    ok(await B.pg.evaluate(() => document.querySelector('#stkPanel .stk-grid').scrollTop) === 0, scheme + ' 탭을 바꾸면 맨 위부터');
+    await B.pg.evaluate(() => CoupleBoardApp._debug.stickers.close());
+    // v1.9.30: 알림을 눌러 열었는데 그 쪽지가 아직 안 왔으면 '지워졌어요' 대신 잠깐 기다렸다가 이동
+    await B.pg.evaluate(() => { const t = document.getElementById('toast'); if (t) t.textContent = ''; location.hash = '#tab=notes&n=late1'; }); await sleep(900);
+    const t1 = await B.pg.evaluate(() => (document.getElementById('toast') || {}).textContent || '');
+    ok(t1.indexOf('지워졌어요') < 0, scheme + ' 알림으로 연 쪽지가 아직 없으면 바로 지워졌다고 하지 않음', t1);
+    await B.pg.evaluate(() => CoupleBoardApp._debug.stickers.recv({ event: 'note', payload: { user: '모고도리', item: { id: 'late1', author: '모고도리', text: '[이모티콘] 헉!', stk: 'h.gasp', createdAt: Date.now(), updatedAt: Date.now() }, sentAt: Date.now() } })); await sleep(900);
+    const lt = await B.pg.evaluate(() => ({ toast: (document.getElementById('toast') || {}).textContent || '', flash: !!document.querySelector('[data-note-id="late1"].flash') }));
+    ok(lt.flash && lt.toast.indexOf('지워졌어요') < 0, scheme + ' 쪽지가 도착하면 그리로 이동(강조)', JSON.stringify(lt));
     ok(!A.errs.length && !B.errs.length, scheme + ' 페이지 오류 없음', A.errs.concat(B.errs).join(' | '));
     await A.ctx.close(); await B.ctx.close();
   }

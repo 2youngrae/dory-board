@@ -25,7 +25,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.9.29';
+  var APP_VERSION = 'v1.9.30';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -4704,7 +4704,7 @@
      말풍선 없이 크게(120px) 움직이고, 반응·답장·삭제는 보통 쪽지와 같다. 서버 변경 없음. */
   var STK_RECENT_KEY = 'dory.stkRecent';
   var STK_RECENT_MAX = 12;
-  var stk = { open: false, tab: '', sel: '', mounts: [], prev: null };
+  var stk = { open: false, tab: '', sel: '', mounts: [], prev: null, painted: '' };
   function stickersReady() { return !!root.DoryStickers; }
   function stkRecent() {
     var v = [];
@@ -4734,6 +4734,9 @@
     var tabs = stkTabs();
     if (!stk.tab) stk.tab = tabs[0].ids.length ? 'recent' : tabs[1].key;
     var cur = tabs.filter(function (t) { return t.key === stk.tab; })[0] || tabs[1];
+    // v1.9.30: 같은 탭을 다시 그릴 때는 보던 자리(스크롤)를 지킨다 — 탭을 바꿀 때만 맨 위로
+    var oldGrid = box.querySelector ? box.querySelector('.stk-grid') : null;
+    var keepTop = (oldGrid && stk.painted === cur.key) ? oldGrid.scrollTop : 0;
     var tabRow = h('div', { className: 'stk-tabs', attrs: { role: 'tablist' } }, tabs.map(function (t) {
       return h('button', {
         className: 'stk-tab' + (t.key === cur.key ? ' on' : ''),
@@ -4756,6 +4759,8 @@
     box.textContent = '';
     box.appendChild(tabRow);
     box.appendChild(body);
+    if (keepTop) body.scrollTop = keepTop;
+    stk.painted = cur.key;
   }
   function paintStickerPreview() {
     var wrap = $id('stkPreview');
@@ -4771,17 +4776,20 @@
     }, [c]));
     wrap.appendChild(h('button', {
       className: 'icon-btn stk-preview-close', text: '×', attrs: { type: 'button', 'aria-label': '미리 보기 닫기' },
-      on: { click: function () { stk.sel = ''; paintStickerPreview(); paintStickerPanel(); } }
+      on: { click: function () { stk.sel = ''; paintStickerPreview(); stkMarkSel(); } } // v1.9.30: 판은 다시 그리지 않는다(스크롤 그대로)
     }));
     wrap.hidden = false;
+  }
+  function stkMarkSel() {
+    Array.prototype.forEach.call(document.querySelectorAll('#stkPanel .stk-cell'), function (b) {
+      b.classList.toggle('sel', !!stk.sel && b.getAttribute('data-stk') === stk.sel);
+    });
   }
   function pickSticker(id) {
     if (stk.sel === id) { sendSticker(id); return; }
     stk.sel = id;
     paintStickerPreview();
-    Array.prototype.forEach.call(document.querySelectorAll('#stkPanel .stk-cell'), function (b) {
-      b.classList.toggle('sel', b.getAttribute('data-stk') === id);
-    });
+    stkMarkSel();
   }
   function openStickerPanel() {
     if (!stickersReady()) { toast('이모티콘을 불러오지 못했어요'); return false; }
@@ -4826,7 +4834,7 @@
     stk.sel = '';
     paintStickerPreview();
     if (stk.open && stk.tab === 'recent') paintStickerPanel();
-    else Array.prototype.forEach.call(document.querySelectorAll('#stkPanel .stk-cell.sel'), function (b) { b.classList.remove('sel'); });
+    else stkMarkSel();
     scrollChatToEndNextFrame();
     return item;
   }
@@ -6188,6 +6196,27 @@
       setTimeout(function () { if (node.classList) node.classList.remove('flash'); }, 1400);
     }
     return true;
+  }
+
+  /* v1.9.30: 알림을 눌러 앱을 열면 그 쪽지가 아직 안 받아졌을 수 있다(앱이 막 켜졌거나 백그라운드에서 깨어난 직후).
+     바로 못 찾으면 '지워졌어요'라고 하지 말고 잠깐(최대 10초) 받아지기를 기다렸다가 그때 옮긴다.
+     그래도 없을 때만 예전처럼 알린다. 그 사이 다른 탭으로 가면 조용히 그만둔다. */
+  var ANCHOR_WAIT_MS = 10000;
+  var anchorWait = { id: '', timer: 0 };
+  function scrollToNoteSoon(id) {
+    if (anchorWait.timer) { clearTimeout(anchorWait.timer); anchorWait.timer = 0; }
+    anchorWait.id = '';
+    if (!id || noteNode(id)) return scrollToNote(id);
+    var until = Date.now() + ANCHOR_WAIT_MS;
+    anchorWait.id = id;
+    (function tick() {
+      anchorWait.timer = 0;
+      if (anchorWait.id !== id) return;
+      if (ui.tab !== 'notes') { anchorWait.id = ''; return; }
+      if (noteNode(id) || Date.now() >= until) { anchorWait.id = ''; scrollToNote(id); return; }
+      anchorWait.timer = setTimeout(tick, 300);
+    })();
+    return false;
   }
 
   /* 알림 주소의 쪽지 id (#tab=notes&n=...) */
@@ -14091,7 +14120,7 @@
       var gameLink = /[#&]game=1/.test(h); // v1.9.4: 미니게임 알림
       var t = C.parseTabHash(h);
       if (t && t !== ui.tab) switchTab(t);
-      if (anchor) scrollToNote(anchor);
+      if (anchor) scrollToNoteSoon(anchor); // v1.9.30: 아직 안 받은 쪽지면 잠깐 기다림
       if (qaLink) qaOpen();
       if (gameLink) gmOpen();
     });
@@ -15415,7 +15444,7 @@
     coupleMountTop(); // v1.9.6
     switchTab(startTab);
     coupleAnnCheck();
-    if (anchorId) scrollToNote(anchorId);
+    if (anchorId) scrollToNoteSoon(anchorId); // v1.9.30
     if (qaLinkAtStart) qaOpen();
     else if (gameLinkAtStart) gmOpen();
 
