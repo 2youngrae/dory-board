@@ -4,21 +4,21 @@
    푸시(push) 알림 표시와 알림 클릭 시 앱 열기를 담당합니다. */
 'use strict';
 
-var VERSION = 'v1.9.34';
+var VERSION = 'v1.9.35';
 var STATIC_CACHE = 'couple-board-static-' + VERSION;
 var RUNTIME_CACHE = 'couple-board-runtime-' + VERSION;
 
 var PRECACHE = [
   './',
   './index.html',
-  './styles.css?v=151',
-  './core.js?v=151',
-  './games.js?v=151',
-  './couple.js?v=151',
-  './stickers.js?v=151',
+  './styles.css?v=152',
+  './core.js?v=152',
+  './games.js?v=152',
+  './couple.js?v=152',
+  './stickers.js?v=152',
   './stickers-hog1.webp', // v1.9.29: 고슴도치 이모티콘 그림(약 200KB) — 그림이 바뀌면 파일 이름을 바꾼다
-  './picker.js?v=151',
-  './app.js?v=151',
+  './picker.js?v=152',
+  './app.js?v=152',
   './manifest.json',
   './badge-96.png?v=23',
   './logo-72.png?v=18',

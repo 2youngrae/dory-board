@@ -978,6 +978,9 @@ _snd = re.search(r'<button class="btn primary send"[^>]*>(.*?)</button>', html, 
 ok(_snd and '#i-send' in _snd.group(1) and 'aria-label="전송"' in _snd.group(0) and '전송' not in re.sub(r'<[^>]+>', '', _snd.group(1)), 'v1.9.34 html: 전송 버튼은 종이비행기 아이콘 + aria-label')
 ok('<symbol id="i-smile"' in html and '<symbol id="i-send"' in html, 'v1.9.34 html: i-smile·i-send 아이콘 묶음')
 ok('border-radius: 50%' in css[css.find('.chat-composer .btn.send {'):css.find('.chat-composer .btn.send {')+200], 'v1.9.34 css: 전송은 40px 동그란 버튼')
+# v1.9.35: 잠깐 가려졌다 돌아와 '접속 중'이 내려가 있으면 새로 붙어 다시 올린다
+_vis = app[app.find('function rtOnVisible'):app.find('function rtOnVisible')+900]
+ok("rt.state === 'joined' && !rt.presence.tracked) return rtRestart()" in _vis, "v1.9.35 app: 화면 복귀 때 접속 중이 내려가 있으면 다시 붙음")
 
 ok('create table if not exists public.push_photos' in sql, 'v1.8.9 schema: push_photos 표')
 ok('alter table public.push_photos enable row level security' in sql, 'v1.8.9 schema: push_photos RLS')

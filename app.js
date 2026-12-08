@@ -25,7 +25,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.9.34';
+  var APP_VERSION = 'v1.9.35';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -10986,6 +10986,10 @@
     var hiddenFor = rt.hiddenAt ? Date.now() - rt.hiddenAt : 0;
     rt.hiddenAt = 0;
     if (hiddenFor > RT_STALE_HIDDEN_MS) return rtRestart();
+    /* v1.9.35: 가려질 때 '접속 중'을 내렸는데(untrack) 2초 안에 돌아오면 연결은 그대로라 다시 올리지 않았다.
+       그러면 상대 폰은 나를 계속 '접속 안 함'으로 보고 채팅마다 알림을 보냈다(아이폰에서 알림 센터를 잠깐
+       내리거나 앱 전환 화면을 스치기만 해도). 내 쪽 접속 목록도 비워졌으므로 새로 붙어 둘 다 다시 받는다. */
+    if (rt.state === 'joined' && !rt.presence.tracked) return rtRestart();
     return rtStart();
   }
 
@@ -16189,7 +16193,8 @@
       /* v1.9.20: 상대가 앱을 볼 때 채팅 알림 미루기 점검용 */
       pushHold: {
         q: function () { return pushHold.q; }, tick: pushHoldTick, flush: pushHoldFlush,
-        forceOnline: function (v) { pushHold.force = v; }, notify: notifyOthers, react: notifyReaction, peerRead: rtOnPeerRead
+        forceOnline: function (v) { pushHold.force = v; }, notify: notifyOthers, react: notifyReaction, peerRead: rtOnPeerRead,
+        online: peerInApp // v1.9.35
       },
       /* v1.8.24: 접속 중 표시(Presence) 점검용 */
       presence: {
