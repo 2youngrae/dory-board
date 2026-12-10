@@ -25,7 +25,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.9.35';
+  var APP_VERSION = 'v1.9.36';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -6573,6 +6573,31 @@
   var LINK_OFF_MS = 6 * 3600 * 1000;
   var LINK_SESSION_MAX = 40;          // 한 번 켤 때 새로 묻는 링크 수 상한
   var linkPrev = { cache: null, queue: [], busy: false, asked: 0, offUntil: 0 };
+  /* v1.9.36: 유튜브 — 서버(데이터센터)에서 유튜브 페이지를 열면 구글 '로봇 확인' 화면(google.com/sorry)으로
+     넘겨져 제목·사진을 못 읽었다. 그래서 유튜브 링크는 서버 함수를 거치지 않고, 폰이 유튜브 공식
+     oEmbed 주소(브라우저에서 바로 불러도 되게 열려 있음)로 제목·채널을 받고 썸네일은 영상 번호로 만든다.
+     oEmbed가 실패해도(비공개·네트워크) 썸네일과 'YouTube 동영상'으로 카드를 그린다(이때는 1일 뒤 다시 묻는다).
+     Supabase 전송량과 무관하다. */
+  var YT_HOSTS = /^(?:www\.|m\.|music\.)?(?:youtube\.com|youtube-nocookie\.com)$/i;
+  function youtubeId(url) {
+    var m = /^https?:\/\/([^\/?#]+)([^?#]*)(\?[^#]*)?/i.exec(String(url || ''));
+    if (!m) return '';
+    var host = m[1].toLowerCase().replace(/:\d+$/, ''), path = m[2] || '', q = m[3] || '', id = '';
+    if (host === 'youtu.be' || host === 'www.youtu.be') id = path.split('/')[1] || '';
+    else if (YT_HOSTS.test(host)) {
+      var pm = /^\/(?:shorts|live|embed|v)\/([^\/]+)/.exec(path);
+      if (pm) id = pm[1];
+      else if (path === '/watch' || path === '/watch/') id = (/[?&]v=([^&]+)/.exec(q) || [])[1] || '';
+    }
+    return /^[A-Za-z0-9_-]{11}$/.test(id) ? id : '';
+  }
+  function youtubeEntry(id, d) {
+    var ok = !!(d && typeof d === 'object' && d.title);
+    return { t: Date.now(), ok: true, yt: 1, fb: ok ? 0 : 1,
+      title: ok ? String(d.title).slice(0, 120) : 'YouTube 동영상',
+      desc: ok ? String(d.author_name || '').slice(0, 200) : '',
+      image: 'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg', site: 'YouTube' };
+  }
   function trimLink(u) {
     var s = String(u || '');
     // 문장 끝 문장부호·닫는 괄호(여는 괄호가 없을 때)는 주소에서 뺀다
@@ -6633,7 +6658,8 @@
   function linkEntry(url) {
     var e = linkCache()[url];
     if (!e || typeof e !== 'object') return null;
-    var ttl = e.ok ? LINK_OK_TTL : LINK_FAIL_TTL;
+    if (!e.yt && youtubeId(url)) return null; // v1.9.36: 예전 서버 함수로 받은(대개 실패한) 유튜브 결과는 다시 묻는다
+    var ttl = (e.ok && !e.fb) ? LINK_OK_TTL : LINK_FAIL_TTL;
     if (Date.now() - (Number(e.t) || 0) > ttl) return null;
     return e;
   }
@@ -6670,7 +6696,7 @@
     return true;
   }
   function queueLinkPreview(url, at) {
-    if (!linkPreviewOn()) return false;
+    if (!linkPreviewOn() && !(youtubeId(url) && linkYoutubeOn())) return false; // v1.9.36: 유튜브는 서버 함수 없이도
     if (linkPrev.asked >= LINK_SESSION_MAX) return false;
     for (var i = 0; i < linkPrev.queue.length; i++) if (linkPrev.queue[i].url === url) return false;
     if (linkPrev.current === url) return false;
@@ -6680,14 +6706,40 @@
     setTimeout(runLinkQueue, 0);
     return true;
   }
+  function linkYoutubeOn() {
+    linkCache();
+    return !(root.navigator && navigator.onLine === false) && typeof root.fetch === 'function';
+  }
   function runLinkQueue() {
     if (linkPrev.busy || !linkPrev.queue.length) return;
-    if (!linkPreviewOn() || linkPrev.asked >= LINK_SESSION_MAX) { linkPrev.queue = []; return; }
+    if (linkPrev.asked >= LINK_SESSION_MAX) { linkPrev.queue = []; return; }
+    // v1.9.36: 서버 함수를 못 쓸 때(배포 전·로컬 모드)도 유튜브 링크는 폰이 바로 읽는다
+    if (!linkPreviewOn()) linkPrev.queue = linkPrev.queue.filter(function (j) { return youtubeId(j.url) && linkYoutubeOn(); });
+    if (!linkPrev.queue.length) return;
     var job = linkPrev.queue.shift();
     linkPrev.busy = true;
     linkPrev.current = job.url;
     linkPrev.asked += 1;
-    fetchJSON(sbBase() + '/functions/v1/' + LINK_PREVIEW_FN, {
+    var yt = youtubeId(job.url);
+    var work = yt ? runYoutubePreview(job.url, yt) : runServerPreview(job);
+    work.then(function () {
+      linkPrev.busy = false;
+      linkPrev.current = '';
+      setTimeout(runLinkQueue, 0);
+    });
+  }
+  function runYoutubePreview(url, id) {
+    var o = 'https://www.youtube.com/oembed?format=json&url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + id);
+    return fetchJSON(o, { method: 'GET', credentials: 'omit', referrerPolicy: 'no-referrer' }, 8000).then(function (res) {
+      return (res && res.ok && res.data) || null;
+    }, function () { return null; }).then(function (d) {
+      linkCache()[url] = youtubeEntry(id, d);
+      linkCacheSave();
+      paintLinkNotes(url);
+    });
+  }
+  function runServerPreview(job) {
+    return fetchJSON(sbBase() + '/functions/v1/' + LINK_PREVIEW_FN, {
       method: 'POST', headers: sbHeaders(), body: JSON.stringify({ url: job.url })
     }, 8000).then(function (res) {
       if (res && res.status === 404) { // 함수가 아직 없다
@@ -6707,10 +6759,6 @@
     }, function () {
       linkCache()[job.url] = { t: Date.now(), ok: false };
       linkCacheSave();
-    }).then(function () {
-      linkPrev.busy = false;
-      linkPrev.current = '';
-      setTimeout(runLinkQueue, 0);
     });
   }
   /* 미리보기가 도착하면 그 링크가 든 말풍선만 다시 그린다(맨 아래를 보고 있었으면 맨 아래 유지). */
@@ -15547,6 +15595,7 @@
         showNewBelow: function (id) { return showNewBelow(findItem('notes', id)); },
         links: function (t) { return linksOf(t).map(function (l) { return l.url; }); },
         linkEntry: linkEntry,
+        youtubeId: youtubeId, // v1.9.36
         linkQueue: function () { return { queue: linkPrev.queue.map(function (j) { return j.url; }), busy: linkPrev.busy, asked: linkPrev.asked, offUntil: linkPrev.offUntil }; },
         resetLinks: function () { linkPrev.cache = {}; linkPrev.queue = []; linkPrev.asked = 0; linkPrev.offUntil = 0; linkPrev.busy = false; }
       },

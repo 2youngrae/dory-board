@@ -746,6 +746,7 @@ collect('JSON.stringify(runPhase194())', c194)
 # v1.9.33: 화면 키보드 Enter는 줄바꿈(물리 키보드만 Enter 전송) · 키보드가 떠 있으면 홈 막대 여백 없앰 (tests/e2e/keyboard_back_check.js).
 # v1.9.34: 채팅 입력줄 이모티콘 버튼은 선 아이콘, 전송은 종이비행기 동그란 버튼(40px) (tests/e2e/composer_icons_check.js).
 # v1.9.35: 2초 안에 화면으로 돌아와도 '접속 중'을 다시 올림 — 보고 있는 상대에게 채팅 알림 안 감 (tests/e2e/presence_push_check.js).
+# v1.9.36: 유튜브 링크 미리보기는 폰이 유튜브 oEmbed로 바로 읽음(서버 함수는 구글 로봇 확인에 막힘) (tests/e2e/youtube_preview_check.js).
 # v1.9.10: 상대 '입력 중' 말풍선 떨림 없애기(입력 그침 0.8초 유예·부드럽게 자라고 접힘·다시 그릴 때 깜빡임 없음).
 # v1.9.9: 고슴도치를 세밀한 도트로 다시 그림(tests/e2e/couple_check.js).
 # v1.9.8: 도트 캐릭터가 늘 상대 쪽을 봄·고슴도치 펫(tests/e2e/couple_check.js).

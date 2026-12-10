@@ -981,6 +981,9 @@ ok('border-radius: 50%' in css[css.find('.chat-composer .btn.send {'):css.find('
 # v1.9.35: 잠깐 가려졌다 돌아와 '접속 중'이 내려가 있으면 새로 붙어 다시 올린다
 _vis = app[app.find('function rtOnVisible'):app.find('function rtOnVisible')+900]
 ok("rt.state === 'joined' && !rt.presence.tracked) return rtRestart()" in _vis, "v1.9.35 app: 화면 복귀 때 접속 중이 내려가 있으면 다시 붙음")
+# v1.9.36: 유튜브 링크 미리보기 — 서버 함수 대신 폰이 oEmbed로
+ok('function youtubeId' in app and 'https://www.youtube.com/oembed?format=json&url=' in app and "'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg'" in app, 'v1.9.36 app: 유튜브는 oEmbed·영상 번호 썸네일')
+ok('if (!e.yt && youtubeId(url)) return null' in app, 'v1.9.36 app: 예전에 서버로 받은 유튜브 결과는 다시 묻는다')
 
 ok('create table if not exists public.push_photos' in sql, 'v1.8.9 schema: push_photos 표')
 ok('alter table public.push_photos enable row level security' in sql, 'v1.8.9 schema: push_photos RLS')
