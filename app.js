@@ -26,7 +26,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.9.41';
+  var APP_VERSION = 'v1.9.42';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -14061,7 +14061,7 @@
     return true;
   }
   /* 고른 사진 → 가운데 정사각형 256px(webp, 안 되면 jpeg) data URL */
-  function avatarCrop(dataUrl) {
+  function avatarCrop(dataUrl, rect) {
     return new Promise(function (resolve) {
       if (!dataUrl || !root.Image) { resolve(''); return; }
       var img = new root.Image();
@@ -14069,12 +14069,15 @@
         var w = img.naturalWidth || img.width, hh = img.naturalHeight || img.height;
         if (!w || !hh) { resolve(''); return; }
         var side = Math.min(w, hh), out = '';
+        // v1.9.42: 위치 맞추기에서 고른 정사각형(원본 픽셀) — 없으면 가운데
+        var sx = (w - side) / 2, sy = (hh - side) / 2;
+        if (rect && rect.side > 0) { side = Math.min(rect.side, w, hh); sx = Math.max(0, Math.min(w - side, rect.sx)); sy = Math.max(0, Math.min(hh - side, rect.sy)); }
         var c = document.createElement('canvas');
         c.width = c.height = AVATAR_SIDE;
         try {
           var x = c.getContext('2d');
           x.fillStyle = '#ffffff'; x.fillRect(0, 0, AVATAR_SIDE, AVATAR_SIDE);
-          x.drawImage(img, (w - side) / 2, (hh - side) / 2, side, side, 0, 0, AVATAR_SIDE, AVATAR_SIDE);
+          x.drawImage(img, sx, sy, side, side, 0, 0, AVATAR_SIDE, AVATAR_SIDE);
           out = webpEncodable() ? c.toDataURL('image/webp', 0.85) : '';
           if (out.indexOf('data:image/webp') !== 0) out = c.toDataURL('image/jpeg', 0.85);
         } catch (e) { out = ''; }
@@ -14090,8 +14093,19 @@
     if (!syncConfigured()) { toast('사진은 실시간 동기화를 켜면 올릴 수 있어요'); return Promise.resolve(false); }
     prof.busy = true;
     renderProfileSheet(true);
+    var picked = '';
     return preparePhoto(file).then(function (data) {
-      return data ? avatarCrop(data) : '';
+      if (!data) throw new Error('read');
+      picked = data;
+      // v1.9.42: 동그라미 안에 보일 자리를 손가락으로 맞춘 뒤 올린다(취소하면 그대로 끝)
+      prof.busy = false;
+      renderProfileSheet(true);
+      return openAvCrop(data);
+    }).then(function (rect) {
+      if (!rect) throw new Error('cancel');
+      prof.busy = true;
+      renderProfileSheet(true);
+      return avatarCrop(picked, rect);
     }).then(function (small) {
       if (!small) throw new Error('read');
       return uploadPhoto(small).then(function (r) {
@@ -14109,10 +14123,148 @@
       prof.busy = false;
       renderProfileSheet();
       var m = err && err.message;
+      if (m === 'cancel') return false;
       toast(m === 'read' ? '사진을 읽지 못했어요' : m === 'offline' ? '인터넷이 연결되면 다시 해 주세요' : '사진을 올리지 못했어요');
       return false;
     });
   }
+  /* ---- v1.9.42: 프로필 사진 위치 맞추기 ----
+     사진을 고르면 화면 가득 편집 칸이 뜬다. 정사각형 무대에 사진을 '꽉 차게' 깔고, 동그라미 밖은 어둡게 —
+     상대 채팅·프로필에서 보일 부분이 동그라미 안이다. 한 손가락으로 옮기고, 두 손가락(또는 아래 막대·휠)으로
+     1~4배 늘리거나 줄인다. 사진이 동그라미 칸을 늘 꽉 채우게(빈틈이 안 생기게) 위치를 막아 둔다.
+     아래에 채팅 말풍선·프로필 크기 미리보기를 같이 움직여 '상대에게 이렇게 보인다'를 바로 본다.
+     [완료] → 원본 픽셀의 정사각형 { sx, sy, side }를 돌려주고 avatarCrop이 그 칸을 256px로 자른다. */
+  var AVC_MAX = 4;
+  var avc = { open: false, img: null, w: 0, hh: 0, S: 0, base: 1, z: 1, x: 0, y: 0, pts: {}, g: null, done: null };
+  function avcClamp() {
+    var k = avc.base * avc.z, dw = avc.w * k, dh = avc.hh * k;
+    avc.x = Math.min(0, Math.max(avc.S - dw, avc.x));
+    avc.y = Math.min(0, Math.max(avc.S - dh, avc.y));
+  }
+  function avcPaintImg(img, size) {
+    if (!img || !avc.S) return;
+    var r = size / avc.S, k = avc.base * avc.z;
+    img.style.width = (avc.w * k * r) + 'px';
+    img.style.height = (avc.hh * k * r) + 'px';
+    img.style.transform = 'translate(' + (avc.x * r) + 'px,' + (avc.y * r) + 'px)';
+  }
+  function avcPaint() {
+    avcClamp();
+    avcPaintImg($id('avCropImg'), avc.S);
+    Array.prototype.forEach.call(document.querySelectorAll('#avCrop .avp img'), function (im) {
+      var box = im.parentNode, sz = box && box.getBoundingClientRect ? box.getBoundingClientRect().width : 0;
+      if (sz) avcPaintImg(im, sz);
+    });
+    var zr = $id('avCropZoom');
+    if (zr && Math.abs(Number(zr.value) - avc.z) > 0.001) zr.value = String(avc.z);
+  }
+  /* 무대의 한 점(px, py)을 고정한 채 배율을 바꾼다(두 손가락 가운데·막대는 무대 가운데) */
+  function avcZoomAt(z, px, py) {
+    z = Math.max(1, Math.min(AVC_MAX, z));
+    var k0 = avc.base * avc.z, k1 = avc.base * z;
+    var ix = (px - avc.x) / k0, iy = (py - avc.y) / k0;
+    avc.z = z;
+    avc.x = px - ix * k1; avc.y = py - iy * k1;
+    avcPaint();
+  }
+  function avcRect() {
+    var k = avc.base * avc.z;
+    return { sx: Math.max(0, -avc.x / k), sy: Math.max(0, -avc.y / k), side: avc.S / k };
+  }
+  function avcMeasure() {
+    var stage = $id('avCropStage');
+    var S = stage && stage.getBoundingClientRect ? stage.getBoundingClientRect().width : 0;
+    if (!S || !avc.w) return false;
+    if (avc.S && Math.abs(S - avc.S) > 0.5) { var r = S / avc.S; avc.x *= r; avc.y *= r; } // 화면 크기가 바뀌면 같은 자리 그대로
+    avc.S = S;
+    avc.base = S / Math.min(avc.w, avc.hh);
+    return true;
+  }
+  function openAvCrop(dataUrl) {
+    return new Promise(function (resolve) {
+      var box = $id('avCrop'), im = $id('avCropImg');
+      if (!box || !im || !root.Image) { resolve({ sx: -1, sy: -1, side: 0 }); return; } // 편집 칸이 없으면 가운데로
+      var pre = new root.Image();
+      pre.onload = function () {
+        avc.w = pre.naturalWidth || pre.width; avc.hh = pre.naturalHeight || pre.height;
+        if (!avc.w || !avc.hh) { resolve(null); return; }
+        avc.open = true; avc.z = 1; avc.S = 0; avc.pts = {}; avc.g = null; avc.done = resolve;
+        im.src = dataUrl;
+        Array.prototype.forEach.call(document.querySelectorAll('#avCrop .avp img'), function (x) { x.src = dataUrl; });
+        Array.prototype.forEach.call(document.querySelectorAll('#avCrop .avcrop-chat-n'), function (n) { n.textContent = cfg.user; });
+        box.hidden = false;
+        box.setAttribute('aria-hidden', 'false');
+        backOpen('avcrop', function () { closeAvCrop(null, true); });
+        avcMeasure();
+        avc.x = (avc.S - avc.w * avc.base) / 2; avc.y = (avc.S - avc.hh * avc.base) / 2; // 가운데
+        avcPaint();
+      };
+      pre.onerror = function () { resolve(null); };
+      pre.src = dataUrl;
+    });
+  }
+  function closeAvCrop(result, fromBack) {
+    if (!avc.open) return false;
+    if (fromBack !== true) backClosed('avcrop');
+    avc.open = false; avc.pts = {}; avc.g = null;
+    var box = $id('avCrop');
+    if (box) { box.hidden = true; box.setAttribute('aria-hidden', 'true'); }
+    var done = avc.done; avc.done = null;
+    if (done) done(result || null);
+    return true;
+  }
+  function avcPointer(e) {
+    var stage = $id('avCropStage');
+    if (!avc.open || !stage) return;
+    var r = stage.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+    if (e.type === 'pointerdown') {
+      if (stage.setPointerCapture) { try { stage.setPointerCapture(e.pointerId); } catch (er) { /* 무시 */ } }
+      avc.pts[e.pointerId] = { x: x, y: y };
+      avc.g = null;
+      if (e.preventDefault) e.preventDefault();
+      return;
+    }
+    if (!avc.pts[e.pointerId]) return;
+    if (e.type === 'pointermove') {
+      var prev = avc.pts[e.pointerId];
+      avc.pts[e.pointerId] = { x: x, y: y };
+      var ids = Object.keys(avc.pts);
+      if (ids.length >= 2) {
+        var a = avc.pts[ids[0]], b = avc.pts[ids[1]];
+        var d = Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2;
+        if (avc.g) {
+          avc.x += mx - avc.g.mx; avc.y += my - avc.g.my;  // 두 손가락을 같이 움직이면 옮기기
+          avcZoomAt(avc.z * d / avc.g.d, mx, my);
+        }
+        avc.g = { d: d, mx: mx, my: my };
+      } else {
+        avc.x += x - prev.x; avc.y += y - prev.y;
+        avcPaint();
+      }
+      if (e.preventDefault) e.preventDefault();
+      return;
+    }
+    delete avc.pts[e.pointerId]; // up·cancel
+    avc.g = null;
+  }
+  function bindAvCrop() {
+    var stage = $id('avCropStage');
+    if (!stage || stage._avcBound) return;
+    stage._avcBound = true;
+    ['pointerdown', 'pointermove', 'pointerup', 'pointercancel'].forEach(function (t) { stage.addEventListener(t, avcPointer); });
+    stage.addEventListener('wheel', function (e) {
+      if (!avc.open) return;
+      e.preventDefault();
+      var r = stage.getBoundingClientRect();
+      avcZoomAt(avc.z * Math.exp(-e.deltaY / 400), e.clientX - r.left, e.clientY - r.top);
+    }, { passive: false });
+    var zr = $id('avCropZoom');
+    if (zr) zr.addEventListener('input', function () { avcZoomAt(Number(zr.value) || 1, avc.S / 2, avc.S / 2); });
+    if ($id('avCropCancel')) $id('avCropCancel').addEventListener('click', function () { closeAvCrop(null); });
+    if ($id('avCropOk')) $id('avCropOk').addEventListener('click', function () { closeAvCrop(avcRect()); });
+    if (root.addEventListener) root.addEventListener('resize', function () { if (avc.open && avcMeasure()) avcPaint(); });
+  }
+
   function profileStatusSave() {
     var inp = $id('profileStatusInput');
     if (!inp) return false;
@@ -14179,6 +14331,7 @@
     if ($id('profileClose')) $id('profileClose').addEventListener('click', function () { closeProfile(); });
     if ($id('profileBackdrop')) $id('profileBackdrop').addEventListener('click', function () { closeProfile(); });
     if ($id('myProfileBtn')) $id('myProfileBtn').addEventListener('click', function () { openProfile(cfg.user); });
+    bindAvCrop(); // v1.9.42
     var f = $id('profilePhotoInput');
     if (f) f.addEventListener('change', function () { var file = f.files && f.files[0]; if (file) pickProfilePhoto(file); });
   }
@@ -16650,6 +16803,7 @@
         reset: function () { gmStopEngine(); gm.rows = {}; gm.since = ''; gm.pending = {}; gm.lastFetch = 0; gmStore(); renderGame(); }
       },
       pushAsk: { show: maybeAskPush, wanted: pushAskWanted }, // v1.9.39
+      avcrop: { open: function () { return avc.open; }, state: function () { return { z: avc.z, x: avc.x, y: avc.y, S: avc.S, w: avc.w, h: avc.hh, base: avc.base }; }, rect: avcRect, zoom: avcZoomAt, pan: function (dx, dy) { avc.x += dx; avc.y += dy; avcPaint(); } }, // v1.9.42
       profile: { open: openProfile, close: closeProfile, isOpen: function () { return !!prof.open; }, who: function () { return prof.who; }, of: profileFor, set: setMyProfile, face: faceSrc, busy: function () { return !!prof.busy; } }, // v1.9.40
       news: { peer: function (sec, it) { var o = peerSecs(); board[sec] = (board[sec] || []).concat([it]); notePeerNews(o); renderShop(); renderPlans(); renderAnn(); renderBadges(); }, count: function (sec) { return peerNewsCount(sec); } }, // v1.9.39: 탭 점 점검
       qa: { // v1.9.1: 오늘의 질문 점검 훅

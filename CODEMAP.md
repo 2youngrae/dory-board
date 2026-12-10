@@ -26,10 +26,10 @@
 
 | 파일 | 줄 수 | 하는 일 |
 |---|---|---|
-| `index.html` | 888 | 화면 뼈대(탭·설정·시트) |
-| `styles.css` | 3610 | 디자인(모바일 우선·다크 모드) |
+| `index.html` | 907 | 화면 뼈대(탭·설정·시트) |
+| `styles.css` | 3635 | 디자인(모바일 우선·다크 모드) |
 | `core.js` | 3093 | DOM 없는 순수 로직: 데이터 정규화·병합·D-DAY·공유 링크 |
-| `app.js` | 16932 | 화면·이벤트·저장·동기화·실시간·푸시·사진 (아래 구역표) |
+| `app.js` | 17086 | 화면·이벤트·저장·동기화·실시간·푸시·사진 (아래 구역표) |
 | `sw.js` | 382 | 서비스 워커: 오프라인 캐시·푸시 표시·알림 클릭 |
 | `schema.sql` | 1810 | Supabase 표·RPC 함수·예약 예시 (아래 절 목록) |
 | `supabase/functions/cleanup-photos/index.ts` | 269 | Edge Function · v1.9.27 |
@@ -40,7 +40,7 @@
 | `supabase/functions/upload-photo/index.ts` | 285 | Edge Function · v1.8.82 |
 | `README.md` | 214 | 설치·설정 안내 |
 | `CLAUDE.md` | 26 | AI 작업 규칙(Claude Code가 자동으로 읽음) |
-| `CHANGELOG.md` | 2420 | 버전별 변경 이력(필요할 때만 검색) |
+| `CHANGELOG.md` | 2437 | 버전별 변경 이력(필요할 때만 검색) |
 
 ## 테스트 (tests/)
 
@@ -122,14 +122,14 @@
 | 12927–13277 | 오늘의 질문 (v1.9.1) | `qaPartner`, `qaLoad`, `qaStore`, `qaCheckRoom`, `qaApply`, `qaSinceArg`, `qaServerMissing`, `qaFetch`, `qaQuestionFor`, `qaDayLabel`, `qaState`, `renderQaBar`, `qaOpen`, `qaClose` 외 7개 |
 | 13278–13672 | 미니게임 (v1.9.4) | `gmLoad`, `gmStore`, `gmCheckRoom`, `gmPartner`, `gmScore`, `gmSet`, `gmApply`, `gmSinceArg`, `gmFetch`, `gmRecord`, `gmFlush`, `gmNotify`, `rtOnPeerGame`, `renderGameBtn` 외 9개 |
 | 13673–13992 | 오늘 탭 (v1.9.17) | `startPref`, `partnerOf`, `todayDayWord`, `todaySecHead`, `fillBox`, `renderToday`, `renderTodayHero`, `renderTodayWx`, `renderTodayTwo`, `renderTodayQa`, `renderTodayTodos`, `todayVsGame`, `renderTodayVs`, `renderTodayGames` 외 7개 |
-| 13993–14192 | 사용자 프로필 (v1.9.40) | `profileFor`, `faceSrc`, `avatarSrc`, `avatarImg`, `avatarBtn`, `renderProfiles`, `setMyProfile`, `avatarCrop`, `pickProfilePhoto`, `profileStatusSave`, `renderProfileSheet`, `openProfile`, `closeProfile`, `bindProfile` 외 1개 |
-| 14193–14230 | 우리 둘 도트 캐릭터 (v1.9.6) | `coupleMountTop`, `coupleChatNode`, `coupleMountChat`, `coupleReact`, `coupleAnnCheck` |
-| 14231–14396 | 오프라인 전송 대기열 (v1.8.24) | `outboxSave`, `outboxLoad`, `outboxHas`, `outboxCount`, `outboxAdd`, `outboxEntry`, `outboxMarkNotified`, `outboxDrop`, `outboxSchedule`, `outboxQueue`, `pushNoteNow`, `flushOutbox` |
-| 14397–14486 | 가져오기 / 내보내기 | `download`, `exportJSON`, `importFromText`, `shareLink`, `copyText`, `handleShareLink` |
-| 14487–14615 | 탭 전환 | `cleanSearch`, `setUrlTab`, `rememberTab`, `switchTab`, `bindAccordion`, `bindOptionToggle` |
-| 14616–15644 | 이벤트 연결 | `bind` |
-| 15645–15981 | 새 버전 감지 · 안전한 새로 고침 (v1.8.17 → v1.8.38) | `isPanelOpen`, `settingsFormDirty`, `isBusyForReload`, `reloadPage`, `hasPendingSwUpdate`, `clearUpdateTimer`, `clearUpdateTick`, `onUpdateModalTimer`, `scheduleUpdateModal`, `scheduleUpdateTick`, `applyPendingUpdate`, `maybeApplyPendingUpdate`, `showUpdateBanner`, `hideUpdateBanner` 외 11개 |
-| 15982–16932 | 시작 | `init` |
+| 13993–14345 | 사용자 프로필 (v1.9.40) | `profileFor`, `faceSrc`, `avatarSrc`, `avatarImg`, `avatarBtn`, `renderProfiles`, `setMyProfile`, `avatarCrop`, `pickProfilePhoto`, `avcClamp`, `avcPaintImg`, `avcPaint`, `avcZoomAt`, `avcRect` 외 11개 |
+| 14346–14383 | 우리 둘 도트 캐릭터 (v1.9.6) | `coupleMountTop`, `coupleChatNode`, `coupleMountChat`, `coupleReact`, `coupleAnnCheck` |
+| 14384–14549 | 오프라인 전송 대기열 (v1.8.24) | `outboxSave`, `outboxLoad`, `outboxHas`, `outboxCount`, `outboxAdd`, `outboxEntry`, `outboxMarkNotified`, `outboxDrop`, `outboxSchedule`, `outboxQueue`, `pushNoteNow`, `flushOutbox` |
+| 14550–14639 | 가져오기 / 내보내기 | `download`, `exportJSON`, `importFromText`, `shareLink`, `copyText`, `handleShareLink` |
+| 14640–14768 | 탭 전환 | `cleanSearch`, `setUrlTab`, `rememberTab`, `switchTab`, `bindAccordion`, `bindOptionToggle` |
+| 14769–15797 | 이벤트 연결 | `bind` |
+| 15798–16134 | 새 버전 감지 · 안전한 새로 고침 (v1.8.17 → v1.8.38) | `isPanelOpen`, `settingsFormDirty`, `isBusyForReload`, `reloadPage`, `hasPendingSwUpdate`, `clearUpdateTimer`, `clearUpdateTick`, `onUpdateModalTimer`, `scheduleUpdateModal`, `scheduleUpdateTick`, `applyPendingUpdate`, `maybeApplyPendingUpdate`, `showUpdateBanner`, `hideUpdateBanner` 외 11개 |
+| 16135–17086 | 시작 | `init` |
 
 ## core.js 함수 (줄)
 

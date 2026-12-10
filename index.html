@@ -15,7 +15,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="도리 보드">
-<link rel="stylesheet" href="styles.css?v=158">
+<link rel="stylesheet" href="styles.css?v=159">
 </head>
 <body>
 <!-- v1.8.76: 아이콘(Lucide, ISC 라이선스 — lucide.dev). 쓰는 것만 넣었다. <svg class="i"><use href="#i-이름"/></svg>로 쓴다. -->
@@ -666,7 +666,7 @@
             <b>안드로이드(크롬)</b>: ⋮ → <b>앱 설치</b> · <b>홈 화면에 추가</b><br>
             <b>삼성 인터넷</b>: ≡ 메뉴 → <b>현재 페이지 추가</b> → <b>홈 화면</b>
           </p>
-          <p class="note-text">도리 보드 <span id="appVersionNote">v1.9.41</span> · 오프라인에서도 열립니다.</p>
+          <p class="note-text">도리 보드 <span id="appVersionNote">v1.9.42</span> · 오프라인에서도 열립니다.</p>
         </div>
       </div>
 
@@ -676,7 +676,7 @@
         <div class="card">
           <div class="version-line">
             <span class="version-who" id="myVersionLabel">내 버전 (모고도리):</span>
-            <span class="version-val" id="myVersionValue">v1.9.41</span>
+            <span class="version-val" id="myVersionValue">v1.9.42</span>
           </div>
           <div class="version-line">
             <span class="version-who" id="peerVersionLabel">상대 버전 (도리):</span>
@@ -830,6 +830,25 @@
   <input type="file" id="profilePhotoInput" class="photo-input" accept="image/*,.heic,.heif" hidden>
 </div>
 
+<!-- ============ 프로필 사진 위치 맞추기 (v1.9.42) ============ -->
+<div class="avcrop" id="avCrop" role="dialog" aria-modal="true" aria-labelledby="h-avcrop" aria-hidden="true" hidden>
+  <div class="avcrop-head">
+    <button type="button" class="avcrop-btn" id="avCropCancel">취소</button>
+    <h2 id="h-avcrop">사진 위치 맞추기</h2>
+    <button type="button" class="avcrop-btn ok" id="avCropOk">완료</button>
+  </div>
+  <p class="avcrop-tip">동그라미 안이 프로필 사진이에요 · 끌어서 옮기고, 두 손가락으로 늘리거나 줄여요</p>
+  <div class="avcrop-stage" id="avCropStage"><img id="avCropImg" alt="고른 사진" draggable="false"><div class="avcrop-ring" aria-hidden="true"></div></div>
+  <label class="avcrop-zoom"><span aria-hidden="true">－</span><input type="range" id="avCropZoom" min="1" max="4" step="0.01" value="1" aria-label="사진 확대" autocomplete="off"><span aria-hidden="true">＋</span></label>
+  <div class="avcrop-prev" aria-label="상대에게 보이는 모습">
+    <p class="avcrop-prev-t">상대에게 이렇게 보여요</p>
+    <div class="avcrop-prev-row">
+      <div class="avcrop-chat"><span class="avp avp-chat"><img alt="" draggable="false"></span><span class="avcrop-chat-b"><i class="avcrop-chat-n">채팅</i><span class="avcrop-chat-m">안녕! 오늘 뭐 해?</span></span></div>
+      <span class="avp avp-big"><img alt="" draggable="false"></span>
+    </div>
+  </div>
+</div>
+
 <!-- ============ 사진 모아보기 (v1.8.24) ============ -->
 <div class="sheet-backdrop" id="galleryBackdrop"></div>
 <div class="sheet gallery-sheet" id="gallerySheet" role="dialog" aria-modal="true" aria-labelledby="h-gallery" aria-hidden="true">
@@ -877,11 +896,11 @@
   </div>
 </div>
 
-<script src="core.js?v=158"></script>
-<script src="games.js?v=158"></script>
-<script src="couple.js?v=158"></script>
-<script src="stickers.js?v=158"></script>
-<script src="picker.js?v=158"></script>
-<script src="app.js?v=158"></script>
+<script src="core.js?v=159"></script>
+<script src="games.js?v=159"></script>
+<script src="couple.js?v=159"></script>
+<script src="stickers.js?v=159"></script>
+<script src="picker.js?v=159"></script>
+<script src="app.js?v=159"></script>
 </body>
 </html>

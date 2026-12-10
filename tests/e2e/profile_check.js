@@ -87,7 +87,8 @@ const BOARD = { shopping: [], plans: [], anniversaries: [{ id: 'a1', title: '사
 
   // 사진 바꾸기
   const upBefore = upserts.length;
-  await pg.setInputFiles('#profilePhotoInput', { name: 'me.png', mimeType: 'image/png', buffer: PIC }); await sleep(2500);
+  await pg.setInputFiles('#profilePhotoInput', { name: 'me.png', mimeType: 'image/png', buffer: PIC }); await sleep(1200);
+  await pg.click('#avCropOk'); await sleep(1800); // v1.9.42: 위치 맞추기 → 그대로 완료
   ok(uploads.length === 1, 'upload-photo로 한 번 올림', String(uploads.length));
   const dim = uploads[0] ? await pg.evaluate(src => new Promise(r => { const i = new Image(); i.onload = () => r([i.naturalWidth, i.naturalHeight, src.length]); i.onerror = () => r([0, 0, 0]); i.src = src; }), uploads[0].photo) : [0, 0, 0];
   ok(dim[0] === 256 && dim[1] === 256 && dim[2] < 60000, '가운데를 256px 정사각형으로 잘라 작게 올림', JSON.stringify(dim));

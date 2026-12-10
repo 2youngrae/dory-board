@@ -3607,3 +3607,28 @@ html { font-size: calc(16px * var(--fs, 1)); }
 /* 큰 글자에서 숫자·이름이 중간에서 끊기지 않게 */
 .today-days .td-big { white-space: nowrap; }
 .prof-row-t b { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ===== v1.9.42: 프로필 사진 위치 맞추기 ===== */
+.avcrop { position: fixed; inset: 0; z-index: 55; display: flex; flex-direction: column; align-items: center; gap: .75rem; padding: calc(var(--sat) + .5rem) 1rem calc(var(--sab) + 1rem); background: #121012; color: #fff; overflow-y: auto; overscroll-behavior: contain; }
+.avcrop[hidden] { display: none; }
+.avcrop-head { display: flex; align-items: center; width: 100%; max-width: 26.25rem; gap: .5rem; }
+.avcrop-head h2 { flex: 1; margin: 0; text-align: center; font-size: 1.0625rem; font-weight: 800; }
+.avcrop-btn { font: inherit; font-size: .9375rem; font-weight: 700; color: #fff; background: rgba(255, 255, 255, .12); border: 0; border-radius: 6.1875rem; padding: .5rem 1rem; cursor: pointer; }
+.avcrop-btn.ok { background: var(--accent); }
+.avcrop-tip { margin: 0; font-size: .78125rem; color: rgba(255, 255, 255, .7); text-align: center; word-break: keep-all; }
+.avcrop-stage { position: relative; flex: none; width: min(84vw, 20rem, 52vh); aspect-ratio: 1; overflow: hidden; border-radius: .5rem; background: #000; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab; }
+.avcrop-stage img { position: absolute; left: 0; top: 0; max-width: none; transform-origin: 0 0; pointer-events: none; -webkit-user-drag: none; }
+.avcrop-ring { position: absolute; inset: 0; border-radius: 50%; box-shadow: 0 0 0 200vmax rgba(0, 0, 0, .58); outline: 2px solid rgba(255, 255, 255, .9); outline-offset: -1px; pointer-events: none; }
+.avcrop-zoom { display: flex; align-items: center; gap: .625rem; width: min(84vw, 20rem); font-size: 1rem; color: rgba(255, 255, 255, .8); }
+.avcrop-zoom input { flex: 1; accent-color: var(--accent); }
+.avcrop-prev { width: 100%; max-width: 26.25rem; padding: .75rem .875rem; border-radius: 1rem; background: var(--bg); color: var(--text); }
+.avcrop-prev-t { margin: 0 0 .5rem; font-size: .75rem; font-weight: 700; color: var(--muted); }
+.avcrop-prev-row { display: flex; align-items: center; justify-content: space-between; gap: .75rem; }
+.avp { position: relative; display: block; flex: none; overflow: hidden; border-radius: 50%; background: var(--surface-2); box-shadow: 0 0 0 1px var(--line); }
+.avp img { position: absolute; left: 0; top: 0; max-width: none; transform-origin: 0 0; }
+.avp-chat { width: 2.25rem; height: 2.25rem; }
+.avp-big { width: 4.5rem; height: 4.5rem; }
+.avcrop-chat { display: flex; align-items: flex-start; gap: .375rem; min-width: 0; }
+.avcrop-chat-b { display: flex; flex-direction: column; gap: .1875rem; min-width: 0; }
+.avcrop-chat-n { font-style: normal; font-size: .71875rem; font-weight: 700; color: var(--muted); }
+.avcrop-chat-m { padding: .5rem .75rem; border-radius: .375rem 1.125rem 1.125rem 1.125rem; background: var(--surface); border: 1px solid var(--line); font-size: .90625rem; white-space: nowrap; }

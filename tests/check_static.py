@@ -1030,6 +1030,11 @@ ok("var FONT_SCALES = [0.85, 0.92, 1, 1.1, 1.2];" in app and "var LS_FONT_SCALE 
 ok(all(f'data-fs="{v}"' in html for v in ('0.85', '0.92', '1', '1.1', '1.2')) and 'id="fontScaleHint"' in html, 'v1.9.41: 설정 글자 크기 버튼')
 ok("localStorage.getItem('couple-board:font-scale:v1')" in html and "fs === 0.85 || fs === 0.92 || fs === 1.1 || fs === 1.2" in html, 'v1.9.41: 첫 페인트 전에 글자 크기 적용(같은 키·같은 값)')
 ok('NOTE_MIN_H * k' in app and 'NOTE_MAX_H * k' in app, 'v1.9.41: 채팅 입력 칸 높이도 글자 크기만큼')
+# ---- v1.9.42: 프로필 사진 위치 맞추기 ----
+ok(all(f'id="{i}"' in html for i in ('avCrop', 'avCropStage', 'avCropImg', 'avCropZoom', 'avCropOk', 'avCropCancel')) and 'class="avcrop-ring"' in html, 'v1.9.42: 위치 맞추기 칸(무대·동그라미·막대·완료·취소)')
+ok('return openAvCrop(data);' in app and 'return avatarCrop(picked, rect);' in app and "if (m === 'cancel') return false;" in app, 'v1.9.42: 고른 뒤 위치 맞추기 → 고른 칸으로 자르기 · 취소는 조용히')
+ok('var AVC_MAX = 4;' in app and "backOpen('avcrop'" in app and "stage.addEventListener('wheel'" in app, 'v1.9.42: 4배까지·뒤로 가기·휠')
+ok('.avcrop-stage {' in css and 'touch-action: none;' in css[css.index('.avcrop-stage {'):css.index('.avcrop-stage {') + 400], 'v1.9.42: 무대는 브라우저 확대·스크롤 대신 직접 끌기')
 
 ok('create table if not exists public.push_photos' in sql, 'v1.8.9 schema: push_photos 표')
 ok('alter table public.push_photos enable row level security' in sql, 'v1.8.9 schema: push_photos RLS')
