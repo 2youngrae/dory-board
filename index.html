@@ -15,7 +15,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="도리 보드">
-<link rel="stylesheet" href="styles.css?v=157">
+<link rel="stylesheet" href="styles.css?v=158">
 </head>
 <body>
 <!-- v1.8.76: 아이콘(Lucide, ISC 라이선스 — lucide.dev). 쓰는 것만 넣었다. <svg class="i"><use href="#i-이름"/></svg>로 쓴다. -->
@@ -68,6 +68,11 @@
     var meta = document.querySelector('meta[name="theme-color"]');
     if (meta) meta.setAttribute('content', bg);
   } catch (e) { /* 저장소를 못 쓰면 기기 설정 그대로 */ }
+  /* v1.9.41: 글자 크기(설정) — 그리기 전에 맞춰 크기가 바뀌며 출렁이지 않게 */
+  try {
+    var fs = Number(localStorage.getItem('couple-board:font-scale:v1'));
+    if (fs === 0.85 || fs === 0.92 || fs === 1.1 || fs === 1.2) document.documentElement.style.setProperty('--fs', String(fs));
+  } catch (e2) { /* 저장소를 못 쓰면 보통 크기 */ }
 })();
 </script>
 <div class="app">
@@ -551,6 +556,21 @@
         </div>
       </div>
 
+      <!-- v1.9.41: 글자 크기 — 글자와 버튼·여백·말풍선이 같이 커지고 작아진다(이 폰에만) -->
+      <div class="section settings-font">
+        <h3><span class="fs-ic" aria-hidden="true">가</span>글자 크기</h3>
+        <div class="card">
+          <div class="seg fs-seg" id="fontScaleSwitch" role="group" aria-label="글자 크기">
+            <button type="button" data-fs="0.85" aria-pressed="false" aria-label="아주 작게"><span class="fs-a">가</span></button>
+            <button type="button" data-fs="0.92" aria-pressed="false" aria-label="작게"><span class="fs-b">가</span></button>
+            <button type="button" data-fs="1" aria-pressed="true" aria-label="보통"><span class="fs-c">가</span></button>
+            <button type="button" data-fs="1.1" aria-pressed="false" aria-label="크게"><span class="fs-d">가</span></button>
+            <button type="button" data-fs="1.2" aria-pressed="false" aria-label="아주 크게"><span class="fs-e">가</span></button>
+          </div>
+          <p class="note-text" id="fontScaleHint">보통 (100%) · 이 폰에만 적용돼요</p>
+        </div>
+      </div>
+
       <!-- v1.9.17: 앱을 열면 처음 보일 화면 -->
       <div class="section settings-start">
         <h3><svg class="i" aria-hidden="true" focusable="false"><use href="#i-house"/></svg>앱을 열면</h3>
@@ -646,7 +666,7 @@
             <b>안드로이드(크롬)</b>: ⋮ → <b>앱 설치</b> · <b>홈 화면에 추가</b><br>
             <b>삼성 인터넷</b>: ≡ 메뉴 → <b>현재 페이지 추가</b> → <b>홈 화면</b>
           </p>
-          <p class="note-text">도리 보드 <span id="appVersionNote">v1.9.40</span> · 오프라인에서도 열립니다.</p>
+          <p class="note-text">도리 보드 <span id="appVersionNote">v1.9.41</span> · 오프라인에서도 열립니다.</p>
         </div>
       </div>
 
@@ -656,7 +676,7 @@
         <div class="card">
           <div class="version-line">
             <span class="version-who" id="myVersionLabel">내 버전 (모고도리):</span>
-            <span class="version-val" id="myVersionValue">v1.9.40</span>
+            <span class="version-val" id="myVersionValue">v1.9.41</span>
           </div>
           <div class="version-line">
             <span class="version-who" id="peerVersionLabel">상대 버전 (도리):</span>
@@ -857,11 +877,11 @@
   </div>
 </div>
 
-<script src="core.js?v=157"></script>
-<script src="games.js?v=157"></script>
-<script src="couple.js?v=157"></script>
-<script src="stickers.js?v=157"></script>
-<script src="picker.js?v=157"></script>
-<script src="app.js?v=157"></script>
+<script src="core.js?v=158"></script>
+<script src="games.js?v=158"></script>
+<script src="couple.js?v=158"></script>
+<script src="stickers.js?v=158"></script>
+<script src="picker.js?v=158"></script>
+<script src="app.js?v=158"></script>
 </body>
 </html>

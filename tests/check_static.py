@@ -98,7 +98,16 @@ SWV = re.search(r"var VERSION = '(v[0-9.]+)';", sw).group(1)           # sw.js
 CACHE = re.search(r'href="styles\.css\?v=(\d+)"', html).group(1)     # index.html
 # v1.8.61: 버전별 변경 이력은 CHANGELOG.md로 옮겨 갔다 → 문서 검사는 둘을 합쳐서 본다.
 DOCS = (ROOT/'README.md').read_text() + '\n' + (ROOT/'CHANGELOG.md').read_text()
-css = (ROOT/'styles.css').read_text()
+css_raw = (ROOT/'styles.css').read_text()
+# v1.9.41: styles.css의 크기는 rem(글자 크기 조절)이다. 예전 검사들은 px 글자로 적혀 있어
+#   검사용으로만 rem → px(×16)로 되돌려 본다(scripts/css_rem.py와 반대 방향, 값은 정확히 같다).
+def _derem(t):
+    def _r(m):
+        v = float(m.group(2)) * 16
+        s = ('%.4f' % v).rstrip('0').rstrip('.')
+        return m.group(1) + s + 'px'
+    return re.sub(r'(?<![\w.#-])(-?)(\d*\.?\d+)rem\b', _r, t)
+css = _derem(css_raw)
 ok(css.count('{') == css.count('}'), 'CSS 중괄호 균형', (css.count('{'), css.count('}')))
 ok('@media (prefers-color-scheme: dark)' in css, 'CSS 다크 모드')
 ok('env(safe-area-inset-bottom' in css, 'CSS 안전 영역 하단 패딩')
@@ -483,7 +492,7 @@ ok('id="settingsUser"' not in html, 'v1.8: 설정창의 중복 사용자 토글 
 ok(settings.index('pushBadge') < settings.index('syncBadge2'), 'v1.8: 푸시 알림 섹션이 동기화보다 위')
 ok('id="syncMoreToggle"' in settings and 'id="syncMore"' in settings, 'v1.8: 연결 설정 접기')
 ok('id="dataMoreToggle"' in settings and 'id="dataMore"' in settings, 'v1.8: 데이터 백업·초기화 접기')
-ok(settings.count('note-text') <= 7, 'v1.8: 설정창 긴 안내문 축소', settings.count('note-text'))
+ok(settings.count('note-text') <= 8, 'v1.8: 설정창 긴 안내문 축소(v1.9.41 글자 크기 안내 +1)', settings.count('note-text'))
 ok('id="syncQuickRow"' in settings and 'id="sbNow"' in settings, 'v1.8: 연결 상태 요약 + 지금 동기화')
 ok('setAccordion' in app and 'bindAccordion' in app, 'v1.8: 아코디언 열기·닫기')
 ok('#syncMore' in css and '#dataMore' in css and '.acc-toggle' in css, 'v1.8 CSS: 설정 아코디언')
@@ -781,7 +790,7 @@ ok("QA_START = '2026-12-05'" in _core and 'function dailyQuestion(' in _core and
    'v1.9.1 core: 날짜로 정해지는 질문·특별한 날')
 
 # v1.9.2: 스크롤바 숨기기
-_css = (ROOT/'styles.css').read_text()
+_css = css  # v1.9.41: rem → px로 되돌린 것
 ok('html, body, * { scrollbar-width: none;' in _css and '*::-webkit-scrollbar { display: none;' in _css, 'v1.9.2 styles: 모든 스크롤바 숨김')
 
 # v1.9.3: 아이폰 사파리 연락처 자동 완성 줄 막기(이름에 search)
@@ -1012,6 +1021,15 @@ ok(all(f'id="{i}"' in html for i in ('profileSheet', 'profileBackdrop', 'profile
 ok("['profileSheet', 'profileBackdrop']" in app and "backOpen('profile', closeProfile)" in app, 'v1.9.40: 프로필 시트 끌어 닫기·뒤로 가기')
 ok("profile: sectionSig(b && b.profile)" in app and "'bucket', 'balance', 'profile'].some(" in app, 'v1.9.40: 프로필 바뀌면 동기화 구간으로 알림')
 ok('var AVATAR_SIDE = 256;' in app and 'uploadPhoto(small)' in app, 'v1.9.40: 프로필 사진 256px로 잘라 올림')
+# ---- v1.9.41: 글자 크기 ----
+import subprocess as _sp
+_rc = _sp.run(['python3', str(ROOT/'scripts'/'css_rem.py'), '--check'], capture_output=True, text=True)
+ok(_rc.returncode == 0, 'v1.9.41: styles.css 크기는 모두 rem(3px 이상 px 없음 · scripts/css_rem.py)', _rc.stdout.strip())
+ok('html { font-size: calc(16px * var(--fs, 1)); }' in css_raw, 'v1.9.41: html 글자 크기 = 16px × --fs')
+ok("var FONT_SCALES = [0.85, 0.92, 1, 1.1, 1.2];" in app and "var LS_FONT_SCALE = 'couple-board:font-scale:v1';" in app, 'v1.9.41: 글자 크기 다섯 단계(이 폰에만)')
+ok(all(f'data-fs="{v}"' in html for v in ('0.85', '0.92', '1', '1.1', '1.2')) and 'id="fontScaleHint"' in html, 'v1.9.41: 설정 글자 크기 버튼')
+ok("localStorage.getItem('couple-board:font-scale:v1')" in html and "fs === 0.85 || fs === 0.92 || fs === 1.1 || fs === 1.2" in html, 'v1.9.41: 첫 페인트 전에 글자 크기 적용(같은 키·같은 값)')
+ok('NOTE_MIN_H * k' in app and 'NOTE_MAX_H * k' in app, 'v1.9.41: 채팅 입력 칸 높이도 글자 크기만큼')
 
 ok('create table if not exists public.push_photos' in sql, 'v1.8.9 schema: push_photos 표')
 ok('alter table public.push_photos enable row level security' in sql, 'v1.8.9 schema: push_photos RLS')
@@ -3007,7 +3025,7 @@ def _box39(v):
 _R39 = DOCS
 _settings39 = html[html.index('id="view-settings"'):html.index('</main>')]
 ok('<div class="settings-pair">' in _settings39, 'v1.8.39 index: 현재 사용자·화면 테마를 좌우 묶음(.settings-pair)으로')
-_pair39 = _settings39[_settings39.index('<div class="settings-pair">'):_settings39.index('<!-- v1.9.17: 앱을 열면')]  # v1.9.17: 바로 아래 '앱을 열면' 칸 앞까지
+_pair39 = _settings39[_settings39.index('<div class="settings-pair">'):_settings39.index('<!-- v1.9.41: 글자 크기')]  # v1.9.17·v1.9.41: 바로 아래 '글자 크기' 칸 앞까지
 ok(_pair39.count('class="section settings-') == 2, 'v1.8.39 index: 좌우 두 섹션',
    _pair39.count('class="section settings-'))
 ok(_pair39.index('id="userSwitch"') < _pair39.index('id="themeSwitch"'),
@@ -3021,7 +3039,7 @@ ok(_pair39.count('aria-pressed=') == 5, 'v1.8.39 index: aria-pressed 5개 유지
 ok('id="userHint"' in _pair39[_pair39.index('id="userSwitch"'):_pair39.index('id="themeSwitch"')] and
    _pair39.index('id="themeHint"') > _pair39.index('id="themeSwitch"'),
    'v1.8.39 index: 안내 문구는 각 카드 안')
-ok(_settings39.count('class="section') - _settings39.count('id="adminSection"') == 9, 'v1.8.39 → v1.9.17 index: 설정 섹션 9개(상태 한눈에 + 2열 묶음 2 + 앱을 열면 + 푸시·동기화·데이터·설치·버전, 숨은 관리자 칸 제외)',
+ok(_settings39.count('class="section') - _settings39.count('id="adminSection"') == 10, 'v1.8.39 → v1.9.41 index: 설정 섹션 10개(상태 한눈에 + 2열 묶음 2 + 글자 크기 + 앱을 열면 + 푸시·동기화·데이터·설치·버전, 숨은 관리자 칸 제외)',
    _settings39.count('class="section'))
 
 # CSS: 2열 그리드 · 컴팩트 여백
@@ -3291,7 +3309,7 @@ ok(f'현재 앱 버전: **{CUR}**' in _R41, 'v1.8.41 README: 꼬리 버전')
 
 # ---- v1.8.42: 사진 버튼 → 📷 사진 촬영 / 🖼️ 앨범에서 선택 메뉴 ----
 _R42 = DOCS
-_css42 = (ROOT/'styles.css').read_text()
+_css42 = css  # v1.9.41: rem → px로 되돌린 것
 _app42 = _strip_comments(app)
 ok('id="notePhotoMenu"' in html and 'role="menu"' in html, 'v1.8.42 index: 사진 메뉴(role=menu)')
 _menu42 = re.search(r'<div[^>]*id="notePhotoMenu"[^>]*>', html)

@@ -14,6 +14,7 @@
   var LS_TAB = 'couple-board:tab:v1'; // 마지막으로 보던 탭
   var LS_NOTES_SEEN = 'couple-board:notes-seen:v1'; // 쪽지 탭을 마지막으로 연 시각(새 쪽지 배지)
   var LS_THEME = 'couple-board:theme:v1'; // 화면 테마: system | light | dark (기본 system)
+  var LS_FONT_SCALE = 'couple-board:font-scale:v1'; // v1.9.41: 글자 크기(이 폰에만) 0.85~1.2
   var LS_WEATHER = 'couple-board:weather:v1'; // 헤더 날씨 캐시(좌표·기온·코드·시각)
   var LS_PUSH_USER = 'couple-board:push-user:v1'; // 알림 구독에 마지막으로 적어 둔 사용자 이름
   var LS_PUSH_WANT = 'couple-board:push-want:v1'; // v1.9.19: 이 기기에서 알림을 켜 두었는지('1'·'0')
@@ -25,7 +26,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.9.40';
+  var APP_VERSION = 'v1.9.41';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -275,6 +276,47 @@
         : cur === 'dark' ? '항상 어두운 화면'
         : '기기 설정을 따라가요';
     }
+  }
+
+  /* ================= 글자 크기 (v1.9.41) =================
+     ⚙️ 설정 > 글자 크기에서 다섯 단계를 고른다(이 폰에만 — 보드에 싣지 않는다).
+     styles.css의 크기는 모두 rem(scripts/css_rem.py)이고 html 글자 크기가 16px × --fs라서
+     글자·여백·버튼·말풍선·카드가 같은 비율로 커지고 작아진다. 보통(1)에서는 예전과 똑같다.
+     좁은 폰(아이폰 14 Pro 393px 등)에서 '작게'를 고르면 한 줄에 더 많이 들어간다.
+     첫 화면 깜빡임은 index.html의 첫 페인트 스크립트가 같은 키로 막는다. */
+  var FONT_SCALES = [0.85, 0.92, 1, 1.1, 1.2];
+  var FONT_SCALE_NAMES = ['아주 작게', '작게', '보통', '크게', '아주 크게'];
+  function normFontScale(v) { var n = Number(v); return FONT_SCALES.indexOf(n) >= 0 ? n : 1; }
+  function fontScale() { return normFontScale(readLS(LS_FONT_SCALE)); }
+  function applyFontScale(v) {
+    var n = normFontScale(v), el = themeRoot();
+    if (el && el.style) {
+      try { if (n === 1) el.style.removeProperty('--fs'); else el.style.setProperty('--fs', String(n)); } catch (e) { /* 무시 */ }
+    }
+    return n;
+  }
+  function setFontScale(v) {
+    var n = normFontScale(v);
+    if (n === fontScale() && readLS(LS_FONT_SCALE)) { renderFontScale(); return n; }
+    var atEnd = chatAtEnd();
+    writeLS(LS_FONT_SCALE, String(n));
+    applyFontScale(n);
+    renderFontScale();
+    // 크기를 재서 그리는 것들(캐릭터 무대·입력 칸 높이·채팅 맨 아래)을 새 크기로 맞춘다
+    setTimeout(function () {
+      try { root.dispatchEvent(new Event('resize')); } catch (e) { /* 무시 */ }
+      if ($id('noteText') && $id('noteText').value) growNoteText();
+      if (atEnd) { var box = $id('noteList'); if (box && typeof box.scrollHeight === 'number') box.scrollTop = box.scrollHeight; }
+    }, 30);
+    return n;
+  }
+  function renderFontScale() {
+    var cur = fontScale();
+    Array.prototype.forEach.call(document.querySelectorAll('[data-fs]'), function (b) {
+      b.setAttribute('aria-pressed', Number(b.getAttribute('data-fs')) === cur ? 'true' : 'false');
+    });
+    var hint = $id('fontScaleHint'), i = FONT_SCALES.indexOf(cur);
+    if (hint) hint.textContent = FONT_SCALE_NAMES[i] + ' (' + Math.round(cur * 100) + '%) · 이 폰에만 적용돼요';
   }
 
   /* ================= 작은 도우미 ================= */
@@ -6512,8 +6554,9 @@
     if (!el || !el.style) return;
     el.style.height = 'auto';
     var h = Number(el.scrollHeight);
-    if (!isFinite(h) || h < NOTE_MIN_H) h = NOTE_MIN_H;
-    el.style.height = (h > NOTE_MAX_H ? NOTE_MAX_H : h) + 'px';
+    var k = fontScale(), lo = NOTE_MIN_H * k, hi = NOTE_MAX_H * k; // v1.9.41: 글자 크기만큼
+    if (!isFinite(h) || h < lo) h = lo;
+    el.style.height = Math.round(h > hi ? hi : h) + 'px';
   }
 
   function resetNoteText() {
@@ -14631,6 +14674,9 @@
     Array.prototype.forEach.call(document.querySelectorAll('[data-theme-opt]'), function (btn) {
       btn.addEventListener('click', function () { setTheme(btn.getAttribute('data-theme-opt')); });
     });
+    Array.prototype.forEach.call(document.querySelectorAll('[data-fs]'), function (btn) { // v1.9.41: 글자 크기
+      btn.addEventListener('click', function () { setFontScale(btn.getAttribute('data-fs')); });
+    });
 
     // 상단 날짜·날씨를 누르면 날씨를 바로 새로 받는다(위치 재시도 포함).
     var dwBtn = $id('headerDateWeather');
@@ -15957,6 +16003,8 @@
       else if (mqDark && mqDark.addListener) mqDark.addListener(function () { applyTheme(themeMode()); });
     } catch (eMq) { /* 무시 */ }
     renderThemeButtons();
+    applyFontScale(fontScale()); // v1.9.41: 첫 페인트 스크립트와 같은 값(못 돌았어도 맞춘다)
+    renderFontScale();
     handleShareLink();
 
     // 시작 탭: 주소(#tab= / ?tab=) → 저장된 마지막 탭 → 기본(할 일)

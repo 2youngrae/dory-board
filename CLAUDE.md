@@ -6,6 +6,7 @@
 1. **먼저 `CODEMAP.md`를 읽고**, 필요한 구역만 줄 번호로 읽어서 작업합니다. `app.js`(약 1만 줄)를 통째로 읽지 않습니다.
 2. **변경 이력은 `CHANGELOG.md` 끝에** `## 10-NN) 제목 (vX.Y.Z)` 절로 덧붙입니다. README에는 이력을 쓰지 않습니다.
 3. **작업이 끝나면 `python3 scripts/codemap.py`를 실행**해 `CODEMAP.md`의 줄 번호를 맞춥니다.
+4. **CSS 크기는 rem으로 적습니다**(글자 크기 조절, v1.9.41). 3px 이상은 `N/16rem`. px로 썼다면 `python3 scripts/css_rem.py`를 한 번 돌리면 바뀝니다(`--check`로 확인).
 
 ## 작업 전에
 - **GitHub `main`의 최신 상태부터 확인**합니다(`git fetch origin main` 후 비교). 이 저장소는 여러 AI가 번갈아 고치므로, 오래된 버전 위에서 작업하면 다른 사람의 수정을 되돌리게 됩니다.
