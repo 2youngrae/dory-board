@@ -747,6 +747,9 @@ collect('JSON.stringify(runPhase194())', c194)
 # v1.9.34: 채팅 입력줄 이모티콘 버튼은 선 아이콘, 전송은 종이비행기 동그란 버튼(40px) (tests/e2e/composer_icons_check.js).
 # v1.9.35: 2초 안에 화면으로 돌아와도 '접속 중'을 다시 올림 — 보고 있는 상대에게 채팅 알림 안 감 (tests/e2e/presence_push_check.js).
 # v1.9.36: 유튜브 링크 미리보기는 폰이 유튜브 oEmbed로 바로 읽음(서버 함수는 구글 로봇 확인에 막힘) (tests/e2e/youtube_preview_check.js).
+# v1.9.37: 미니게임 목록 ▶ 버튼을 카드 흐름 안에(아이폰 스크롤 때 따로 놀던 것) (tests/e2e/game_list_scroll_check.js).
+# v1.9.38: 시트 끌어 내려 닫기 · 작은 버튼 누르는 자리 넓힘 · 시트 끝 스크롤 막기 · 오늘 무대 자기 층 (tests/e2e/touch_ux_check.js).
+# v1.9.39: 채팅 묶기 · 탭 점(상대 새 소식) · 데이트 다가오는 순 · 오늘 탭 접기 · 질문 띠 칩 · 알림 묻기 (tests/e2e/ux_more_check.js).
 # v1.9.10: 상대 '입력 중' 말풍선 떨림 없애기(입력 그침 0.8초 유예·부드럽게 자라고 접힘·다시 그릴 때 깜빡임 없음).
 # v1.9.9: 고슴도치를 세밀한 도트로 다시 그림(tests/e2e/couple_check.js).
 # v1.9.8: 도트 캐릭터가 늘 상대 쪽을 봄·고슴도치 펫(tests/e2e/couple_check.js).
@@ -3132,8 +3135,8 @@ js(c76, """(function () { var t = Date.now(); var B = CoupleBoardApp._debug.boar
 rec('v1.8.76 아무나 항목엔 담당 칩 없음', js(c76, "CoupleBoardApp._debug.board() && document.querySelector('#shopList [data-item=\"s76a\"]').querySelectorAll('.chip').length") == 0)
 rec('v1.8.76 담당자 정한 항목은 칩', '도리' in js(c76, "document.querySelector('#shopList [data-item=\"s76b\"]').textContent"))
 rec('v1.8.76 데이트 타일·기념일 카드에 data-item', js(c76, "!!document.querySelector('#planList [data-item=\"p76\"]') && !!document.querySelector('#annList [data-item=\"a76\"]')") is True)
-rec('v1.8.76 탭 배지: 할 일은 점', js(c76, "document.getElementById('tabBadgeShopping').getAttribute('data-kind')") == 'dot'
-    and js(c76, "document.getElementById('tabBadgeShopping').textContent") == '2')
+rec('v1.8.76 탭 배지: 할 일은 점(v1.9.39: 남은 수로는 안 켜짐)', js(c76, "document.getElementById('tabBadgeShopping').getAttribute('data-kind')") == 'dot'
+    and js(c76, "document.getElementById('tabBadgeShopping').hidden") is True)
 rec('v1.8.76 탭 배지: 채팅은 숫자', js(c76, "document.getElementById('tabBadgeNotes').getAttribute('data-kind')") is None)
 rec('v1.8.76 ⋯ 버튼은 아이콘(글자 없음)', js(c76, "document.querySelector('#shopList [data-item=\"s76a\"]').querySelector('.more').textContent") == '')
 js(c76, "CoupleBoardApp._debug.setTab('plans');")

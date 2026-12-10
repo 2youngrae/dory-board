@@ -25,7 +25,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.9.36';
+  var APP_VERSION = 'v1.9.39';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -87,7 +87,7 @@
   var ui = {
     tab: 'shopping', shopOwner: '아무나', shopRemindTo: '모두', annYearly: true, installPrompt: null, photos: {},
     annLunar: false, annLeap: false, // v1.8.43: 기념일 추가 폼의 양력/음력·윤달 선택
-    shopFilter: 'all', planFilter: 'all', doneOpen: false, todoLaterOpen: false, annPastOpen: false, // v1.7: 필터 · 완료 접기 상태
+    shopFilter: 'all', planFilter: 'all', doneOpen: false, todoLaterOpen: false, annPastOpen: false, planPastOpen: false, // v1.7: 필터 · 완료 접기 상태
     reactOpen: '', replyTo: null, // v1.8.19: 이모지 고르개를 연 쪽지 id · 답장 중인 원본 인용 스냅샷
     shopRepeat: { freq: 'none', days: [], day: 1 }, // v1.8.22: 추가 폼의 반복 초안
     noteQuery: '', searchOpen: false, galleryOpen: false, // v1.8.24: 쪽지 검색·사진 모아보기
@@ -5382,13 +5382,74 @@
     el.textContent = count > 99 ? '99+' : String(count);
   }
 
+  /* ---- v1.9.39: 할 일·데이트·기념일 탭의 빨간 점 = 상대가 새로 넣거나 바꾼 것 ----
+     예전에는 '남은 것이 하나라도 있으면' 점을 켜서 늘 켜져 있었다(진짜 새 소식이 묻힘).
+     이제 상대 쪽에서 들어온 보드(동기화·실시간 항목)를 내 보드에 합칠 때, 그 때문에 새로 생기거나 바뀐
+     항목만 탭별로 적어 두고(이 폰에만, LS_TAB_NEWS) 그 탭을 보면 지운다. 내가 이 폰에서 바꾼 것은
+     합치기를 거치지 않으므로 점이 켜지지 않는다. 처음 받는 보드(그 구간이 비어 있던 경우)는 소식으로 치지 않는다. */
+  var LS_TAB_NEWS = 'couple-board:tab-news:v1';
+  var NEWS_SECS = { shopping: 'shopping', plans: 'plans', anniversaries: 'ann' };
+  function tabNews() {
+    var o = null;
+    try { o = JSON.parse(readLS(LS_TAB_NEWS) || '{}'); } catch (e) { o = null; }
+    if (!o || typeof o !== 'object') o = {};
+    Object.keys(NEWS_SECS).forEach(function (k) { if (!o[k] || typeof o[k] !== 'object') o[k] = {}; });
+    return o;
+  }
+  function saveTabNews(o) { try { writeLS(LS_TAB_NEWS, JSON.stringify(o)); } catch (e) { /* 저장 못 하면 점만 못 남긴다 */ } }
+  /* 합치기 전 세 구간(old)과 합친 뒤 보드를 비교해 상대 소식을 적는다. */
+  function notePeerNews(old) {
+    if (!old) return 0;
+    var news = tabNews(), n = 0;
+    Object.keys(NEWS_SECS).forEach(function (sec) {
+      var before = visible(old[sec] || []);
+      if (!before.length) return;                                // 처음 받는 구간
+      if (ui.tab === NEWS_SECS[sec] && chatOnScreen()) return;  // 지금 보고 있는 탭 = 바로 봄
+      var map = {};
+      before.forEach(function (x) { map[x.id] = Number(x.updatedAt) || 0; });
+      visible(board[sec] || []).forEach(function (x) {
+        var t = Number(x.updatedAt) || 0;
+        if (!(x.id in map) || t > map[x.id]) { news[sec][x.id] = t; n++; }
+      });
+    });
+    if (n) saveTabNews(news);
+    return n;
+  }
+  function peerNewsCount(sec, news) {
+    var m = (news || tabNews())[sec] || {}, ids = Object.keys(m);
+    if (!ids.length) return 0;
+    var live = {};
+    visible(board[sec] || []).forEach(function (x) { live[x.id] = true; });
+    return ids.filter(function (id) { return live[id]; }).length;
+  }
+  function seeTabNews(tab) {
+    var sec = null;
+    Object.keys(NEWS_SECS).forEach(function (k) { if (NEWS_SECS[k] === tab) sec = k; });
+    if (!sec) return false;
+    var news = tabNews();
+    if (!Object.keys(news[sec]).length) return false;
+    news[sec] = {};
+    saveTabNews(news);
+    return true;
+  }
+  /* 병합 전 모습을 id → updatedAt으로 떠 둔다(병합이 항목을 제자리에서 바꿔도 비교되게) */
+  function peerSecs() {
+    var o = {};
+    Object.keys(NEWS_SECS).forEach(function (sec) {
+      o[sec] = visible(board[sec] || []).map(function (x) { return { id: x.id, updatedAt: x.updatedAt }; });
+    });
+    return o;
+  }
+
   function renderBadges() {
     var c = C.tabCounts(board, C.todayKey(), { user: cfg.user, notesSeenAt: currentNotesSeen() });
     /* v1.8.76: 숫자는 읽지 않은 채팅에만 — 할 일·데이트·기념일은 작은 점으로(개수는 상단 칩에 있다).
-       글자(개수)는 그대로 넣어 두어 화면 읽기 프로그램은 개수를 읽는다. */
-    setBadge('tabBadgeShopping', c.shopping, 'dot');
-    setBadge('tabBadgePlans', c.plans, 'dot');
-    setBadge('tabBadgeAnn', c.ann, 'dot');
+       v1.9.39: 점은 상대가 새로 넣거나 바꾼 것이 있을 때만(위 notePeerNews). 보고 있는 탭은 바로 지운다. */
+    if (chatOnScreen()) seeTabNews(ui.tab);
+    var news = tabNews();
+    setBadge('tabBadgeShopping', peerNewsCount('shopping', news), 'dot');
+    setBadge('tabBadgePlans', peerNewsCount('plans', news), 'dot');
+    setBadge('tabBadgeAnn', peerNewsCount('anniversaries', news), 'dot');
     setBadge('tabBadgeNotes', c.notes);
     navWatchUnread(c.notes); // v1.8.96
   }
@@ -5807,8 +5868,15 @@
     var snapPlans = listSnapshot(box); // v1.8.76
     clear(box);
     box.classList.remove('plan-tiles');
+    /* v1.9.39: 날짜가 지난(안 다녀온 것으로 남은) 데이트가 맨 앞에 오던 것 — 다가오는 것(오늘 이후·날짜 없음)을
+       먼저 보이고, '전체'에서는 지난 데이트·다녀온 곳을 아래 접힌 묶음으로 둔다(기념일 탭의 '지난 기념일'처럼).
+       다가오는 것이 하나도 없으면 묶음을 펴 둔다. '갈 곳'은 다가오는 것 뒤에 지난 것, '다녀온 곳'은 예전 그대로. */
+    var today = C.todayKey();
+    var upcoming = open.filter(function (x) { return !x.when || String(x.when).slice(0, 10) >= today; });
+    var pastOpen = open.filter(function (x) { return x.when && String(x.when).slice(0, 10) < today; });
+    pastOpen.sort(function (a, b) { return key(a) < key(b) ? 1 : (key(a) > key(b) ? -1 : 0); }); // 최근에 지난 것부터
     var count = $id('planCount');
-    if (count) count.textContent = open.length ? open.length + '개 예정' : (items.length ? '완료' : '');
+    if (count) count.textContent = upcoming.length ? upcoming.length + '개 예정' : (items.length ? '예정 없음' : '');
     setPressed('#planFilter [data-pfilter]', 'data-pfilter', ui.planFilter);
 
     if (!items.length) {
@@ -5817,11 +5885,12 @@
       return;
     }
 
+    var later = ui.planFilter === 'all' ? pastOpen.concat(done) : []; // 접힌 묶음(전체에서만)
     var shown = ui.planFilter === 'done' ? C.filterPlans(done, 'done')
-      : ui.planFilter === 'todo' ? C.filterPlans(open, 'todo')
-      : C.filterPlans(open, 'all').concat(C.filterPlans(done, 'all'));
+      : ui.planFilter === 'todo' ? C.filterPlans(upcoming.concat(pastOpen), 'todo')
+      : upcoming.slice();
 
-    if (!shown.length) {
+    if (!shown.length && !later.length) {
       box.appendChild(emptyBox(ui.planFilter === 'done' ? '다녀온 곳이 아직 없어요' : '갈 곳이 아직 없어요', '‘전체’로 바꾸면 모두 볼 수 있어요.'));
       refreshPlanMap();
       return;
@@ -5829,6 +5898,16 @@
 
     box.classList.add('plan-tiles'); // v1.8.65: 2열로 빈틈 없이 쌓기(안내 문구만 있을 때는 1열)
     shown.forEach(function (it) { box.appendChild(planCard(it)); });
+    if (later.length) {
+      var pastOpenNow = !upcoming.length || !!ui.planPastOpen;
+      if (!upcoming.length) box.appendChild(h('p', { className: 'plan-none', text: '다가오는 데이트가 없어요. ＋ 추가로 다음 데이트를 적어 봐요.' }));
+      box.appendChild(h('button', {
+        className: 'todo-gh fold plan-fold',
+        attrs: { type: 'button', id: 'planPastToggle', 'aria-expanded': pastOpenNow ? 'true' : 'false' },
+        on: { click: function () { ui.planPastOpen = !pastOpenNow; renderPlans(); } }
+      }, [h('span', { className: 'gl', text: '지난 데이트 · 다녀온 곳 ' + later.length }), h('span', { className: 'gp' }), h('span', { className: 'ga', text: pastOpenNow ? '▴' : '▾' })]));
+      if (pastOpenNow) later.forEach(function (it) { box.appendChild(planCard(it)); });
+    }
     listAnimate(box, snapPlans, 'plans'); // v1.8.76
     refreshPlanMap();
   }
@@ -6877,8 +6956,43 @@
     if (qweek) kids.push(qweek);
     return h('div', {
       className: 'msg ' + (mine ? 'mine' : 'theirs') + (it._archived ? ' archived' : ''),
-      attrs: { 'data-note-id': it.id }
+      attrs: { 'data-note-id': it.id, 'data-g': chatGroupKey(it) } // v1.9.39: 같은 사람·같은 분 묶기
     }, kids);
+  }
+
+  /* ---- v1.9.39: 이어 보낸 메시지 묶기(카톡처럼) ----
+     같은 사람이 같은 분(오전 10:15 같은 시각 글자가 같음)에 이어 보낸 말풍선은
+       · 상대 이름(msg-who)을 첫 말풍선에만 — 뒤의 것은 .cont(이름 감춤·간격 좁힘)
+       · 시각은 마지막 말풍선에만 — 앞의 것은 .tgrp(시각 감춤, 전송·읽음 표시는 그대로)
+     사이에 날짜 구분선이 있거나 사람·분이 바뀌면 새 묶음. 목록을 그린 뒤·말풍선 1개를 붙이거나 바꾼 뒤
+     목록을 한 번 훑어 표시만 다시 맞춘다(말풍선을 다시 만들지 않는다). */
+  function chatGroupKey(it) {
+    return String((it && it.author) || '') + '|' + chatDayKey(it && it.createdAt) + '|' + chatTime(it && it.createdAt);
+  }
+  function setCls(el, cls, on) {
+    if (!el || !el.classList) return;
+    if (on) { if (!el.classList.contains(cls)) el.classList.add(cls); } else if (el.classList.contains(cls)) el.classList.remove(cls);
+  }
+  function regroupChat() {
+    var box = $id('noteList');
+    if (!box || !box.children) return 0;
+    var kids = box.children, prev = null, n = 0;
+    for (var i = 0; i < kids.length; i++) {
+      var el = kids[i];
+      var g = el && el.getAttribute ? el.getAttribute('data-g') : null;
+      if (!g || !el.getAttribute('data-note-id')) { // 날짜 구분선·입력 중 말풍선 등 → 묶음 끊김
+        if (prev) setCls(prev, 'tgrp', false);
+        prev = null;
+        continue;
+      }
+      var same = !!prev && prev.getAttribute('data-g') === g;
+      setCls(el, 'cont', same);
+      if (prev) setCls(prev, 'tgrp', same);
+      if (same) n++;
+      prev = el;
+    }
+    if (prev) setCls(prev, 'tgrp', false);
+    return n;
   }
 
   function renderNotes() {
@@ -6939,6 +7053,7 @@
       }
       box.appendChild(noteItemNode(it));
     });
+    regroupChat(); // v1.9.39
     // v1.8.23: 상대가 입력 중이면 말풍선 흐름의 맨 끝에 '...' 말풍선을 붙인다(새 쪽지가 오면 자동 해제).
     renderTypingBubble();
     if (!chatKeepScroll) scrollChatToEnd();
@@ -7030,6 +7145,7 @@
     // v1.9.10: '입력 중' 말풍선이 떠 있으면 그 앞에 넣는다(늘 맨 끝은 '입력 중')
     putBeforeTyping(box, chatDayKey(it.createdAt) !== lastDayKeyOf(nodes) ? chatDayNode(it) : null);
     putBeforeTyping(box, msgEnter(noteItemNode(it))); // v1.8.76
+    regroupChat(); // v1.9.39: 앞 말풍선과 같은 묶음이면 앞의 시각을 감춘다
     paintNoteCount();
     if (!chatKeepScroll) scrollChatToEnd();
     return true;
@@ -7060,11 +7176,13 @@
     if (!node || !node.parentNode) return false;
     if (it.deleted) {
       node.parentNode.removeChild(node);
+      regroupChat(); // v1.9.39
       paintNoteCount();
       return true;
     }
     var fresh = noteItemNode(it);
     if (!replaceNode(node, fresh)) return false;
+    regroupChat(); // v1.9.39
     paintNoteCount();
     return true;
   }
@@ -7435,6 +7553,7 @@
     // v1.9.10: '입력 중' 말풍선이 떠 있으면 그 앞에 넣는다(늘 맨 끝은 '입력 중')
     putBeforeTyping(box, chatDayKey(it.createdAt) !== lastDayKeyOf(nodes) ? chatDayNode(it) : null);
     putBeforeTyping(box, msgEnter(noteItemNode(it))); // v1.8.76
+    regroupChat(); // v1.9.39: 앞 말풍선과 같은 묶음이면 앞의 시각을 감춘다
     paintNoteCount();
     if (!chatKeepScroll) scrollChatToEnd();
     return true;
@@ -7445,7 +7564,9 @@
     if (!entry) return false;
     var node = noteNode(entry.id);
     if (!node || !node.parentNode) return false;
-    return replaceNode(node, noteItemNode(pendingSendItem(entry)));
+    var ok = replaceNode(node, noteItemNode(pendingSendItem(entry)));
+    if (ok) regroupChat(); // v1.9.39
+    return ok;
   }
 
   /* 칸 하나가 바뀌었을 때, 그 칸을 기다리는 말풍선을 그 자리에서 고친다. */
@@ -8262,6 +8383,7 @@
     renderBadges();
     renderSummary();
     perfMark(item.id, 'A');                  // A: 버튼 → 내 화면에 말풍선
+    setTimeout(maybeAskPush, 700);           // v1.9.39: 알림이 꺼져 있으면 이때 한 번 묻는다
     return item;
   }
   function addItem(sec, data, opts) {
@@ -8899,6 +9021,73 @@
     sheet.setAttribute('aria-hidden', 'false');
     if (back) back.classList.add('open');
     document.body.style.overflow = 'hidden';
+  }
+
+  /* ---- v1.9.38: 시트를 손잡이로 끌어 내려 닫기 ----
+     시트 맨 위에 손잡이(회색 막대)가 있어 아이폰 사용자는 끌어 내리면 닫힐 거라 여기는데, 예전에는 아무 일도
+     없었다. 이제 손잡이·제목 줄(.handle)을 아래로 끌면 시트가 손가락을 따라 내려가고, 90px 넘게 끌었거나 빠르게
+     튕기면 그 시트의 바깥(배경)을 누른 것과 똑같이 닫는다(각 시트의 닫기 함수가 그대로 돈다). 덜 끌면 제자리로.
+     ✕ 같은 버튼을 누르는 것은 움직임이 6px 안이라 끌기로 치지 않는다. */
+  var SHEET_DRAG = { start: 6, close: 90, flick: 0.4 }; // flick: px/ms(천천히 끌기 0.1~0.3 · 튕기기 0.5 이상)
+  var SHEET_DRAG_PAIRS = [['editSheet', 'editBackdrop'], ['gameSheet', 'gameBackdrop'], ['qaSheet', 'qaBackdrop'], ['gallerySheet', 'galleryBackdrop']];
+  function bindSheetDrag(sheet, backdrop) {
+    var handle = sheet && sheet.querySelector ? sheet.querySelector('.handle') : null;
+    if (!handle || !backdrop || handle._dragBound) return false;
+    handle._dragBound = true;
+    var d = null;
+    function reset() {
+      sheet.style.transition = '';
+      sheet.style.transform = '';
+      sheet.classList.remove('dragging');
+    }
+    handle.addEventListener('pointerdown', function (e) {
+      if (!sheet.classList.contains('open')) return;
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      d = { id: e.pointerId, y: e.clientY, x: e.clientX, t: Date.now(), dy: 0, on: false, last: e.clientY, lastT: Date.now(), v: 0 };
+    });
+    handle.addEventListener('pointermove', function (e) {
+      if (!d || e.pointerId !== d.id) return;
+      var dy = e.clientY - d.y, dx = e.clientX - d.x;
+      if (!d.on) {
+        if (dy < SHEET_DRAG.start || Math.abs(dx) > dy) { if (Math.abs(dx) > SHEET_DRAG.start || dy < -SHEET_DRAG.start) d = null; return; }
+        d.on = true;
+        try { handle.setPointerCapture(e.pointerId); } catch (err) { /* 못 잡아도 끌기는 된다 */ }
+        sheet.classList.add('dragging');
+        sheet.style.transition = 'none';
+      }
+      var now = Date.now();
+      if (now > d.lastT) { d.v = (e.clientY - d.last) / (now - d.lastT); d.last = e.clientY; d.lastT = now; }
+      d.dy = Math.max(0, dy);
+      sheet.style.transform = 'translateY(' + d.dy + 'px)';
+      if (e.cancelable) e.preventDefault();
+    });
+    function end(e) {
+      if (!d || (e && e.pointerId !== d.id)) return;
+      var st = d; d = null;
+      if (!st.on) return;
+      var shut = e && e.type !== 'pointercancel' && (st.dy > SHEET_DRAG.close || (st.v > SHEET_DRAG.flick && st.dy > 20));
+      // 손을 뗀 직후 생기는 click이 ✕나 제목 버튼을 누르지 않게 한 번 막는다
+      //   (click이 안 오는 브라우저도 있으므로 0.4초 뒤에는 막기를 푼다)
+      var stop = function (ev) { ev.stopPropagation(); ev.preventDefault(); handle.removeEventListener('click', stop, true); };
+      handle.addEventListener('click', stop, true);
+      setTimeout(function () { handle.removeEventListener('click', stop, true); }, 400);
+      sheet.style.transition = '';
+      if (shut) {
+        sheet.style.transform = '';
+        sheet.classList.remove('dragging');
+        backdrop.click();
+      } else {
+        reset();
+      }
+    }
+    handle.addEventListener('pointerup', end);
+    handle.addEventListener('pointercancel', end);
+    return true;
+  }
+  function bindSheetDrags() {
+    var n = 0;
+    SHEET_DRAG_PAIRS.forEach(function (p) { if (bindSheetDrag($id(p[0]), $id(p[1]))) n++; });
+    return n;
   }
 
   function closeEditSheet() {
@@ -10125,8 +10314,10 @@
     var merged = C.mergeBoards(board, part);
     var touched = PEER_ITEM_SECS.some(function (k) { return sectionSig(merged[k]) !== before[k]; });
     if (touched) {
+      var oldSecs = peerSecs(); // v1.9.39: 상대 소식(탭 점) 비교용
       // 쪽지·읽음 등 다른 값은 지금 보드 그대로 둔다(받은 세 구간만 바꿔 끼운다).
       PEER_ITEM_SECS.forEach(function (k) { board[k] = merged[k]; });
+      notePeerNews(oldSecs);
       saveDataSoon();
       renderShop(); renderPlans(); renderAnn();
       renderSummary(); renderBadges();
@@ -10397,7 +10588,9 @@
       if (mergedFp !== C.boardFingerprint(board)) {
         var peerBefore = latestPeerNote(board); // v1.8.73: 새로 온 상대 쪽지가 있는지
         var wasAtEnd = chatAtEnd();
+        var oldSecs = peerSecs(); // v1.9.39
         board = merged;
+        notePeerNews(oldSecs);
         saveData();
         renderAll();
         var peerAfter = latestPeerNote(board);
@@ -12237,6 +12430,46 @@
       .then(function (res) { return res.ok; }, function () { return false; });
   }
 
+  /* ---- v1.9.39: 알림 켜기를 '필요한 순간'에 묻는다 ----
+     설정 깊숙이 있던 [알림 켜기]를, 채팅을 보낸 직후(답장이 올 때 알림이 필요해지는 순간)
+     입력창 위에 작은 띠로 한 번 보여 준다. [켜기]는 클릭 안에서 바로 enablePush()를 불러
+     아이폰 권한 창 조건(사용자 동작 안에서 동기 호출)을 지킨다. [나중에]는 7일 동안 안 묻는다.
+     이미 켰거나·차단됐거나·지원 안 되거나·동기화를 안 쓰면 묻지 않는다. */
+  var LS_PUSH_ASK = 'couple-board:push-ask:v1';
+  var PUSH_ASK_SNOOZE = 7 * 24 * 3600 * 1000;
+  function pushAskWanted() {
+    if (!syncConfigured() || !pushSupported() && !isIos()) return '';
+    if (push.state === 'on' || push.busy || pushWanted()) return '';
+    if (readPermission() === 'denied') return '';
+    var t = Number(readLS(LS_PUSH_ASK)) || 0;
+    if (t && Date.now() - t < PUSH_ASK_SNOOZE) return '';
+    if (isIos() && !isStandalone()) return 'ios';
+    return pushSupported() ? 'ask' : '';
+  }
+  function hidePushAsk() {
+    var el = $id('pushAsk');
+    if (el && el.parentNode) el.parentNode.removeChild(el);
+  }
+  function pushAskLater() {
+    writeLS(LS_PUSH_ASK, String(Date.now()));
+    hidePushAsk();
+  }
+  function maybeAskPush() {
+    var kind = pushAskWanted();
+    var form = $id('noteForm');
+    if (!kind || !form || !form.parentNode || $id('pushAsk')) return '';
+    var you = partnerOf(cfg.user);
+    var msg = kind === 'ios'
+      ? '🔔 ' + you + '가 답장하면 알림 받기 — 아이폰은 사파리 공유(⬆️) → 홈 화면에 추가한 앱에서 켤 수 있어요'
+      : '🔔 ' + you + '가 답장하면 알림으로 알려 드릴까요?';
+    var kids = [h('span', { className: 'push-ask-t', text: msg })];
+    if (kind === 'ask') kids.push(h('button', { className: 'btn primary small', attrs: { type: 'button', id: 'pushAskOn' }, text: '켜기', on: { click: function () { writeLS(LS_PUSH_ASK, String(Date.now())); hidePushAsk(); enablePush(); } } }));
+    kids.push(h('button', { className: 'push-ask-x', attrs: { type: 'button', id: 'pushAskLater', 'aria-label': '나중에' }, text: kind === 'ask' ? '나중에' : '닫기', on: { click: pushAskLater } }));
+    var el = h('div', { className: 'push-ask', attrs: { id: 'pushAsk', role: 'status' } }, kids);
+    form.parentNode.insertBefore(el, form);
+    return kind;
+  }
+
   function enablePush() {
     if (push.busy) return;
     if (!syncConfigured()) { toast('먼저 실시간 동기화를 저장해 주세요'); switchTab('settings'); return; }
@@ -12759,6 +12992,9 @@
     pill.textContent = txt;
     pill.hidden = !txt;
     pill.className = 'qa-pill ' + cls;
+    // v1.9.39: 내가 답한 날은 띠를 작은 칩으로 접어 채팅 자리를 넓힌다(누르면 그대로 시트)
+    bar.classList.toggle('mini', !!st.me);
+    bar.setAttribute('aria-label', st.me ? '오늘의 질문 · ' + txt : '오늘의 질문 · ' + q.text);
     if ($id('todayQa')) renderTodayQa(today); // v1.9.17: 오늘 탭 질문 카드도
   }
 
@@ -13395,7 +13631,7 @@
      - 설정은 아래 탭에서 빠지고 이 탭 오른쪽 위 ⚙로 들어간다. */
   var LS_START = 'couple-board:start-tab:v1'; // 'today'(기본) | 'last'
   var TODAY_GAME_BG = { jump: '#e6f3e9', stack: '#fdf0d8', tap: '#ffe6ea', fly: '#e3f2ff', balloon: '#fff1d6', moon: '#ece6ff', curl: '#e2f4f7' };
-  var tdy = { bucketInput: null, bucketShowDone: false };
+  var tdy = { bucketInput: null, bucketShowDone: false, balShow: false };
 
   function startPref() { return readLS(LS_START) === 'last' ? 'last' : 'today'; }
   function partnerOf(user) { return user === '도리' ? '모고도리' : '도리'; }
@@ -13489,6 +13725,17 @@
     var q = qaQuestionFor(t), st = qaState(t), you = qaPartner();
     var me = cfg.user;
     var btnText = st.both ? '둘 다 답했어요 · 같이 보기' : (st.me ? you + '가 답하면 같이 보기' : (st.you ? you + '는 답했어요 · 나도 답하기' : '답하러 가기'));
+    // v1.9.39: 내가 답한 날은 한 줄로 접는다(질문 + 상태 + 작은 버튼) — 할 일이 남은 카드만 크게
+    var card = $id('todayQa');
+    if (card) card.classList.toggle('compact', !!st.me);
+    if (st.me) {
+      fillBox('todayQa', [
+        todaySecHead('💬 오늘의 질문', st.both ? '✓ 둘 다 답했어요' : '⏳ ' + you + ' 기다리는 중'),
+        h('p', { className: 'today-q', text: q.text }),
+        h('button', { className: 'today-more', attrs: { type: 'button', id: 'todayQaBtn' }, text: st.both ? '서로 답 같이 보기 ›' : '내 답 보기 ›', on: { click: function () { qaOpen(t); } } })
+      ]);
+      return;
+    }
     fillBox('todayQa', [
       todaySecHead('💬 오늘의 질문', '지난 질문 ›', function () { qaOpen(t); }),
       h('p', { className: 'today-q', text: q.text }),
@@ -13607,10 +13854,22 @@
     if (!mp) note = yp ? you + '는 골랐어요 · 나도 고르면 보여요' : '골라 보세요 · 둘 다 고르면 서로 뭘 골랐는지 보여요';
     else if (!yp) note = you + '가 고르면 서로 뭘 골랐는지 보여요';
     else note = mp === yp ? '통했다! 둘 다 ' + (mp === 'a' ? q.a : q.b) + ' 💕' : '서로 달라요 😆 오늘 저녁 이야깃거리!';
+    // v1.9.39: 둘 다 고른 날은 결과 한 줄만 — 고른 것 보기를 누르면 펼친다
+    var both = !!(mp && yp), card = $id('todayBalance');
+    if (card) card.classList.toggle('compact', both && !tdy.balShow);
+    if (both && !tdy.balShow) {
+      fillBox('todayBalance', [
+        todaySecHead('⚖️ 밸런스 게임', '오늘 끝!'),
+        h('p', { className: 'today-note', attrs: { id: 'todayBalNote' }, text: note }),
+        h('button', { className: 'today-more', attrs: { type: 'button', id: 'todayBalShow' }, text: q.a + ' vs ' + q.b + ' · 고른 것 보기', on: { click: function () { tdy.balShow = true; renderTodayBalance(t); } } })
+      ]);
+      return;
+    }
     fillBox('todayBalance', [
       todaySecHead('⚖️ 밸런스 게임', '오늘의 한 문제'),
       h('div', { className: 'today-bal' }, [opt('a', q.a), h('i', { text: 'vs' }), opt('b', q.b)]),
-      h('p', { className: 'today-note', attrs: { id: 'todayBalNote' }, text: note })
+      h('p', { className: 'today-note', attrs: { id: 'todayBalNote' }, text: note }),
+      both ? h('button', { className: 'today-more', attrs: { type: 'button', id: 'todayBalShow' }, text: '접기', on: { click: function () { tdy.balShow = false; renderTodayBalance(t); } } }) : null
     ]);
   }
 
@@ -14028,6 +14287,7 @@
     if (tab !== 'notes' && notePhotoMenuOpen()) closeNotePhotoMenu();
     if (tab !== 'notes' && stickerPanelOpen()) closeStickerPanel(); // v1.9.25
     ui.tab = tab;
+    if (seeTabNews(tab)) renderBadges(); // v1.9.39: 열어 본 탭의 '새 소식' 점은 끈다
     // v1.8.16: 다른 탭으로 가면 쪽지 입력 중(탭바 감춤) 상태를 바로 푼다.
     if (tab !== 'notes') setChatTyping(false);
     navShow(); // v1.8.96: 탭을 옮기면 탭바는 다시 보인다
@@ -14522,6 +14782,7 @@
     if ($id('galleryBackdrop')) {
       $id('galleryBackdrop').addEventListener('click', function () { closeGallery(); });
     }
+    bindSheetDrags(); // v1.9.38: 시트 손잡이를 끌어 내려 닫기
     // v1.9.1: 오늘의 질문
     if ($id('qaBar')) $id('qaBar').addEventListener('click', function () { qaOpen(); });
     if ($id('qaClose')) $id('qaClose').addEventListener('click', function () { qaClose(); });
@@ -15594,6 +15855,7 @@
         newBelow: function () { return ui.newBelow || ''; },
         showNewBelow: function (id) { return showNewBelow(findItem('notes', id)); },
         links: function (t) { return linksOf(t).map(function (l) { return l.url; }); },
+        regroup: regroupChat, // v1.9.39
         linkEntry: linkEntry,
         youtubeId: youtubeId, // v1.9.36
         linkQueue: function () { return { queue: linkPrev.queue.map(function (j) { return j.url; }), busy: linkPrev.busy, asked: linkPrev.asked, offUntil: linkPrev.offUntil }; },
@@ -16141,6 +16403,8 @@
         pending: function () { return JSON.parse(JSON.stringify(gm.pending)); }, last: function () { return gm.last; },
         reset: function () { gmStopEngine(); gm.rows = {}; gm.since = ''; gm.pending = {}; gm.lastFetch = 0; gmStore(); renderGame(); }
       },
+      pushAsk: { show: maybeAskPush, wanted: pushAskWanted }, // v1.9.39
+      news: { peer: function (sec, it) { var o = peerSecs(); board[sec] = (board[sec] || []).concat([it]); notePeerNews(o); renderShop(); renderPlans(); renderAnn(); renderBadges(); }, count: function (sec) { return peerNewsCount(sec); } }, // v1.9.39: 탭 점 점검
       qa: { // v1.9.1: 오늘의 질문 점검 훅
         open: qaOpen, close: qaClose, isOpen: function () { return !!qa.open; },
         fetch: qaFetch, apply: function (l) { var n = qaApply(l); renderQaBar(); if (qa.open) renderQa(); return n; }, submit: function (day) { return qaSubmit(day || C.todayKey(), qaQuestionFor(day || C.todayKey())); },

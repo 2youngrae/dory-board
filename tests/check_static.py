@@ -76,6 +76,7 @@ DYNAMIC_IDS = {
     'editAnnRemindFoldSub',  # v1.9.0: 기념일 알림 줄 둘째 줄
     'gameTopScore',  # v1.9.4: 미니게임 플레이 화면 위 점수 칩(그때 만듦)
     'qaInput',  # v1.9.1: 오늘의 질문 답 칸
+    'pushAsk',  # v1.9.39: 채팅 보낸 뒤 알림 켜기 묻기 띠(그때 만듦)
 }
 app = (ROOT/'app.js').read_text()
 ids = set(re.findall(r"\$id\('([^']+)'\)", app))
@@ -984,6 +985,22 @@ ok("rt.state === 'joined' && !rt.presence.tracked) return rtRestart()" in _vis, 
 # v1.9.36: 유튜브 링크 미리보기 — 서버 함수 대신 폰이 oEmbed로
 ok('function youtubeId' in app and 'https://www.youtube.com/oembed?format=json&url=' in app and "'https://i.ytimg.com/vi/' + id + '/hqdefault.jpg'" in app, 'v1.9.36 app: 유튜브는 oEmbed·영상 번호 썸네일')
 ok('if (!e.yt && youtubeId(url)) return null' in app, 'v1.9.36 app: 예전에 서버로 받은 유튜브 결과는 다시 묻는다')
+# v1.9.37: 미니게임 카드 ▶는 흐름 안, 카드는 자기 층
+_gp = css[css.find('.game-card-play {'):css.find('.game-card-play {')+300]
+ok('position: relative' in _gp and 'align-self: flex-end' in _gp and 'position: absolute' not in _gp, 'v1.9.37 css: ▶는 absolute가 아니라 카드 흐름 안')
+ok('isolation: isolate; transform: translateZ(0)' in css and '.game-card:active { transform: translateZ(0) scale(.98); }' in css, 'v1.9.37 css: 게임 카드는 자기 층')
+# v1.9.38: 손가락으로 쓰기
+ok('function bindSheetDrag(' in app and "['editSheet', 'editBackdrop'], ['gameSheet', 'gameBackdrop'], ['qaSheet', 'qaBackdrop'], ['gallerySheet', 'galleryBackdrop']" in app and 'bindSheetDrags();' in app, 'v1.9.38 app: 네 시트 모두 손잡이로 끌어 내려 닫기')
+ok('.sheet { overscroll-behavior: contain; }' in css and '.sheet .handle { touch-action: none;' in css and 'html { overscroll-behavior-y: contain; } /* v1.9.38' in css, 'v1.9.38 css: 시트·문서 끝 스크롤 막기 · 손잡이는 끌기 전용')
+ok(".check::before, .icon-btn.more::before, .today-cb::before { content: ''; position: absolute; inset: -10px; }" in css, 'v1.9.38 css: 작은 버튼 누르는 자리 넓힘')
+ok('isolation: isolate; transform: translateZ(0); }' in css.split('.today-hero { display: flex;')[1].split('\n')[0], 'v1.9.38 css: 오늘 무대는 자기 층')
+# ---- v1.9.39: UX 다듬기 ----
+ok("'data-g': chatGroupKey(it)" in app and 'function regroupChat()' in app and '.msg.cont > .msg-who { display: none; }' in css and '.msg.tgrp .msg-meta .time { display: none; }' in css, 'v1.9.39: 채팅 연속 메시지 묶기(이름 첫 줄·시간 끝 줄)')
+ok(app.count('notePeerNews(oldSecs)') == 2 and "var LS_TAB_NEWS = 'couple-board:tab-news:v1'" in app and 'if (seeTabNews(tab)) renderBadges();' in app, 'v1.9.39: 탭 점은 상대 새 소식만 · 열어 보면 꺼짐')
+ok("id: 'planPastToggle'" in app and 'planPastOpen: false' in app and '.plan-fold' in css, 'v1.9.39: 데이트 다가오는 순 · 지난 것 접기')
+ok("card.classList.toggle('compact', !!st.me)" in app and "id: 'todayBalShow'" in app and '.today-card.compact' in css, 'v1.9.39: 오늘 탭 끝낸 카드 접기')
+ok("bar.classList.toggle('mini', !!st.me)" in app and '.qa-bar.mini .qa-bar-text { display: none; }' in css, 'v1.9.39: 오늘의 질문 띠 — 답한 날은 칩')
+ok("var LS_PUSH_ASK = 'couple-board:push-ask:v1'" in app and 'setTimeout(maybeAskPush, 700)' in app and '.push-ask {' in css, 'v1.9.39: 채팅 보낸 뒤 알림 켜기 묻기')
 
 ok('create table if not exists public.push_photos' in sql, 'v1.8.9 schema: push_photos 표')
 ok('alter table public.push_photos enable row level security' in sql, 'v1.8.9 schema: push_photos RLS')
@@ -1697,7 +1714,7 @@ for _needle, _label in [
     ('var anchor = noteAnchorId(h);', 'hashchange에서 쪽지 id'),
     ('var anchorId = noteAnchorId(location.hash);', '시작할 때 쪽지 id'),
     ('if (anchorId) scrollToNoteSoon(anchorId);', '시작할 때 그 쪽지로(v1.9.30: 도착 기다림)'),
-    ("attrs: { 'data-note-id': it.id }", '쪽지마다 id를 DOM에'),
+    ("attrs: { 'data-note-id': it.id, 'data-g': chatGroupKey(it) }", '쪽지마다 id를 DOM에'),
     ('var chatKeepScroll = false;', '다시 그릴 때 대화 위치 유지'),
     ('if (!chatKeepScroll) scrollChatToEnd();', '위치 유지 규칙 적용'),
     ("'💬 ' + who + ' · 답장'", '답장 알림 제목'),
@@ -3457,7 +3474,7 @@ ok('.view[data-enter="next"]' in css and "target.setAttribute('data-enter'" in a
 ok("ownerClass(it.owner)" in app and '.todo-row.own-d .check' in css, 'v1.8.76 → v1.8.92 app: 담당자는 동그라미 색')
 ok('word-break: keep-all' in css, 'v1.8.76 css: 한글 단어 단위 줄바꿈')
 ok('.bubble.photo.photo-only' in css and "' photo-only'" in app, 'v1.8.76: 사진만 보낸 말풍선 틀 없음')
-ok("setBadge('tabBadgeShopping', c.shopping, 'dot')" in app and '.badge[data-kind="dot"]' in css, 'v1.8.76: 탭 배지 점')
+ok("setBadge('tabBadgeShopping', peerNewsCount('shopping', news), 'dot')" in app and '.badge[data-kind="dot"]' in css, 'v1.8.76/v1.9.39: 탭 배지 점(상대 새 소식만)')
 
 # v1.8.77: 키보드 위 자동완성 띠(크롬 안드로이드)
 ok('type="password"' not in html and 'id="sbKey" class="masked"' in html and 'input.masked { -webkit-text-security: disc;' in css, 'v1.8.77: 비밀번호 칸 없음(키는 점으로 가림)')

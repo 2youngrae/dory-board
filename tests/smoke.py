@@ -83,7 +83,7 @@ CoupleBoardApp._debug.setBoard({
 """)
 assert ctx.eval("document.getElementById('summaryBanner').hidden === false"), 'summary hidden'
 assert ctx.eval("document.getElementById('sumShopping') === null"), 'v1.9.7: 할 일 배지 없음'
-assert ctx.eval("document.getElementById('tabBadgeShopping').textContent === '1'")
+assert ctx.eval("document.getElementById('tabBadgeShopping').hidden === true"), 'v1.9.39: 남은 할 일만으로는 탭 점 없음'
 assert ctx.eval("document.getElementById('shopDoneWrap').hidden === true"), 'done wrap'
 assert ctx.eval("document.getElementById('shopDoneToggle').textContent.indexOf('✓ 완료 0') === 0")  # v1.8.92부터 '✓ 완료 N'
 ctx.eval("CoupleBoardApp._debug.edit.open('shopping','s1')")

@@ -1993,7 +1993,9 @@ function runPhase9() {
 
   // ---- 계획 필터 ----
   document.querySelector('[data-tab="plans"]').click();
-  eq('필터: 계획 기본 전체', byId('planList').querySelectorAll('.item').length, 2);
+  // v1.9.39: 전체 = 다가오는 것 + 아래 '지난 데이트 · 다녀온 곳' 접힘
+  eq('필터: 계획 기본 전체(다가오는 것만 펼침)', byId('planList').querySelectorAll('.item').length, 1);
+  has('필터: 다녀온 곳은 접힘 버튼으로', byId('planPastToggle').textContent, '다녀온 곳 1');
   byId('planFilter').querySelector('[data-pfilter="todo"]').click();
   eq('필터: 갈 곳만', byId('planList').textContent.indexOf('다녀온 곳'), -1);
   has('필터: 갈 곳 표시', byId('planList').textContent, '갈 곳 하나');
@@ -2001,12 +2003,16 @@ function runPhase9() {
   eq('필터: 다녀온 곳만', byId('planList').querySelectorAll('.item').length, 1);
   has('필터: 다녀온 곳 표시', byId('planList').textContent, '다녀온 곳');
   byId('planFilter').querySelector('[data-pfilter="all"]').click();
-  eq('필터: 계획 전체 복귀', byId('planList').querySelectorAll('.item').length, 2);
+  eq('필터: 계획 전체 복귀', byId('planList').querySelectorAll('.item').length, 1);
+  byId('planPastToggle').click();
+  eq('필터: 접힘을 펴면 다녀온 곳까지', byId('planList').querySelectorAll('.item').length, 2);
+  byId('planPastToggle').click();
 
   // ---- 탭 배지 ----
-  eq('배지: 장보기 남은 수', byId('tabBadgeShopping').textContent, '3');
-  eq('배지: 계획 남은 수', byId('tabBadgePlans').textContent, '1');
-  eq('배지: 기념일(30일 안)', byId('tabBadgeAnn').textContent, '1');
+  // v1.9.39: 남은 수로는 점을 켜지 않는다(상대가 새로 넣거나 바꾼 것만)
+  eq('배지: 장보기 남은 것만으로는 점 없음', byId('tabBadgeShopping').hidden, true);
+  eq('배지: 계획 남은 것만으로는 점 없음', byId('tabBadgePlans').hidden, true);
+  eq('배지: 기념일 남은 것만으로는 점 없음', byId('tabBadgeAnn').hidden, true);
   eq('배지: 새 쪽지', byId('tabBadgeNotes').textContent, '1');
 
   // ---- 사용자를 바꾸면 ‘내 담당’ 필터도 그 사용자 기준으로 다시 그려진다 ----
@@ -2031,7 +2037,7 @@ function checkPhase9b() {
   __T = [];
   eq('비우기: 완료 항목 삭제', app().board().shopping.filter(function (x) { return !x.deleted; }).length, 3);
   eq('비우기: 완료 영역 사라짐', byId('shopDoneWrap').hidden, true);
-  eq('배지: 남은 수 그대로', byId('tabBadgeShopping').textContent, '3');
+  eq('배지: 비워도 점 없음(v1.9.39)', byId('tabBadgeShopping').hidden, true);
   return __T;
 }
 
@@ -2248,8 +2254,7 @@ function runPhase12() {
   eq('배지: 빈 보드엔 숨김', byId('tabBadgeShopping').hidden, true);
   byId('shopName').value = '방금 담은 우유';
   byId('shopForm').dispatchEvent({ type: 'submit' });
-  eq('배지: 추가하면 1', byId('tabBadgeShopping').textContent, '1');
-  eq('배지: 추가하면 보임', byId('tabBadgeShopping').hidden, false);
+  eq('배지: 내가 추가한 것은 점 없음(v1.9.39)', byId('tabBadgeShopping').hidden, true);
   eq('요약: 할 일만 있으면 배너 숨김(v1.9.7)', byId('summaryBanner').hidden, true);
 
   // 상대 새 쪽지 → 쪽지 배지, 탭을 열면 사라짐
