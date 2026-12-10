@@ -1310,6 +1310,18 @@ check('이모티콘: 고슴도치 h.* (v1.9.29)', run("CoupleBoardCore.normalize
 check('이모티콘: 없으면 키 없음', run("'stk' in CoupleBoardCore.normalizeBoard({ notes: [{ id: 'a', author: '도리', text: 'x' }] }).notes[0]"), False)
 check('이모티콘: 예전 앱용 글', run("CoupleBoardCore.stickerNoteText('  사랑해 ') + '|' + CoupleBoardCore.stickerNoteText('')"), '[이모티콘] 사랑해|[이모티콘]')
 
+# ---- v1.9.40: 사용자 프로필(profile 구간) ----
+check('프로필: 없으면 키 없음', run("'profile' in CoupleBoardCore.normalizeBoard({ notes: [] })"), False)
+check('프로필: id', run("CoupleBoardCore.profileId('도리') + '|' + CoupleBoardCore.profileId('모고도리')"), 'prof-d|prof-m')
+check('프로필: 상태 메시지 정리(줄바꿈·40자)', run("CoupleBoardCore.normalizeBoard({ profile: [{ id: 'prof-d', user: '도리', status: ' 야근\\n중 ' + 'ㄱ'.repeat(50) }] }).profile[0].status.length"), 40)
+check('프로필: 사진은 Storage 주소만', run("CoupleBoardCore.normalizeBoard({ profile: [{ id: 'prof-m', user: '모고도리', photo: %s }] }).profile[0].photo" % json.dumps(URL_OK)), URL_OK)
+check('프로필: data URL 사진은 버림', run("'photo' in CoupleBoardCore.normalizeBoard({ profile: [{ id: 'prof-m', user: '모고도리', photo: 'data:image/png;base64,iVBORw0KGgo=' }] }).profile[0]"), False)
+check('프로필: id와 사람이 안 맞으면 버림', run("(CoupleBoardCore.normalizeBoard({ profile: [{ id: 'prof-m', user: '도리' }, { id: 'zz', user: '도리' }, { id: 'prof-d', user: '도리' }] }).profile || []).map(function (p) { return p.id; }).join(',')"), 'prof-d')
+check('프로필: 합치기는 나중 것', run("CoupleBoardCore.mergeBoards({ profile: [{ id: 'prof-d', user: '도리', status: 'a', updatedAt: 1 }] }, { profile: [{ id: 'prof-d', user: '도리', status: 'b', updatedAt: 2 }] }).profile[0].status"), 'b')
+check('프로필: 없으면 빈 프로필', run("JSON.stringify(CoupleBoardCore.profileOf([], '도리'))"), '{"user":"도리","status":"","photo":"","updatedAt":0}')
+check('프로필: 지운 것은 없는 것으로', run("CoupleBoardCore.profileOf([{ id: 'prof-d', user: '도리', status: 'x', deleted: true }], '도리').status"), '')
+check('프로필: 사진 모아보기에 안 들어감', run("CoupleBoardCore.photoEntries({ profile: [{ id: 'prof-m', user: '모고도리', photo: %s }] }).length" % json.dumps(URL_OK)), 0)
+
 print()
 print(f"{len(fails)} failure(s)")
 sys.exit(1 if fails else 0)

@@ -77,6 +77,7 @@ DYNAMIC_IDS = {
     'gameTopScore',  # v1.9.4: 미니게임 플레이 화면 위 점수 칩(그때 만듦)
     'qaInput',  # v1.9.1: 오늘의 질문 답 칸
     'pushAsk',  # v1.9.39: 채팅 보낸 뒤 알림 켜기 묻기 띠(그때 만듦)
+    'profileStatusInput', 'profileStatusSave', 'profilePhotoBtn', 'profileFaceBtn', 'profileStatusText',  # v1.9.40: 프로필 시트 안(그때 만듦)
 }
 app = (ROOT/'app.js').read_text()
 ids = set(re.findall(r"\$id\('([^']+)'\)", app))
@@ -873,7 +874,7 @@ for _id17 in ('coupleToday', 'todayDays', 'todayWx', 'todayTwo', 'todayQa', 'tod
     ok(f'id="{_id17}"' in html, f'v1.9.17 index: #{_id17}')
 ok('function renderToday()' in app and 'renderToday(); // v1.9.17: 오늘 탭' in app and "saved: startPref() === 'last' ? readLS(LS_TAB) : 'today'" in app, 'v1.9.17 app: 오늘 그리기·처음 탭')
 ok("bucket: sectionSig(b && b.bucket), balance: sectionSig(b && b.balance)" in app, 'v1.9.17 app: 버킷·밸런스도 바뀌면 올림')
-ok("var EXTRA_SECS = ['bucket', 'balance'];" in core and 'function dailyBalance(dayKey)' in core and 'function togetherSince(anniversaries, todayStr)' in core, 'v1.9.17 core: 구간·밸런스·함께한 날')
+ok("var EXTRA_SECS = ['bucket', 'balance'" in core and 'function dailyBalance(dayKey)' in core and 'function togetherSince(anniversaries, todayStr)' in core, 'v1.9.17 core: 구간·밸런스·함께한 날')
 ok('.today-hero {' in _css and '.today-bal-o.me' in _css and ':root[data-theme="dark"] { --tp:' in _css, 'v1.9.17 css: 오늘 탭·다크')
 # v1.9.18: 새 미니게임 셋(날기·풍선·달 점프) + 도트 고슴도치
 ok(all(f"{k}: make" in _gjs for k in ('fly', 'balloon', 'moon')) and 'function makeFly(R, night)' in _gjs and 'function makeBalloon(R, night)' in _gjs and 'function makeMoon(R, night)' in _gjs, 'v1.9.18 games.js: 새 게임 셋')
@@ -1001,6 +1002,16 @@ ok("id: 'planPastToggle'" in app and 'planPastOpen: false' in app and '.plan-fol
 ok("card.classList.toggle('compact', !!st.me)" in app and "id: 'todayBalShow'" in app and '.today-card.compact' in css, 'v1.9.39: 오늘 탭 끝낸 카드 접기')
 ok("bar.classList.toggle('mini', !!st.me)" in app and '.qa-bar.mini .qa-bar-text { display: none; }' in css, 'v1.9.39: 오늘의 질문 띠 — 답한 날은 칩')
 ok("var LS_PUSH_ASK = 'couple-board:push-ask:v1'" in app and 'setTimeout(maybeAskPush, 700)' in app and '.push-ask {' in css, 'v1.9.39: 채팅 보낸 뒤 알림 켜기 묻기')
+# ---- v1.9.40: 사용자 프로필 ----
+core_js = (ROOT/'core.js').read_text(); couple_js = (ROOT/'couple.js').read_text()
+ok("var EXTRA_SECS = ['bucket', 'balance', 'profile'];" in core_js and "profile: 'user'" in core_js and 'function profileOf(' in core_js, 'v1.9.40: 보드 profile 구간(있을 때만 키)')
+ok('if (isPhotoUrl(pph)) it.photo = pph;' in core_js, 'v1.9.40: 프로필 사진은 Storage 주소만(data URL 금지 · 전송량)')
+ok('function face(who, size)' in couple_js and 'face: face,' in couple_js, 'v1.9.40: 도트 얼굴 기본 사진(화면에서만)')
+ok("if (!mine) kids.push(avatarBtn(it.author, 'msg-av'));" in app and "avatarBtn(who, 'msg-av'), // v1.9.40" in app and '.msg.theirs.cont > .msg-av { display: none; }' in css, 'v1.9.40: 채팅 상대 사진(묶음 첫 줄·입력 중)')
+ok(all(f'id="{i}"' in html for i in ('profileSheet', 'profileBackdrop', 'profileBody', 'profileClose', 'profilePhotoInput', 'myProfileBtn', 'myProfileAv', 'myProfileStatus')), 'v1.9.40: 프로필 시트·설정 [내 프로필]')
+ok("['profileSheet', 'profileBackdrop']" in app and "backOpen('profile', closeProfile)" in app, 'v1.9.40: 프로필 시트 끌어 닫기·뒤로 가기')
+ok("profile: sectionSig(b && b.profile)" in app and "'bucket', 'balance', 'profile'].some(" in app, 'v1.9.40: 프로필 바뀌면 동기화 구간으로 알림')
+ok('var AVATAR_SIDE = 256;' in app and 'uploadPhoto(small)' in app, 'v1.9.40: 프로필 사진 256px로 잘라 올림')
 
 ok('create table if not exists public.push_photos' in sql, 'v1.8.9 schema: push_photos 표')
 ok('alter table public.push_photos enable row level security' in sql, 'v1.8.9 schema: push_photos RLS')

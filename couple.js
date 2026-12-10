@@ -752,5 +752,33 @@
     return api;
   }
 
-  root.DoryCouple = { mount: mount, paint: paint, paintPet: paintPet, GW: GW, GH: GH, LOOK: LOOK, TALKS: TALKS };
+  /* v1.9.40: 프로필 기본 사진 — 서 있는 모습의 머리·어깨를 잘라 동그란 바탕 위에 그린 PNG(data URL).
+     화면에만 쓴다(보드에 넣지 않는다). 사람마다 한 번만 만들어 기억한다. */
+  var FACE_BG = { '모고도리': '#dfe9ff', '도리': '#ffe3ea' };
+  var faceCache = {};
+  function face(who, size) {
+    who = who === '도리' ? '도리' : '모고도리';
+    size = Math.max(16, Math.min(512, Math.round(size || 96)));
+    var key = who + '|' + size;
+    if (faceCache[key]) return faceCache[key];
+    var url = '';
+    try {
+      var g = paint(who, { pose: 'idle', frame: 0, look: 0 });
+      var c = root.document.createElement('canvas');
+      c.width = c.height = size;
+      var x = c.getContext('2d');
+      x.fillStyle = FACE_BG[who];
+      x.fillRect(0, 0, size, size);
+      var box = 27, ox = 0, oy = -2, sc = size / box;   // 머리(0~22줄)와 어깨 조금 · 위로 두 칸 여유
+      for (var yy = 0; yy < box; yy++) for (var xx = 0; xx < box; xx++) {
+        var col = g[oy + yy] && g[oy + yy][ox + xx];
+        if (col) { x.fillStyle = col; x.fillRect(Math.floor(xx * sc), Math.floor(yy * sc), Math.ceil(sc), Math.ceil(sc)); }
+      }
+      url = c.toDataURL('image/png');
+    } catch (e) { url = ''; }
+    faceCache[key] = url;
+    return url;
+  }
+
+  root.DoryCouple = { mount: mount, paint: paint, paintPet: paintPet, face: face, GW: GW, GH: GH, LOOK: LOOK, TALKS: TALKS };
 })(typeof window !== 'undefined' ? window : globalThis);

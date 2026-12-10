@@ -25,7 +25,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.9.39';
+  var APP_VERSION = 'v1.9.40';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -4868,6 +4868,7 @@
     renderAnn();
     renderNotes();
     renderQaBar(); // v1.9.1: 채팅 탭 '오늘의 질문' 띠
+    renderProfiles(); // v1.9.40: 프로필 사진·상태 메시지
     renderGameBtn(); // v1.9.4: 채팅 머리 🎮 버튼의 점
     renderToday(); // v1.9.17: 오늘 탭
     renderSummary();
@@ -6949,6 +6950,7 @@
     ]);
     var row = h('div', { className: 'msg-row' }, mine ? [meta, bubbleWrap] : [bubbleWrap, meta]);
     var kids = [];
+    if (!mine) kids.push(avatarBtn(it.author, 'msg-av')); // v1.9.40: 상대 프로필 사진(묶음 첫 말풍선에만 보임)
     if (!mine) kids.push(h('div', { className: 'msg-who', text: it.author }));
     kids.push(row);
     kids.push(renderNoteReactions(it));
@@ -9029,7 +9031,7 @@
      튕기면 그 시트의 바깥(배경)을 누른 것과 똑같이 닫는다(각 시트의 닫기 함수가 그대로 돈다). 덜 끌면 제자리로.
      ✕ 같은 버튼을 누르는 것은 움직임이 6px 안이라 끌기로 치지 않는다. */
   var SHEET_DRAG = { start: 6, close: 90, flick: 0.4 }; // flick: px/ms(천천히 끌기 0.1~0.3 · 튕기기 0.5 이상)
-  var SHEET_DRAG_PAIRS = [['editSheet', 'editBackdrop'], ['gameSheet', 'gameBackdrop'], ['qaSheet', 'qaBackdrop'], ['gallerySheet', 'galleryBackdrop']];
+  var SHEET_DRAG_PAIRS = [['editSheet', 'editBackdrop'], ['gameSheet', 'gameBackdrop'], ['qaSheet', 'qaBackdrop'], ['gallerySheet', 'galleryBackdrop'], ['profileSheet', 'profileBackdrop']]; // v1.9.40: 프로필
   function bindSheetDrag(sheet, backdrop) {
     var handle = sheet && sheet.querySelector ? sheet.querySelector('.handle') : null;
     if (!handle || !backdrop || handle._dragBound) return false;
@@ -10362,6 +10364,7 @@
       shopping: sectionSig(b && b.shopping), plans: sectionSig(b && b.plans),
       anniversaries: sectionSig(b && b.anniversaries), notes: sectionSig(notes),
       bucket: sectionSig(b && b.bucket), balance: sectionSig(b && b.balance), // v1.9.17
+      profile: sectionSig(b && b.profile), // v1.9.40
       notesAt: notesAtOf(notes), noteCount: notes.length,
       notice: noticeSig(b) // v1.8.73: 채팅방 공지
     };
@@ -10418,9 +10421,9 @@
     var sig = boardSigs(board);
     var prev = sync.sigs;
     var changed = [];
-    ['shopping', 'plans', 'anniversaries', 'notes', 'notice', 'bucket', 'balance'].forEach(function (k) {
+    ['shopping', 'plans', 'anniversaries', 'notes', 'notice', 'bucket', 'balance', 'profile'].forEach(function (k) {
       // v1.9.17: 버킷리스트·밸런스 게임(상대는 항목이 실려 오지 않으니 전체 동기화로 받는다)
-      if ((k === 'bucket' || k === 'balance') && prev && prev[k] === undefined && sig[k] === '0:0') return;
+      if ((k === 'bucket' || k === 'balance' || k === 'profile') && prev && prev[k] === undefined && sig[k] === '0:0') return;
       // v1.8.73: 공지는 실제로 바뀌었을 때만(처음 올릴 때 공지가 없으면 넣지 않는다)
       if (k === 'notice' && ((!prev && !sig.notice) || (prev && prev.notice === undefined))) return;
       if (!prev || prev[k] !== sig[k]) changed.push(k);
@@ -10783,8 +10786,8 @@
   function localBoardChanged() {
     if (!sync.sigs || sync.stampPending) return true;
     var s = boardSigs(board);
-    return ['shopping', 'plans', 'anniversaries', 'notice', 'bucket', 'balance'].some(function (k) { return sync.sigs[k] !== undefined && s[k] !== sync.sigs[k]; }) ||
-      ['bucket', 'balance'].some(function (k) { return sync.sigs[k] === undefined && s[k] !== '0:0'; }); // v1.9.17
+    return ['shopping', 'plans', 'anniversaries', 'notice', 'bucket', 'balance', 'profile'].some(function (k) { return sync.sigs[k] !== undefined && s[k] !== sync.sigs[k]; }) ||
+      ['bucket', 'balance', 'profile'].some(function (k) { return sync.sigs[k] === undefined && s[k] !== '0:0'; }); // v1.9.17
   }
 
   function chatStamps() {
@@ -11949,6 +11952,7 @@
   function typingNode(who) {
     var label = who + ' 님이 입력 중';
     return h('div', { className: 'msg theirs typing', attrs: { 'data-typing': '1' } }, [
+      avatarBtn(who, 'msg-av'), // v1.9.40
       h('div', { className: 'msg-who', text: who }),
       h('div', { className: 'msg-row' }, [
         h('div', { className: 'bubble typing-bubble', attrs: { role: 'status', 'aria-label': label } }, [
@@ -13943,6 +13947,199 @@
     fillBox('todayBucket', kids);
   }
 
+  /* ================= 사용자 프로필 (v1.9.40) =================
+     사람마다 프로필 하나: 사진(없으면 도트 캐릭터 얼굴)과 상태 메시지 한 줄.
+       · 데이터: 보드 profile 구간(core.js EXTRA_SECS) — id 'prof-m'·'prof-d', status, photo(Storage 주소만)
+       · 사진: 폰에서 가운데를 정사각형 256px로 잘라 upload-photo로 올리고 주소만 보드에 적는다
+               (보드에 data URL을 넣지 않는다 · 쓰지 않게 된 옛 사진은 cleanup-photos가 7일 뒤 지운다)
+       · 기본 사진: couple.js DoryCouple.face() — 화면에서만 그린다(서버·보드 전송 없음)
+       · 채팅: 상대 말풍선 묶음의 첫 줄 왼쪽에 동그란 사진 → 누르면 프로필 시트
+       · 설정 '현재 사용자' 카드의 [내 프로필] → 같은 시트에서 내 상태 메시지·사진을 바꾼다 */
+  var AVATAR_SIDE = 256;
+  var prof = { open: false, who: '', busy: false, draft: null };
+  var avBroken = {}; // 받지 못한 사진 주소 — 다시 그릴 때 또 받으러 가지 않고 도트 얼굴로
+  function profileFor(user) { return C.profileOf(board.profile, user); }
+  function faceSrc(user) {
+    try { return (root.DoryCouple && root.DoryCouple.face) ? root.DoryCouple.face(user, 108) : ''; } catch (e) { return ''; }
+  }
+  function avatarSrc(user) {
+    var p = profileFor(user);
+    return (p.photo && !avBroken[p.photo]) ? viewSrc(p.photo) : faceSrc(user);
+  }
+  function avatarImg(user, cls) {
+    var src = avatarSrc(user);
+    var img = h('img', { className: 'av-img' + (cls ? ' ' + cls : ''), attrs: { alt: '', 'data-av': user, src: src, decoding: 'async', draggable: 'false' } });
+    img.addEventListener('error', function () { // 사진을 못 받으면 도트 얼굴로
+      var f = faceSrc(user), bad = img.getAttribute('src') || '';
+      if (bad && bad.indexOf('data:') !== 0) avBroken[bad.split('?')[0]] = true;
+      if (f && img.getAttribute('src') !== f) { img.setAttribute('src', f); img.classList.add('face'); }
+    });
+    if (src && src.indexOf('data:image/png') === 0 && !profileFor(user).photo) img.classList.add('face');
+    return img;
+  }
+  function avatarBtn(user, cls) {
+    return h('button', { className: 'av ' + (cls || ''), attrs: { type: 'button', 'aria-label': user + ' 프로필 보기' }, on: { click: function (e) { if (e && e.stopPropagation) e.stopPropagation(); openProfile(user); } } }, [avatarImg(user)]);
+  }
+  /* 보드가 바뀐 뒤: 화면에 있는 프로필 사진만 주소를 맞춘다(말풍선을 다시 만들지 않는다) */
+  function renderProfiles() {
+    if (!root.document || !document.querySelectorAll) return;
+    var cache = {};
+    Array.prototype.forEach.call(document.querySelectorAll('img[data-av]'), function (img) {
+      var u = img.getAttribute('data-av');
+      if (!(u in cache)) { var pu = profileFor(u).photo; cache[u] = { src: avatarSrc(u), photo: !!pu && !avBroken[pu] }; }
+      if (img.getAttribute('src') !== cache[u].src) img.setAttribute('src', cache[u].src);
+      setCls(img, 'face', !cache[u].photo);
+    });
+    var me = profileFor(cfg.user), st = $id('myProfileStatus');
+    if (st) st.textContent = me.status || '상태 메시지·사진 바꾸기';
+    var bx = $id('myProfileAv');
+    if (bx && !bx.firstChild) bx.appendChild(avatarImg(cfg.user));
+    if (bx && bx.firstChild) bx.firstChild.setAttribute('data-av', cfg.user);
+    if (bx && bx.firstChild && bx.firstChild.getAttribute('src') !== avatarSrc(cfg.user)) bx.firstChild.setAttribute('src', avatarSrc(cfg.user));
+    // 내가 상태 메시지를 쓰는 중이면 시트를 다시 그리지 않는다(입력 칸 포커스가 날아가지 않게)
+    var typing = document.activeElement && document.activeElement.id === 'profileStatusInput';
+    if (prof.open && !prof.busy && !typing) renderProfileSheet();
+  }
+  function setMyProfile(fields) {
+    if (!board.profile) board.profile = [];
+    var id = C.profileId(cfg.user), it = findItem('profile', id), now = Date.now();
+    if (!it) { it = { id: id, user: cfg.user, status: '', createdAt: now, updatedAt: now }; board.profile.push(it); }
+    var changed = false;
+    Object.keys(fields).forEach(function (k) {
+      var v = fields[k];
+      if (k === 'photo' && !v) { if (it.photo) { delete it.photo; changed = true; } return; }
+      if (it[k] !== v) { it[k] = v; changed = true; }
+    });
+    if (it.deleted) { delete it.deleted; changed = true; }
+    if (!changed) return false;
+    it.user = cfg.user;
+    it.updatedAt = now;
+    commit({ immediate: true });
+    return true;
+  }
+  /* 고른 사진 → 가운데 정사각형 256px(webp, 안 되면 jpeg) data URL */
+  function avatarCrop(dataUrl) {
+    return new Promise(function (resolve) {
+      if (!dataUrl || !root.Image) { resolve(''); return; }
+      var img = new root.Image();
+      img.onload = function () {
+        var w = img.naturalWidth || img.width, hh = img.naturalHeight || img.height;
+        if (!w || !hh) { resolve(''); return; }
+        var side = Math.min(w, hh), out = '';
+        var c = document.createElement('canvas');
+        c.width = c.height = AVATAR_SIDE;
+        try {
+          var x = c.getContext('2d');
+          x.fillStyle = '#ffffff'; x.fillRect(0, 0, AVATAR_SIDE, AVATAR_SIDE);
+          x.drawImage(img, (w - side) / 2, (hh - side) / 2, side, side, 0, 0, AVATAR_SIDE, AVATAR_SIDE);
+          out = webpEncodable() ? c.toDataURL('image/webp', 0.85) : '';
+          if (out.indexOf('data:image/webp') !== 0) out = c.toDataURL('image/jpeg', 0.85);
+        } catch (e) { out = ''; }
+        releaseCanvas(c);
+        resolve(C.safePhoto(out));
+      };
+      img.onerror = function () { resolve(''); };
+      img.src = dataUrl;
+    });
+  }
+  function pickProfilePhoto(file) {
+    if (!file || prof.busy) return Promise.resolve(false);
+    if (!syncConfigured()) { toast('사진은 실시간 동기화를 켜면 올릴 수 있어요'); return Promise.resolve(false); }
+    prof.busy = true;
+    renderProfileSheet(true);
+    return preparePhoto(file).then(function (data) {
+      return data ? avatarCrop(data) : '';
+    }).then(function (small) {
+      if (!small) throw new Error('read');
+      return uploadPhoto(small).then(function (r) {
+        if (!r || !C.isPhotoUrl(r.src)) throw new Error(r && r.error === 'offline' ? 'offline' : 'upload');
+        rememberLocalView(r.src, small);
+        return r.src;
+      });
+    }).then(function (url) {
+      prof.busy = false;
+      setMyProfile({ photo: url });
+      renderProfileSheet();
+      toast('프로필 사진을 바꿨어요');
+      return true;
+    }, function (err) {
+      prof.busy = false;
+      renderProfileSheet();
+      var m = err && err.message;
+      toast(m === 'read' ? '사진을 읽지 못했어요' : m === 'offline' ? '인터넷이 연결되면 다시 해 주세요' : '사진을 올리지 못했어요');
+      return false;
+    });
+  }
+  function profileStatusSave() {
+    var inp = $id('profileStatusInput');
+    if (!inp) return false;
+    var v = String(inp.value || '').replace(/[\r\n]+/g, ' ').trim().slice(0, C.PROFILE_STATUS_MAX);
+    prof.draft = null;
+    var ok = setMyProfile({ status: v });
+    if (ok) toast(v ? '상태 메시지를 바꿨어요' : '상태 메시지를 지웠어요');
+    renderProfileSheet();
+    return ok;
+  }
+  function renderProfileSheet(keepInput) {
+    var body = $id('profileBody');
+    if (!body || !prof.who) return;
+    var who = prof.who, mine = who === cfg.user, p = profileFor(who);
+    var title = $id('h-profile');
+    if (title) title.textContent = mine ? '내 프로필' : who + ' 프로필';
+    if (keepInput && $id('profileStatusInput')) prof.draft = $id('profileStatusInput').value;
+    var big = avatarImg(who, 'big');
+    var kids = [h('div', { className: 'prof-top' }, [
+      h('button', { className: 'prof-av', attrs: { type: 'button', 'aria-label': who + ' 사진 크게 보기' }, on: { click: function () { if (p.photo) openLightbox(viewSrc(p.photo)); } } }, [big]),
+      h('b', { className: 'prof-name', text: who }),
+      h('p', { className: 'prof-status' + (p.status ? '' : ' muted'), attrs: { id: 'profileStatusText' }, text: p.status || (mine ? '상태 메시지를 적어 보세요' : '상태 메시지가 없어요') })
+    ])];
+    var tg = C.togetherSince(visible(board.anniversaries), C.todayKey());
+    if (tg) kids.push(h('p', { className: 'prof-days', text: '💞 함께한 지 ' + tg.days.toLocaleString('ko-KR') + '일째' }));
+    if (mine) {
+      var inp = h('input', { className: 'prof-in', attrs: { id: 'profileStatusInput', type: 'text', maxlength: String(C.PROFILE_STATUS_MAX), placeholder: '예: 오늘 야근 😵', 'aria-label': '상태 메시지', enterkeyhint: 'done', autocomplete: 'off' } });
+      inp.value = prof.draft !== null ? prof.draft : p.status;
+      inp.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); profileStatusSave(); } });
+      inp.addEventListener('input', function () { prof.draft = inp.value; });
+      kids.push(h('div', { className: 'prof-edit' }, [inp, h('button', { className: 'btn primary small', attrs: { type: 'button', id: 'profileStatusSave' }, text: '저장', on: { click: profileStatusSave } })]));
+      var canPhoto = syncConfigured();
+      var row = [h('button', { className: 'btn', attrs: { type: 'button', id: 'profilePhotoBtn', disabled: (!canPhoto || prof.busy) ? 'disabled' : null }, text: prof.busy ? '사진 올리는 중…' : '📷 사진 바꾸기', on: { click: function () { var f = $id('profilePhotoInput'); if (f) { f.value = ''; f.click(); } } } })];
+      if (p.photo) row.push(h('button', { className: 'btn', attrs: { type: 'button', id: 'profileFaceBtn', disabled: prof.busy ? 'disabled' : null }, text: '도트 캐릭터로', on: { click: function () { if (setMyProfile({ photo: '' })) toast('도트 캐릭터 얼굴로 바꿨어요'); renderProfileSheet(); } } }));
+      kids.push(h('div', { className: 'prof-btns' }, row));
+      if (!canPhoto) kids.push(h('p', { className: 'note-text', text: '사진은 실시간 동기화를 켜면 올릴 수 있어요. 지금은 도트 캐릭터 얼굴이 보여요.' }));
+    }
+    clear(body);
+    kids.forEach(function (k) { body.appendChild(k); });
+  }
+  function openProfile(user) {
+    var who = user === '도리' ? '도리' : '모고도리';
+    var was = prof.open;
+    prof.open = true; prof.who = who; prof.draft = null;
+    renderProfileSheet();
+    var sheet = $id('profileSheet'), back = $id('profileBackdrop');
+    if (sheet) { sheet.classList.add('open'); sheet.setAttribute('aria-hidden', 'false'); }
+    if (back) back.classList.add('open');
+    document.body.style.overflow = 'hidden';
+    if (!was) backOpen('profile', closeProfile);
+    return true;
+  }
+  function closeProfile(fromBack) {
+    if (prof.open && fromBack !== true) backClosed('profile');
+    prof.open = false; prof.draft = null;
+    var sheet = $id('profileSheet'), back = $id('profileBackdrop');
+    if (sheet) { sheet.classList.remove('open'); sheet.setAttribute('aria-hidden', 'true'); }
+    if (back) back.classList.remove('open');
+    if (document.activeElement && document.activeElement.blur && sheet && sheet.contains(document.activeElement)) document.activeElement.blur();
+    document.body.style.overflow = '';
+    return true;
+  }
+  function bindProfile() {
+    if ($id('profileClose')) $id('profileClose').addEventListener('click', function () { closeProfile(); });
+    if ($id('profileBackdrop')) $id('profileBackdrop').addEventListener('click', function () { closeProfile(); });
+    if ($id('myProfileBtn')) $id('myProfileBtn').addEventListener('click', function () { openProfile(cfg.user); });
+    var f = $id('profilePhotoInput');
+    if (f) f.addEventListener('change', function () { var file = f.files && f.files[0]; if (file) pickProfilePhoto(file); });
+  }
+
   /* 오늘 탭에 처음 들어올 때 큰 캐릭터 무대를 띄운다(보이는 상태에서 재야 크기가 맞다) */
   function coupleMountToday() {
     var el = $id('coupleToday');
@@ -14785,6 +14982,7 @@
     bindSheetDrags(); // v1.9.38: 시트 손잡이를 끌어 내려 닫기
     // v1.9.1: 오늘의 질문
     if ($id('qaBar')) $id('qaBar').addEventListener('click', function () { qaOpen(); });
+    bindProfile(); // v1.9.40
     if ($id('qaClose')) $id('qaClose').addEventListener('click', function () { qaClose(); });
     if ($id('qaBackdrop')) $id('qaBackdrop').addEventListener('click', function () { qaClose(); });
     // v1.9.4: 미니게임
@@ -16404,6 +16602,7 @@
         reset: function () { gmStopEngine(); gm.rows = {}; gm.since = ''; gm.pending = {}; gm.lastFetch = 0; gmStore(); renderGame(); }
       },
       pushAsk: { show: maybeAskPush, wanted: pushAskWanted }, // v1.9.39
+      profile: { open: openProfile, close: closeProfile, isOpen: function () { return !!prof.open; }, who: function () { return prof.who; }, of: profileFor, set: setMyProfile, face: faceSrc, busy: function () { return !!prof.busy; } }, // v1.9.40
       news: { peer: function (sec, it) { var o = peerSecs(); board[sec] = (board[sec] || []).concat([it]); notePeerNews(o); renderShop(); renderPlans(); renderAnn(); renderBadges(); }, count: function (sec) { return peerNewsCount(sec); } }, // v1.9.39: 탭 점 점검
       qa: { // v1.9.1: 오늘의 질문 점검 훅
         open: qaOpen, close: qaClose, isOpen: function () { return !!qa.open; },

@@ -750,6 +750,7 @@ collect('JSON.stringify(runPhase194())', c194)
 # v1.9.37: 미니게임 목록 ▶ 버튼을 카드 흐름 안에(아이폰 스크롤 때 따로 놀던 것) (tests/e2e/game_list_scroll_check.js).
 # v1.9.38: 시트 끌어 내려 닫기 · 작은 버튼 누르는 자리 넓힘 · 시트 끝 스크롤 막기 · 오늘 무대 자기 층 (tests/e2e/touch_ux_check.js).
 # v1.9.39: 채팅 묶기 · 탭 점(상대 새 소식) · 데이트 다가오는 순 · 오늘 탭 접기 · 질문 띠 칩 · 알림 묻기 (tests/e2e/ux_more_check.js).
+# v1.9.40: 사용자 프로필 — 채팅 사진·프로필 시트·상태 메시지·사진(주소만) (tests/e2e/profile_check.js).
 # v1.9.10: 상대 '입력 중' 말풍선 떨림 없애기(입력 그침 0.8초 유예·부드럽게 자라고 접힘·다시 그릴 때 깜빡임 없음).
 # v1.9.9: 고슴도치를 세밀한 도트로 다시 그림(tests/e2e/couple_check.js).
 # v1.9.8: 도트 캐릭터가 늘 상대 쪽을 봄·고슴도치 펫(tests/e2e/couple_check.js).

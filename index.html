@@ -15,7 +15,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="도리 보드">
-<link rel="stylesheet" href="styles.css?v=156">
+<link rel="stylesheet" href="styles.css?v=157">
 </head>
 <body>
 <!-- v1.8.76: 아이콘(Lucide, ISC 라이선스 — lucide.dev). 쓰는 것만 넣었다. <svg class="i"><use href="#i-이름"/></svg>로 쓴다. -->
@@ -530,6 +530,11 @@
               <button type="button" data-user="도리" aria-pressed="false">도리</button>
             </div>
             <p class="note-text" id="userHint">기기로 자동 선택</p>
+            <!-- v1.9.40: 내 프로필(사진·상태 메시지) -->
+            <button type="button" class="prof-row" id="myProfileBtn" aria-haspopup="dialog" aria-controls="profileSheet">
+              <span class="prof-row-av" id="myProfileAv" aria-hidden="true"></span>
+              <span class="prof-row-t"><b>내 프로필</b><small id="myProfileStatus">상태 메시지·사진 바꾸기</small></span>
+            </button>
           </div>
         </div>
 
@@ -641,7 +646,7 @@
             <b>안드로이드(크롬)</b>: ⋮ → <b>앱 설치</b> · <b>홈 화면에 추가</b><br>
             <b>삼성 인터넷</b>: ≡ 메뉴 → <b>현재 페이지 추가</b> → <b>홈 화면</b>
           </p>
-          <p class="note-text">도리 보드 <span id="appVersionNote">v1.9.39</span> · 오프라인에서도 열립니다.</p>
+          <p class="note-text">도리 보드 <span id="appVersionNote">v1.9.40</span> · 오프라인에서도 열립니다.</p>
         </div>
       </div>
 
@@ -651,7 +656,7 @@
         <div class="card">
           <div class="version-line">
             <span class="version-who" id="myVersionLabel">내 버전 (모고도리):</span>
-            <span class="version-val" id="myVersionValue">v1.9.39</span>
+            <span class="version-val" id="myVersionValue">v1.9.40</span>
           </div>
           <div class="version-line">
             <span class="version-who" id="peerVersionLabel">상대 버전 (도리):</span>
@@ -791,6 +796,20 @@
   <div class="body" id="qaBody"></div>
 </div>
 
+<!-- ============ 사용자 프로필 (v1.9.40) ============ -->
+<div class="sheet-backdrop" id="profileBackdrop"></div>
+<div class="sheet profile-sheet" id="profileSheet" role="dialog" aria-modal="true" aria-labelledby="h-profile" aria-hidden="true">
+  <div class="handle">
+    <div class="bar" aria-hidden="true"></div>
+    <div class="sheet-head">
+      <h2 id="h-profile">프로필</h2>
+      <button type="button" class="icon-btn" id="profileClose" aria-label="닫기">✕</button>
+    </div>
+  </div>
+  <div class="body" id="profileBody"></div>
+  <input type="file" id="profilePhotoInput" class="photo-input" accept="image/*,.heic,.heif" hidden>
+</div>
+
 <!-- ============ 사진 모아보기 (v1.8.24) ============ -->
 <div class="sheet-backdrop" id="galleryBackdrop"></div>
 <div class="sheet gallery-sheet" id="gallerySheet" role="dialog" aria-modal="true" aria-labelledby="h-gallery" aria-hidden="true">
@@ -838,11 +857,11 @@
   </div>
 </div>
 
-<script src="core.js?v=156"></script>
-<script src="games.js?v=156"></script>
-<script src="couple.js?v=156"></script>
-<script src="stickers.js?v=156"></script>
-<script src="picker.js?v=156"></script>
-<script src="app.js?v=156"></script>
+<script src="core.js?v=157"></script>
+<script src="games.js?v=157"></script>
+<script src="couple.js?v=157"></script>
+<script src="stickers.js?v=157"></script>
+<script src="picker.js?v=157"></script>
+<script src="app.js?v=157"></script>
 </body>
 </html>
