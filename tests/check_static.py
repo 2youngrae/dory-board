@@ -869,7 +869,7 @@ ok("[[40, 'follow'], [22, 'roam'], [20, 'curl'], [18, 'roll']]" in _cjs and 'fun
 ok("{ first: '모고도리', lines: ['오늘 예쁘다', '오늘만?', '맨날!'] }" in _cjs and 'if (lines && !lines.length && lines.lines)' in _cjs, "v1.9.15 couple.js: '오늘 예쁘다'는 모고도리가 먼저")
 # v1.9.16: 날짜 선택기(picker.js)
 _pk = (ROOT/'picker.js').read_text()
-ok('root.DoryPicker = { open: open, label: label' in _pk, 'v1.9.16 picker.js: DoryPicker 내보내기')
+ok('root.DoryPicker = { open: open, calendar: calendar, label: label' in _pk, 'v1.9.16 picker.js: DoryPicker 내보내기')
 ok('<script src="picker.js?v=' in html and html.index('picker.js?v=') < html.index('app.js?v='), 'v1.9.16 index: picker.js를 app.js보다 먼저')
 ok("'./picker.js?v=" in sw, 'v1.9.16 sw.js: picker.js 미리 저장')
 ok('var PICKER_FIELDS = {' in app and "backOpen('picker'" in app and 'setupPickers(); // v1.9.16' in app, 'v1.9.16 app: 입력칸 연결·뒤로 가기')
@@ -1013,13 +1013,13 @@ ok("bar.classList.toggle('mini', !!st.me)" in app and '.qa-bar.mini .qa-bar-text
 ok("var LS_PUSH_ASK = 'couple-board:push-ask:v1'" in app and 'setTimeout(maybeAskPush, 700)' in app and '.push-ask {' in css, 'v1.9.39: 채팅 보낸 뒤 알림 켜기 묻기')
 # ---- v1.9.40: 사용자 프로필 ----
 core_js = (ROOT/'core.js').read_text(); couple_js = (ROOT/'couple.js').read_text()
-ok("var EXTRA_SECS = ['bucket', 'balance', 'profile'];" in core_js and "profile: 'user'" in core_js and 'function profileOf(' in core_js, 'v1.9.40: 보드 profile 구간(있을 때만 키)')
+ok("var EXTRA_SECS = ['bucket', 'balance', 'profile', 'hearts'];" in core_js and "profile: 'user'" in core_js and 'function profileOf(' in core_js, 'v1.9.40: 보드 profile 구간(있을 때만 키)')
 ok('if (isPhotoUrl(pph)) it.photo = pph;' in core_js, 'v1.9.40: 프로필 사진은 Storage 주소만(data URL 금지 · 전송량)')
 ok('function face(who, size)' in couple_js and 'face: face,' in couple_js, 'v1.9.40: 도트 얼굴 기본 사진(화면에서만)')
 ok("if (!mine) kids.push(avatarBtn(it.author, 'msg-av'));" in app and "avatarBtn(who, 'msg-av'), // v1.9.40" in app and '.msg.theirs.cont > .msg-av { display: none; }' in css, 'v1.9.40: 채팅 상대 사진(묶음 첫 줄·입력 중)')
 ok(all(f'id="{i}"' in html for i in ('profileSheet', 'profileBackdrop', 'profileBody', 'profileClose', 'profilePhotoInput', 'myProfileBtn', 'myProfileAv', 'myProfileStatus')), 'v1.9.40: 프로필 시트·설정 [내 프로필]')
 ok("['profileSheet', 'profileBackdrop']" in app and "backOpen('profile', closeProfile)" in app, 'v1.9.40: 프로필 시트 끌어 닫기·뒤로 가기')
-ok("profile: sectionSig(b && b.profile)" in app and "'bucket', 'balance', 'profile'].some(" in app, 'v1.9.40: 프로필 바뀌면 동기화 구간으로 알림')
+ok("profile: sectionSig(b && b.profile)" in app and "'bucket', 'balance', 'profile', 'hearts'].some(" in app, 'v1.9.40: 프로필 바뀌면 동기화 구간으로 알림')
 ok('var AVATAR_SIDE = 256;' in app and 'uploadPhoto(small)' in app, 'v1.9.40: 프로필 사진 256px로 잘라 올림')
 # ---- v1.9.41: 글자 크기 ----
 import subprocess as _sp
@@ -1035,6 +1035,14 @@ ok(all(f'id="{i}"' in html for i in ('avCrop', 'avCropStage', 'avCropImg', 'avCr
 ok('return openAvCrop(data);' in app and 'return avatarCrop(picked, rect);' in app and "if (m === 'cancel') return false;" in app, 'v1.9.42: 고른 뒤 위치 맞추기 → 고른 칸으로 자르기 · 취소는 조용히')
 ok('var AVC_MAX = 4;' in app and "backOpen('avcrop'" in app and "stage.addEventListener('wheel'" in app, 'v1.9.42: 4배까지·뒤로 가기·휠')
 ok('.avcrop-stage {' in css and 'touch-action: none;' in css[css.index('.avcrop-stage {'):css.index('.avcrop-stage {') + 400], 'v1.9.42: 무대는 브라우저 확대·스크롤 대신 직접 끌기')
+
+# ---- v1.9.43: 기념일 탭 우리 달력 · 하트 ----
+ok(all(f'id="{i}"' in html for i in ('annCalBox', 'annCal', 'annCalHint')) and html.index('id="annCalBox"') < html.index('id="annToggle"'), 'v1.9.43: 기념일 탭 맨 위 우리 달력 칸')
+ok("hearts: 'date'" in core_js and "sec === 'hearts' && n.id !== heartId(n.date)" in core_js and 'function heartDays(' in core_js, 'v1.9.43: 보드 hearts 구간(날짜마다 한 줄)')
+ok('function calendar(host, opts)' in _pk and "host.classList.add('dp-inline')" in _pk and "el('div', 'dp-cal')" in _pk and 'function heartIcon()' in _pk, 'v1.9.43: 기념일 날짜 달력과 같은 모양의 붙은 달력(하트는 SVG)')
+ok('function toggleHeart(dateKey)' in app and 'hearts: sectionSig(b && b.hearts)' in app and "'profile', 'hearts'].forEach(function (k) {" in app and 'renderAnnCal(); // v1.9.43' in app, 'v1.9.43: 하트 붙이기·빼기 → 동기화 구간')
+ok(':where(.dp-inline) button {' in css and '.heart-cal-hd {' in css and '.dp-inline .dp-ym {' in css and '.dp-days .hrt {' in css and '@keyframes dpHeartPop' in css, 'v1.9.43: 하트 칸 스타일')
+
 
 ok('create table if not exists public.push_photos' in sql, 'v1.8.9 schema: push_photos 표')
 ok('alter table public.push_photos enable row level security' in sql, 'v1.8.9 schema: push_photos RLS')

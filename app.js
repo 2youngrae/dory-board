@@ -26,7 +26,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.9.42';
+  var APP_VERSION = 'v1.9.43';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -6174,9 +6174,65 @@
     ]);
   }
 
+  /* ================= 우리 달력 · 하트 (v1.9.43) =================
+     기념일 탭 위에 붙은 달력. 모양은 기념일 날짜 고르기 달력(picker.js)과 같다(DoryPicker.calendar).
+     날짜를 누르면 그날에 하트를 붙이고, 또 누르면 뺀다. board.hearts에 날짜마다 한 줄(id 'heart-날짜')로 두어
+     두 폰이 같은 날을 눌러도 한 줄로 합쳐진다. 뺀 하트는 지움 표시(30일 뒤 정리). 점: 그날 계획·기념일. */
+  var annCal = null;
+  function heartMonthCount(vy, vm) {
+    var pre = vy + '-' + pad(vm + 1) + '-', n = 0, days = C.heartDays(board.hearts);
+    Object.keys(days).forEach(function (k) { if (k.indexOf(pre) === 0) n++; });
+    return n;
+  }
+  function renderAnnCal() {
+    var host = $id('annCal');
+    if (!host || !root.DoryPicker || !root.DoryPicker.calendar) { var bx = $id('annCalBox'); if (bx) bx.hidden = true; return; }
+    var today = C.todayKey();
+    var days = C.heartDays(board.hearts), marks = pickerMarks(today);
+    var opts = {
+      today: today,
+      mark: function (k) {
+        var dot = marks(k), by = days[k];
+        if (!dot && by === undefined) return null;
+        return { heart: by !== undefined, dot: dot, label: dot ? '일정 있음' : '' };
+      },
+      onDay: function (k) { toggleHeart(k); },
+      foot: function (vy, vm) {
+        var n = heartMonthCount(vy, vm);
+        return (n ? '💗 ' + (vm + 1) + '월 하트 ' + n + '개 · ' : '') + '• 점: 그날 계획·기념일';
+      }
+    };
+    if (!annCal || annCal.host !== host) {
+      annCal = root.DoryPicker.calendar(host, opts);
+      if (annCal) { annCal.host = host; annCal.opts = opts; }
+      return;
+    }
+    // 보이는 달은 그대로 두고 표시만 새로
+    Object.keys(opts).forEach(function (k) { annCal.opts[k] = opts[k]; });
+    annCal.render();
+  }
+  function toggleHeart(dateKey) {
+    var k = String(dateKey || '').slice(0, 10);
+    if (!C.parseDateKey(k)) return false;
+    var id = C.heartId(k), now = Date.now();
+    if (!board.hearts) board.hearts = [];
+    var it = findItem('hearts', id), on;
+    if (it && !it.deleted) {
+      it.deleted = true; it.updatedAt = now; on = false;
+    } else if (it) {
+      delete it.deleted; it.by = cfg.user; it.updatedAt = now; on = true;
+    } else {
+      board.hearts.push({ id: id, date: k, by: cfg.user, createdAt: now, updatedAt: now }); on = true;
+    }
+    try { if (navigator.vibrate) navigator.vibrate(on ? 12 : 6); } catch (e) { /* 무시 */ }
+    commit();
+    return on;
+  }
+
   var ANN_GROUP_LABEL = { month: '이번 달', soon: '다가오는', past: '지난 기념일' };
 
   function renderAnn() {
+    renderAnnCal(); // v1.9.43
     var box = $id('annList');
     if (!box) return;
     var today = C.todayKey();
@@ -10408,6 +10464,7 @@
       anniversaries: sectionSig(b && b.anniversaries), notes: sectionSig(notes),
       bucket: sectionSig(b && b.bucket), balance: sectionSig(b && b.balance), // v1.9.17
       profile: sectionSig(b && b.profile), // v1.9.40
+      hearts: sectionSig(b && b.hearts), // v1.9.43
       notesAt: notesAtOf(notes), noteCount: notes.length,
       notice: noticeSig(b) // v1.8.73: 채팅방 공지
     };
@@ -10464,9 +10521,9 @@
     var sig = boardSigs(board);
     var prev = sync.sigs;
     var changed = [];
-    ['shopping', 'plans', 'anniversaries', 'notes', 'notice', 'bucket', 'balance', 'profile'].forEach(function (k) {
+    ['shopping', 'plans', 'anniversaries', 'notes', 'notice', 'bucket', 'balance', 'profile', 'hearts'].forEach(function (k) {
       // v1.9.17: 버킷리스트·밸런스 게임(상대는 항목이 실려 오지 않으니 전체 동기화로 받는다)
-      if ((k === 'bucket' || k === 'balance' || k === 'profile') && prev && prev[k] === undefined && sig[k] === '0:0') return;
+      if ((k === 'bucket' || k === 'balance' || k === 'profile' || k === 'hearts') && prev && prev[k] === undefined && sig[k] === '0:0') return;
       // v1.8.73: 공지는 실제로 바뀌었을 때만(처음 올릴 때 공지가 없으면 넣지 않는다)
       if (k === 'notice' && ((!prev && !sig.notice) || (prev && prev.notice === undefined))) return;
       if (!prev || prev[k] !== sig[k]) changed.push(k);
@@ -10829,8 +10886,8 @@
   function localBoardChanged() {
     if (!sync.sigs || sync.stampPending) return true;
     var s = boardSigs(board);
-    return ['shopping', 'plans', 'anniversaries', 'notice', 'bucket', 'balance', 'profile'].some(function (k) { return sync.sigs[k] !== undefined && s[k] !== sync.sigs[k]; }) ||
-      ['bucket', 'balance', 'profile'].some(function (k) { return sync.sigs[k] === undefined && s[k] !== '0:0'; }); // v1.9.17
+    return ['shopping', 'plans', 'anniversaries', 'notice', 'bucket', 'balance', 'profile', 'hearts'].some(function (k) { return sync.sigs[k] !== undefined && s[k] !== sync.sigs[k]; }) ||
+      ['bucket', 'balance', 'profile', 'hearts'].some(function (k) { return sync.sigs[k] === undefined && s[k] !== '0:0'; }); // v1.9.17
   }
 
   function chatStamps() {
@@ -15712,7 +15769,7 @@
         }).then(function (ok2) {
           if (!ok2) return;
           var now = Date.now();
-          ['shopping', 'plans', 'anniversaries', 'notes', 'bucket', 'balance'].forEach(function (sec) {
+          ['shopping', 'plans', 'anniversaries', 'notes', 'bucket', 'balance', 'hearts'].forEach(function (sec) { // v1.9.43: 하트도
             (board[sec] || []).forEach(function (it) { it.deleted = true; it.updatedAt = now; }); // v1.9.17: 버킷리스트·밸런스도
           });
           commit();
@@ -16804,6 +16861,7 @@
       },
       pushAsk: { show: maybeAskPush, wanted: pushAskWanted }, // v1.9.39
       avcrop: { open: function () { return avc.open; }, state: function () { return { z: avc.z, x: avc.x, y: avc.y, S: avc.S, w: avc.w, h: avc.hh, base: avc.base }; }, rect: avcRect, zoom: avcZoomAt, pan: function (dx, dy) { avc.x += dx; avc.y += dy; avcPaint(); } }, // v1.9.42
+      hearts: { toggle: toggleHeart, days: function () { return C.heartDays(board.hearts); }, cal: function () { return annCal; } }, // v1.9.43: 하트 달력
       profile: { open: openProfile, close: closeProfile, isOpen: function () { return !!prof.open; }, who: function () { return prof.who; }, of: profileFor, set: setMyProfile, face: faceSrc, busy: function () { return !!prof.busy; } }, // v1.9.40
       news: { peer: function (sec, it) { var o = peerSecs(); board[sec] = (board[sec] || []).concat([it]); notePeerNews(o); renderShop(); renderPlans(); renderAnn(); renderBadges(); }, count: function (sec) { return peerNewsCount(sec); } }, // v1.9.39: 탭 점 점검
       qa: { // v1.9.1: 오늘의 질문 점검 훅

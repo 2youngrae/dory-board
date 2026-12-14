@@ -3632,3 +3632,26 @@ html { font-size: calc(16px * var(--fs, 1)); }
 .avcrop-chat-b { display: flex; flex-direction: column; gap: .1875rem; min-width: 0; }
 .avcrop-chat-n { font-style: normal; font-size: .71875rem; font-weight: 700; color: var(--muted); }
 .avcrop-chat-m { padding: .5rem .75rem; border-radius: .375rem 1.125rem 1.125rem 1.125rem; background: var(--surface); border: 1px solid var(--line); font-size: .90625rem; white-space: nowrap; }
+
+/* ---------- v1.9.43: 기념일 탭 하트 달력 (기념일 날짜 고르기 달력과 같은 모양) ---------- */
+.heart-cal { margin-bottom: .75rem; padding: .75rem .75rem .625rem; }
+.heart-cal-hd { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; margin: 0 2px .375rem; }
+.heart-cal-hd b { font-size: .875rem; font-weight: 800; }
+.heart-cal-hd span { font-size: .75rem; color: var(--muted); font-weight: 600; }
+:where(.dp-inline) button { font: inherit; color: inherit; border: 0; background: none; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.dp-inline .dp-ym { font-size: 1.0625rem; font-weight: 800; display: flex; align-items: center; gap: .25rem; padding: .25rem 0; }
+.dp-inline .dp-chip { padding: .3125rem .625rem; border-radius: 62.4375rem; background: var(--surface-2); border: 1px solid var(--line); font-size: .8125rem; font-weight: 700; }
+.dp-inline .dp-yg button { height: 2.5rem; border-radius: .75rem; background: var(--surface-2); font-weight: 700; font-size: .875rem; }
+.dp-inline .dp-yg button.now { box-shadow: inset 0 0 0 1px var(--accent); }
+.dp-inline .dp-yg button.on { background: var(--accent); color: #fff; }
+.dp-inline .dp-mg button { height: 2.25rem; border-radius: .625rem; border: 1px solid var(--line); font-size: .8125rem; font-weight: 700; }
+.dp-inline .dp-mg button.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+.dp-inline .dp-days button { touch-action: manipulation; }
+.dp-days .dp-h { position: absolute; left: 50%; top: 50%; width: 2.375rem; height: 2.1875rem; transform: translate(-50%, -48%); z-index: -1; fill: #ff6b8a; pointer-events: none; }
+.dp-days .hrt { color: #fff !important; font-weight: 800; }
+.dp-days .hrt.o { opacity: .45; }
+.dp-days .hrt.today::before { box-shadow: none; }
+.dp-days .hrt.today .dp-h { fill: #e8436a; }
+.dp-days .hrt.pop .dp-h { animation: dpHeartPop .36s cubic-bezier(.2, .9, .3, 1.4); }
+@keyframes dpHeartPop { 0% { transform: translate(-50%, -48%) scale(.3); } 70% { transform: translate(-50%, -48%) scale(1.15); } 100% { transform: translate(-50%, -48%) scale(1); } }
+@media (prefers-reduced-motion: reduce) { .dp-days .hrt.pop .dp-h { animation: none; } }

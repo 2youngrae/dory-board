@@ -352,7 +352,8 @@
   /* ---------- 보드 구조 ---------- */
   /* v1.9.17: '오늘' 탭의 버킷리스트(bucket)·밸런스 게임(balance). 항목이 있을 때만 보드에 키가 생긴다. */
   /* v1.9.40: 사용자 프로필(profile) — 사람마다 한 줄(id 'prof-m'·'prof-d'): 상태 메시지·사진 주소 */
-  var EXTRA_SECS = ['bucket', 'balance', 'profile'];
+  /* v1.9.43: 기념일 탭 달력의 하트(hearts) — 날짜마다 한 줄(id 'heart-YYYY-MM-DD'), 붙인 사람(by). 빼면 지움 표시 */
+  var EXTRA_SECS = ['bucket', 'balance', 'profile', 'hearts'];
   function emptyBoard() {
     return { shopping: [], plans: [], anniversaries: [], notes: [], versions: {} };
   }
@@ -1111,6 +1112,11 @@
       it.status = str(raw.status, 200).replace(/[\r\n]+/g, ' ').trim().slice(0, PROFILE_STATUS_MAX).trim();
       var pph = str(raw.photo, PHOTO_URL_MAX_LEN);
       if (isPhotoUrl(pph)) it.photo = pph;
+    } else if (sec === 'hearts') {
+      // v1.9.43: 달력 하트 — 날짜와 붙인 사람만
+      var hd0 = parseDateKey(raw.date);
+      it.date = hd0 ? keyOf(hd0) : '';
+      it.by = normUser(raw.by);
     } else {
       it.author = normUser(raw.author);
       it.text = str(raw.text, NOTE_TEXT_MAX).trim(); // v1.9.33: 300자 → 1000자
@@ -1439,7 +1445,7 @@
   function normalizeBoard(raw) {
     var out = emptyBoard();
     if (!raw || typeof raw !== 'object') { out.chatRead = {}; return out; }
-    var sections = { shopping: 'name', plans: 'title', anniversaries: 'date', notes: 'text', bucket: 'title', balance: 'pick', profile: 'user' };
+    var sections = { shopping: 'name', plans: 'title', anniversaries: 'date', notes: 'text', bucket: 'title', balance: 'pick', profile: 'user', hearts: 'date' };
     Object.keys(sections).forEach(function (sec) {
       // v1.9.17: 버킷리스트·밸런스 게임은 있을 때만 키를 둔다(예전 보드·백업과 모양이 같게)
       if (EXTRA_SECS.indexOf(sec) >= 0 && !(Array.isArray(raw[sec]) && raw[sec].length)) return;
@@ -1459,6 +1465,7 @@
         if (!keep && sec === 'notes') keep = !!(n.photo || (n.photos && n.photos.length));
         if (keep && sec === 'balance' && !n.deleted && !n.day) keep = false;
         if (keep && sec === 'profile' && n.id !== profileId(n.user)) keep = false; // v1.9.40: 사람마다 한 줄
+        if (keep && sec === 'hearts' && n.id !== heartId(n.date)) keep = false; // v1.9.43: 날짜마다 한 줄
         if (!keep) continue;
         list.push(n);
       }
@@ -2714,6 +2721,15 @@
     (list || []).forEach(function (it) { if (it && !it.deleted && it.id === id) found = it; });
     return { user: u, status: found ? String(found.status || '') : '', photo: found && isPhotoUrl(found.photo) ? found.photo : '', updatedAt: found ? num(found.updatedAt) : 0 };
   }
+  /* v1.9.43: 달력 하트 — 날짜마다 한 줄. heartDays는 { 'YYYY-MM-DD': 붙인 사람 } (지운 건 빼고) */
+  function heartId(dateKey) { return 'heart-' + String(dateKey || '').slice(0, 10); }
+  function heartDays(list) {
+    var out = {};
+    (list || []).forEach(function (it) {
+      if (it && !it.deleted && it.date && it.id === heartId(it.date)) out[it.date] = it.by || '';
+    });
+    return out;
+  }
   /* 함께한 날: 제목에 사귄·만난·연애·커플·처음·결혼이 들어간 양력 기념일 중 가장 이른 날부터 오늘까지(첫날 = 1일째).
      없으면 null. { days, title, date } */
   var TOGETHER_RE = /사귄|사귐|만난|연애|커플|처음|교제|결혼/;
@@ -3079,6 +3095,8 @@
     PROFILE_STATUS_MAX: PROFILE_STATUS_MAX,
     profileId: profileId,
     profileOf: profileOf,
+    heartId: heartId,
+    heartDays: heartDays,
     BALANCE: BALANCE,
     dailyBalance: dailyBalance,
     balanceText: balanceText,

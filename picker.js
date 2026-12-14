@@ -11,7 +11,8 @@
        marks: function (key) { return '#e8556d' | null; },             // 달력 점(선택)
        lunar: false, leap: false, preview: function (key, leap) { return '…'; },   // 기념일(선택)
        onPick: function (r) { r.value, r.lunar, r.leap },  onClose: function () {} });
-     h.close(); */
+     h.close();
+   v1.9.43: DoryPicker.calendar(host, opts) — 시트가 아니라 화면에 붙는 달력(기념일 탭 하트 달력). 아래 설명 참고. */
 (function (root) {
   'use strict';
   var doc = root.document;
@@ -409,5 +410,132 @@
     return handle;
   }
 
-  root.DoryPicker = { open: open, label: label, isOpen: function () { return !!current; }, current: function () { return current; } };
+  /* v1.9.43: 화면에 붙어 있는 달력(기념일 탭). 기념일 날짜 고르기 달력과 같은 모양(.dp-mon·.dp-ympanel·.dp-cal)을
+     host 안에 그린다. 날짜를 누르면 opts.onDay(key)를 부르고, 칸 모양은 opts.mark(key) → { heart, dot }로 정한다.
+       var c = DoryPicker.calendar(host, { today: '2026-12-14', onDay: fn, mark: fn, foot: fn(vy, vm) → 글 });
+       c.render(); c.show('2027-02'); c.state(); */
+  /* 하트는 SVG로 그린다(♥ 글자는 아이폰에서 빨간 이모지로 바뀌기도 한다) */
+  function heartIcon() {
+    var NS = 'http://www.w3.org/2000/svg';
+    var sv = doc.createElementNS(NS, 'svg');
+    sv.setAttribute('class', 'dp-h');
+    sv.setAttribute('viewBox', '0 0 24 22');
+    sv.setAttribute('aria-hidden', 'true');
+    var pth = doc.createElementNS(NS, 'path');
+    pth.setAttribute('d', 'M12 21.2l-1.5-1.3C5.2 15.1 1.7 12 1.7 7.9 1.7 4.6 4.3 2 7.6 2c1.8 0 3.6.9 4.4 2.3C12.8 2.9 14.6 2 16.4 2c3.3 0 5.9 2.6 5.9 5.9 0 4.1-3.5 7.2-8.8 12l-1.5 1.3z');
+    sv.appendChild(pth);
+    return sv;
+  }
+  function calendar(host, opts) {
+    opts = opts || {};
+    if (!host) return null;
+    var todayK = opts.today || keyOf(new Date());
+    var t0 = parseKey(todayK) || new Date();
+    var st = { vy: t0.getFullYear(), vm: t0.getMonth(), ym: false, yearPage: 0, pop: '' };
+    function today() { return opts.today || keyOf(new Date()); }
+    function render() {
+      var tk = today(), tdy = parseKey(tk) || new Date();
+      host.textContent = '';
+      host.classList.add('dp-inline');
+      var m = el('div', 'dp-mon');
+      var t = btn('dp-ym', st.vy + '년 ' + (st.vm + 1) + '월', function () { st.ym = !st.ym; st.yearPage = Math.floor((st.vy - 1900) / 12); render(); });
+      t.appendChild(el('i', '', st.ym ? '▴' : '▾'));
+      t.setAttribute('aria-expanded', st.ym ? 'true' : 'false');
+      m.appendChild(t);
+      var r = el('div', 'dp-arr');
+      if (st.vy !== tdy.getFullYear() || st.vm !== tdy.getMonth()) {
+        r.appendChild(btn('dp-chip sm dp-today', '오늘', function () { st.vy = tdy.getFullYear(); st.vm = tdy.getMonth(); st.ym = false; render(); }));
+      }
+      r.appendChild(btn('', '‹', function () { shift(-1); }));
+      r.lastChild.setAttribute('aria-label', '이전 달');
+      r.appendChild(btn('', '›', function () { shift(1); }));
+      r.lastChild.setAttribute('aria-label', '다음 달');
+      m.appendChild(r);
+      host.appendChild(m);
+      if (st.ym) host.appendChild(ymPanel(tdy));
+      var wrap = el('div', 'dp-cal');
+      var wk = el('div', 'dp-wk');
+      WD.forEach(function (w) { wk.appendChild(el('span', '', w)); });
+      wrap.appendChild(wk);
+      var g = el('div', 'dp-days');
+      var first = new Date(st.vy, st.vm, 1).getDay(), n = new Date(st.vy, st.vm + 1, 0).getDate();
+      var cells = [];
+      for (var i = first; i > 0; i--) cells.push(new Date(st.vy, st.vm, 1 - i));
+      for (var d = 1; d <= n; d++) cells.push(new Date(st.vy, st.vm, d));
+      while (cells.length % 7) cells.push(new Date(st.vy, st.vm + 1, cells.length - n - first + 1));
+      cells.forEach(function (c, idx) {
+        var k = keyOf(c), other = c.getMonth() !== st.vm;
+        var mk = null;
+        if (opts.mark) { try { mk = opts.mark(k) || null; } catch (e) { mk = null; } }
+        var b = btn('', '', function () {
+          if (other) { st.vy = c.getFullYear(); st.vm = c.getMonth(); }
+          st.pop = !(mk && mk.heart) ? k : '';
+          if (opts.onDay) { try { opts.onDay(k); } catch (e) { /* 무시 */ } }
+          render();
+        });
+        if (mk && mk.heart) b.appendChild(heartIcon());
+        b.appendChild(doc.createTextNode(String(c.getDate())));
+        var cls = [];
+        if (other) cls.push('o');
+        if (idx % 7 === 0) cls.push('su');
+        if (idx % 7 === 6) cls.push('sa');
+        if (k === tk) cls.push('today');
+        if (mk && mk.heart) cls.push('hrt');
+        if (mk && mk.heart && st.pop === k) cls.push('pop');
+        if (mk && mk.dot && !other) { cls.push('dot'); b.style.setProperty('--dot', mk.dot); }
+        b.className = cls.join(' ');
+        b.setAttribute('data-day', k);
+        b.setAttribute('aria-pressed', mk && mk.heart ? 'true' : 'false');
+        b.setAttribute('aria-label', (c.getMonth() + 1) + '월 ' + c.getDate() + '일 ' + WD[c.getDay()] + '요일' + (k === tk ? ', 오늘' : '') + (mk && mk.label ? ', ' + mk.label : '') + (mk && mk.heart ? ', 하트' : ''));
+        g.appendChild(b);
+      });
+      st.pop = '';
+      wrap.appendChild(g);
+      host.appendChild(wrap);
+      if (opts.foot) {
+        var ft = '';
+        try { ft = opts.foot(st.vy, st.vm) || ''; } catch (e) { ft = ''; }
+        if (ft) host.appendChild(el('p', 'dp-note', ft));
+      }
+    }
+    function shift(n) {
+      var d = new Date(st.vy, st.vm + n, 1);
+      st.vy = d.getFullYear(); st.vm = d.getMonth();
+      render();
+    }
+    function ymPanel(tdy) {
+      var p = el('div', 'dp-ympanel');
+      var yh = el('div', 'dp-mon sub');
+      var y0 = 1900 + st.yearPage * 12;
+      yh.appendChild(el('b', '', '연도 ')).appendChild(el('i', '', y0 + ' – ' + (y0 + 11)));
+      var ar = el('div', 'dp-arr');
+      ar.appendChild(btn('', '‹', function () { st.yearPage = Math.max(0, st.yearPage - 1); render(); }));
+      ar.lastChild.setAttribute('aria-label', '이전 연도들');
+      ar.appendChild(btn('', '›', function () { st.yearPage = Math.min(16, st.yearPage + 1); render(); }));
+      ar.lastChild.setAttribute('aria-label', '다음 연도들');
+      yh.appendChild(ar);
+      p.appendChild(yh);
+      var yg = el('div', 'dp-yg');
+      for (var y = y0; y < y0 + 12; y++) (function (y) {
+        var b = btn(y === st.vy ? 'on' : '', String(y), function () { st.vy = y; render(); });
+        if (y === tdy.getFullYear()) b.classList.add('now');
+        yg.appendChild(b);
+      })(y);
+      p.appendChild(yg);
+      var mg = el('div', 'dp-mg');
+      for (var mo = 0; mo < 12; mo++) (function (mo) {
+        mg.appendChild(btn(mo === st.vm ? 'on' : '', (mo + 1) + '월', function () { st.vm = mo; st.ym = false; render(); }));
+      })(mo);
+      p.appendChild(mg);
+      return p;
+    }
+    render();
+    return {
+      render: render,
+      show: function (ym) { var x = /^(\d{4})-(\d{2})/.exec(String(ym || '')); if (x) { st.vy = +x[1]; st.vm = +x[2] - 1; st.ym = false; render(); } },
+      state: function () { return { view: st.vy + '-' + pad(st.vm + 1), ym: st.ym }; }
+    };
+  }
+
+  root.DoryPicker = { open: open, calendar: calendar, label: label, isOpen: function () { return !!current; }, current: function () { return current; } };
 })(typeof window !== 'undefined' ? window : globalThis);
