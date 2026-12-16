@@ -70,7 +70,7 @@ const DATA = () => { const t = Date.now(); const k = d => { const x = new Date(t
     // ---- 5. 놀이: 대결·게임·밸런스 ----
     const vs = await pg.evaluate(() => ({ head: document.querySelector('#todayVs .today-sec').textContent, btn: document.getElementById('todayVsBtn').textContent, games: [...document.querySelectorAll('#todayGames [data-today-game]')].map(e => e.getAttribute('data-today-game')).join(',') }));
     ok(/오늘의 대결/.test(vs.head) && /(시간|분) 남음/.test(vs.head) && vs.btn === '한 판 하러 가기', scheme + ' 오늘의 대결 카드', JSON.stringify(vs));
-    ok(vs.games === 'jump,stack,tap,fly,balloon,moon,curl,quiz', scheme + ' 미니게임 7개 + 그림 퀴즈(v1.9.22)', vs.games);
+    ok(vs.games === 'stack,word,quiz', scheme + ' 미니게임: 탑 쌓기 + 영어 한 문장 + 그림 퀴즈(v1.9.45)', vs.games);
     await pg.click('#todayGames [data-today-game="stack"]'); await sleep(400);
     ok(await pg.evaluate(() => document.getElementById('gameSheet').classList.contains('open')), scheme + ' 게임 카드 → 게임 시트');
     await pg.evaluate(() => history.back()); await sleep(400);
@@ -85,6 +85,9 @@ const DATA = () => { const t = Date.now(); const k = d => { const x = new Date(t
     // 상대도 고른 것으로(같은 쪽)
     await pg.evaluate(() => { const d = JSON.parse(localStorage.getItem('couple-board:data:v1')); const me = d.balance[0]; CoupleBoardApp._debug.setBoard(Object.assign({}, d, { balance: d.balance.concat([{ id: me.id.replace(/-m$/, '-d'), day: me.day, user: '도리', q: me.q, pick: 'b', createdAt: Date.now(), updatedAt: Date.now() }]) })); });
     await sleep(200);
+    // v1.9.39: 둘 다 고르면 카드가 접힌다 → '고른 것 보기'로 펼쳐서 본다
+    ok(await pg.evaluate(() => document.getElementById('todayBalance').classList.contains('compact') && !!document.getElementById('todayBalShow')), scheme + ' 둘 다 고르면 밸런스 카드 접힘(v1.9.39)');
+    await pg.click('#todayBalShow'); await sleep(200);
     const bn2 = await pg.evaluate(() => ({ note: document.getElementById('todayBalNote').textContent, you: document.querySelector('#todayBalance [data-pick="b"]').classList.contains('you'), who: document.querySelector('#todayBalance [data-pick="b"] small').textContent }));
     ok(/통했다/.test(bn2.note) && bn2.you && /도리 ✓/.test(bn2.who), scheme + ' 둘 다 같은 쪽이면 통했다', JSON.stringify(bn2));
     await pg.click('#todayBalance [data-pick="a"]'); await sleep(250);

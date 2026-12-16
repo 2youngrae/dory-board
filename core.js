@@ -2601,14 +2601,11 @@
      게임 놀이 자체는 games.js, 여기는 점수로 '누가 이겼나'를 세는 순수 함수만.
      rows 모양: rows[날짜][사람][게임] = { s: 점수, u: 서버 시각 } — 그날 그 게임의 최고 점수. */
   var GAMES = [
-    { id: 'jump', name: '도리 점프', icon: '🦔', unit: '개', desc: '탭하면 폴짝! 굴러오는 밤송이를 넘어요' },
+    // v1.9.44: 탑 쌓기만 남겼다(도리 점프·하트 타이밍·고슴도치 날기·풍선 불기·달까지 점프·고슴도치 컬링은 뺌).
+    //   서버(couple_scores)에 남은 옛 게임 점수는 gameInfo가 모르는 게임이라 읽지 않는다.
     { id: 'stack', name: '탑 쌓기', icon: '🧱', unit: '층', desc: '움직이는 블록을 딱 맞춰 떨어뜨려요' },
-    { id: 'tap', name: '하트 타이밍', icon: '💗', unit: '번', desc: '하트가 칸 안에 들어올 때 탭! 세 번 놓치면 끝' },
-    // v1.9.18
-    { id: 'fly', name: '고슴도치 날기', icon: '🌼', unit: '개', desc: '탭해서 퐁! 덩굴과 꽃 사이를 빠져나가요' },
-    { id: 'balloon', name: '풍선 불기', icon: '🎈', unit: '점', desc: '꾹 눌러 불고, 터지기 직전에 손을 떼요', hold: true },
-    { id: 'moon', name: '달까지 점프', icon: '🌙', unit: '층', desc: '발판이 머리 위에 올 때 탭! 달까지 올라가요' },
-    { id: 'curl', name: '고슴도치 컬링', icon: '🥌', unit: '점', desc: '뒤로 끌었다 놓아 과녁에! 다섯 번 굴려요', drag: true }
+    // v1.9.45: 오늘의 영어 단어로 문장 쓰기 — 점수는 그날 맞은 문장 수(캔버스 게임이 아니라 kind 'word')
+    { id: 'word', name: '영어 한 문장', icon: '✍️', unit: '문장', desc: '오늘의 영어 단어로 문장을 쓰면 맞았는지 봐 줘요', kind: 'word' }
   ];
   function gameInfo(id) {
     for (var i = 0; i < GAMES.length; i++) if (GAMES[i].id === id) return GAMES[i];
@@ -2668,6 +2665,106 @@
       if (s !== null && s > best) best = s;
     });
     return best;
+  }
+
+  /* ---------- v1.9.45: 영어 한 문장 ----------
+     오늘의 단어(둘이 같은 단어) → 내가 쓴 문장에 그 단어(바뀐 꼴 포함)가 있는지 → LanguageTool 결과 나누기.
+     단어장은 words.js(DoryWords), 검사는 app.js가 LanguageTool 공개 서버에 보낸다. 여기는 순수 함수만. */
+  var WORD_EPOCH = Date.UTC(2026, 0, 1);
+  /* 단어 순서: 날마다 1000개를 한 바퀴 돌되 알파벳·주제 순으로 이어지지 않게 섞는다(고정된 섞기라 두 폰이 같다). */
+  function wordOrder(n) {
+    var a = [], i, s = 20261216;
+    for (i = 0; i < n; i++) a.push(i);
+    for (i = n - 1; i > 0; i--) {
+      s = (s * 1103515245 + 12345) % 2147483648;
+      var j = Math.floor(s / 2147483648 * (i + 1)), t = a[i]; a[i] = a[j]; a[j] = t;
+    }
+    return a;
+  }
+  var wordOrderCache = { n: 0, a: [] };
+  /* dayKey 날의 단어 번호(offset: 그날 '다른 단어' 몇 번째) */
+  function dailyWordIndex(n, dayKey, offset) {
+    n = Math.floor(num(n));
+    if (n <= 0) return -1;
+    if (wordOrderCache.n !== n) wordOrderCache = { n: n, a: wordOrder(n) };
+    var d = parseDateKey(dayKey) || parseDateKey(todayKey());
+    var day = Math.floor((Date.UTC(d.y, d.m - 1, d.d) - WORD_EPOCH) / DAY);
+    var k = (((day + Math.floor(num(offset)) * 7919) % n) + n) % n;
+    return wordOrderCache.a[k];
+  }
+  /* 한 줄(배열)을 쓰기 좋은 모양으로 */
+  var WORD_POS = { v: '동사', n: '명사', a: '형용사', d: '부사', c: '접속사' };
+  function wordEntry(row) {
+    if (!Array.isArray(row) || !row[0]) return null;
+    return { w: String(row[0]), p: String(row[1] || ''), pos: WORD_POS[row[1]] || '', k: String(row[2] || ''),
+      f: String(row[3] || '') ? String(row[3]).split('|') : [], e: [String(row[4] || ''), String(row[5] || '')].filter(Boolean) };
+  }
+  /* 단어의 꼴(규칙 + 불규칙). 넉넉하게 만든다 — 틀린 철자는 LanguageTool이 잡는다. */
+  function wordForms(w, irregular) {
+    w = String(w || '').toLowerCase();
+    var out = {}, last = w.slice(-1);
+    function add(x) { if (x) out[x] = true; }
+    if (!w) return out;
+    ['', 's', 'es', 'ed', 'd', 'ing', 'er', 'est', 'ly'].forEach(function (x) { add(w + x); });
+    if (/[^aeiou]y$/.test(w)) { var b = w.slice(0, -1); ['ies', 'ied', 'ier', 'iest', 'ily'].forEach(function (x) { add(b + x); }); }
+    if (/e$/.test(w)) { var c = w.slice(0, -1); ['ing', 'er', 'est'].forEach(function (x) { add(c + x); }); }
+    if (/ie$/.test(w)) add(w.slice(0, -2) + 'ying');
+    if (/le$/.test(w)) add(w.slice(0, -1) + 'y');
+    if (/[bcdfghjklmnpqrstvz]/.test(last)) ['ed', 'ing', 'er', 'est'].forEach(function (x) { add(w + last + x); });
+    if (/ic$/.test(w)) { add(w + 'ked'); add(w + 'king'); }
+    (irregular || []).forEach(function (x) { add(String(x || '').toLowerCase()); });
+    return out;
+  }
+  /* 문장에 그 단어가 들어 있나. 들어 있으면 { at, len }(문장 안 위치), 없으면 null */
+  function findWordUse(sentence, w, irregular) {
+    var text = String(sentence || ''), forms = wordForms(w, irregular), re = /[A-Za-z]+(?:['’][A-Za-z]+)*/g, m;
+    while ((m = re.exec(text))) {
+      var tok = m[0].toLowerCase().replace(/’/g, "'"), head = tok.split("'")[0];
+      if (forms[tok] || forms[tok.replace(/'s$/, '')] || forms[head]) return { at: m.index, len: (forms[tok] ? m[0].length : head.length) };
+    }
+    return null;
+  }
+  /* 쓰기 전 확인: '' 이면 검사해도 됨, 아니면 사람 말 */
+  var WORD_SENT_MAX = 200;
+  function wordSentenceProblem(sentence, w, irregular) {
+    var t = String(sentence || '').trim();
+    if (!t) return '문장을 써 주세요';
+    if (t.length > WORD_SENT_MAX) return WORD_SENT_MAX + '자까지 쓸 수 있어요';
+    if (/[ㄱ-ㆎ가-힣]/.test(t)) return '영어로만 써 주세요';
+    if ((t.match(/[A-Za-z]+(?:['’][A-Za-z]+)*/g) || []).length < 3) return '세 단어 넘게 써 주세요';
+    if (!findWordUse(t, w, irregular)) return '문장에 오늘의 단어가 없어요: ' + w;
+    return '';
+  }
+  /* LanguageTool 결과 나누기: 고칠 곳(err)과 다듬기 제안(tip). 둘 다 없거나 tip만 있으면 맞은 문장.
+     따옴표 모양(TYPOGRAPHY)·'세 문장 연속' 같은 글 전체 문체는 버린다. */
+  var LT_ERR_CATS = { TYPOS: '철자', GRAMMAR: '문법', CASING: '대소문자', CONFUSED_WORDS: '헷갈리는 단어', COLLOCATIONS: '어울리는 말', MISC: '문법', SEMANTICS: '뜻', NONSTANDARD_PHRASES: '표현', COMPOUNDING: '붙여 쓰기', PUNCTUATION: '문장부호' };
+  var LT_SKIP_CATS = { TYPOGRAPHY: 1, REPETITIONS_STYLE: 1 };
+  function ltSplit(res, text) {
+    var out = { err: [], tip: [], ok: true };
+    var src = String(text || '');
+    ((res && Array.isArray(res.matches)) ? res.matches : []).forEach(function (m) {
+      if (!m || typeof m.offset !== 'number' || typeof m.length !== 'number') return;
+      if (m.offset < 0 || m.offset + m.length > src.length) return;
+      var cat = String((m.rule && m.rule.category && m.rule.category.id) || '');
+      if (LT_SKIP_CATS[cat]) return;
+      // 문장 끝 마침표만 빠진 것은 채팅처럼 쓴 문장이라 제안으로만
+      var rid = String((m.rule && m.rule.id) || '');
+      var isErr = !!LT_ERR_CATS[cat] && rid !== 'PUNCTUATION_PARAGRAPH_END';
+      var reps = (Array.isArray(m.replacements) ? m.replacements : []).map(function (r) { return r && typeof r.value === 'string' ? r.value : null; })
+        .filter(function (v) { return v !== null; }).slice(0, 3);
+      var item = { at: m.offset, len: m.length, bad: src.substr(m.offset, m.length), msg: String(m.message || m.shortMessage || '').slice(0, 300),
+        reps: reps, kind: isErr ? (LT_ERR_CATS[cat] || '문법') : '다듬기', rule: rid };
+      (isErr ? out.err : out.tip).push(item);
+    });
+    out.ok = !out.err.length;
+    return out;
+  }
+  /* 고칠 말 넣기(그 자리만 바꾼다) */
+  function applyFix(text, at, len, value) {
+    var s = String(text || '');
+    at = Math.max(0, Math.min(s.length, Math.floor(num(at))));
+    len = Math.max(0, Math.min(s.length - at, Math.floor(num(len))));
+    return s.slice(0, at) + String(value || '') + s.slice(at + len);
   }
 
   /* ---------- v1.9.17: 오늘 탭 — 밸런스 게임 · 함께한 날 ----------
@@ -3013,6 +3110,8 @@
     dailyQuestion: dailyQuestion,
     qaQuestionText: qaQuestionText,
     qaStreak: qaStreak,
+    dailyWordIndex: dailyWordIndex, wordEntry: wordEntry, wordForms: wordForms, findWordUse: findWordUse, // v1.9.45
+    wordSentenceProblem: wordSentenceProblem, WORD_SENT_MAX: WORD_SENT_MAX, ltSplit: ltSplit, applyFix: applyFix,
     GAMES: GAMES, gameInfo: gameInfo, normGameScore: normGameScore, gameScoreOf: gameScoreOf,
     gameDayResult: gameDayResult, gameTally: gameTally, gameBest: gameBest,
     normQaAnswer: normQaAnswer,

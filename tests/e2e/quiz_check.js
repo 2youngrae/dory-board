@@ -32,7 +32,7 @@ const res = []; const ok = (c, n, x) => { res.push(c); console.log((c ? 'ok   ' 
     await A.pg.evaluate(() => { location.hash = '#tab=notes'; }); await sleep(500);
     await A.pg.click('#noteGameBtn'); await sleep(400);
     const cards = await A.pg.evaluate(() => [...document.querySelectorAll('#gameBody [data-game]')].map(x => x.dataset.game).join(','));
-    ok(cards === 'jump,stack,tap,fly,balloon,moon,curl,quiz', scheme + ' 목록: 게임 7개 + 그림 퀴즈', cards);
+    ok(cards === 'stack,word,quiz', scheme + ' 목록: 탑 쌓기 + 영어 한 문장 + 그림 퀴즈(v1.9.45)', cards);
     ok(await A.pg.evaluate(() => !document.querySelector('#noteForm [aria-label*="그림"]')), scheme + ' 채팅 입력줄에는 그림 버튼 없음');
     await A.pg.screenshot({ path: OUT + '-' + scheme + '-list.png' });
     await A.pg.click('[data-game="quiz"]'); await sleep(500);

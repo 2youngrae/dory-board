@@ -76,6 +76,7 @@ DYNAMIC_IDS = {
     'editAnnRemindFoldSub',  # v1.9.0: 기념일 알림 줄 둘째 줄
     'gameTopScore',  # v1.9.4: 미니게임 플레이 화면 위 점수 칩(그때 만듦)
     'qaInput',  # v1.9.1: 오늘의 질문 답 칸
+    'wdCard', 'wdCheck', 'wdCount', 'wdHist', 'wdInput', 'wdResult',  # v1.9.45: 영어 한 문장 화면(그때 만듦)
     'pushAsk',  # v1.9.39: 채팅 보낸 뒤 알림 켜기 묻기 띠(그때 만듦)
     'profileStatusInput', 'profileStatusSave', 'profilePhotoBtn', 'profileFaceBtn', 'profileStatusText',  # v1.9.40: 프로필 시트 안(그때 만듦)
 }
@@ -822,11 +823,11 @@ for _id in ('noteGameBtn', 'gameSheet', 'gameBackdrop', 'gameBody', 'gameClose',
 _gjs = (ROOT/'games.js').read_text()
 ok(f'<script src="games.js?v={CACHE}"></script>' in html and html.index('games.js?v=') < html.index('app.js?v='), 'v1.9.4 index.html: games.js를 app.js보다 먼저')
 ok(f"'./games.js?v={CACHE}'," in (ROOT/'sw.js').read_text(), 'v1.9.4 sw.js: games.js 미리 받기')
-ok('root.DoryGames = ' in _gjs and all(f"{k}: make" in _gjs for k in ('jump', 'stack', 'tap')), 'v1.9.4 games.js: 게임 세 개')
+ok('root.DoryGames = ' in _gjs and 'var MAKERS = { stack: makeStack };' in _gjs, 'v1.9.4→v1.9.44 games.js: 탑 쌓기만')
 ok('Math.min(100, now - last)' in _gjs, 'v1.9.4 games.js: 화면 복귀 때 몰아서 돌리지 않음')
 for _bad in ('innerHTML', 'eval(', 'new Function(', 'localStorage', 'fetch('):
     ok(_bad not in _gjs, f'v1.9.4 games.js: {_bad} 없음')
-ok("id: 'jump'" in _core and 'function gameDayResult(' in _core and 'function gameTally(' in _core, 'v1.9.4 core: 게임 목록·그날 결과·전적')
+ok("id: 'stack'" in _core and "id: 'jump'" not in _core and 'function gameDayResult(' in _core and 'function gameTally(' in _core, 'v1.9.4→v1.9.44 core: 게임 목록(탑 쌓기)·그날 결과·전적')
 
 # v1.9.5: 위치 카드 진짜 지도 그림 · 미니게임 그림 다시
 ok('new kakao.maps.StaticMap(box' in app and 'locThumb.io.observe(el);' in app and 'locThumb.failAt' in app, 'v1.9.5 app: 위치 카드 정적 지도(보일 때만·실패하면 1분 쉼)')
@@ -886,15 +887,13 @@ ok("bucket: sectionSig(b && b.bucket), balance: sectionSig(b && b.balance)" in a
 ok("var EXTRA_SECS = ['bucket', 'balance'" in core and 'function dailyBalance(dayKey)' in core and 'function togetherSince(anniversaries, todayStr)' in core, 'v1.9.17 core: 구간·밸런스·함께한 날')
 ok('.today-hero {' in _css and '.today-bal-o.me' in _css and ':root[data-theme="dark"] { --tp:' in _css, 'v1.9.17 css: 오늘 탭·다크')
 # v1.9.18: 새 미니게임 셋(날기·풍선·달 점프) + 도트 고슴도치
-ok(all(f"{k}: make" in _gjs for k in ('fly', 'balloon', 'moon')) and 'function makeFly(R, night)' in _gjs and 'function makeBalloon(R, night)' in _gjs and 'function makeMoon(R, night)' in _gjs, 'v1.9.18 games.js: 새 게임 셋')
-ok('DC.paintPet({ pose: pose' in _gjs and 'function drawDot(ctx, x, y, r, pose, frame, blink, o)' in _gjs and 'ctx.imageSmoothingEnabled = false;' in _gjs, 'v1.9.18 games.js: couple.js 도트 고슴도치를 또렷하게')
-ok("drawDot(ctx, 0, 0, r, dotPose" in _gjs and "if (drawDot(ctx, x, y, r, o.pose || 'idle'" in _gjs, 'v1.9.18 games.js: 점프·날기·달 점프 모두 도트 고슴도치')
-ok("release: function () {" in _gjs and "hold: !!game.release" in _gjs, 'v1.9.18 games.js: 손 떼기(꾹 누르기 게임)')
-ok(all(f"{k}: {{ cx:" in _gjs for k in ('fly', 'balloon', 'moon')), 'v1.9.18 games.js: 카드 그림 자르기 칸')
-ok("stage.addEventListener('pointerup', onUp);" in app and "stage.addEventListener('pointercancel', onUp);" in app and 'stage.setPointerCapture' in app and "(gm.eng.hold || gm.eng.drag) && gm.eng.state() !== 'over'" in app, 'v1.9.18 app: 풍선 손 떼기·무대 밖에서 떼도')
-ok("fly: '#e3f2ff', balloon: '#fff1d6', moon: '#ece6ff'" in app, 'v1.9.18 app: 오늘 탭 게임 아이콘 바탕')
-ok(all(f'.game-card.game-{k} {{' in _css for k in ('fly', 'balloon', 'moon')), 'v1.9.18 css: 새 게임 카드 색')
-ok("{ id: 'balloon', name: '풍선 불기'" in _core and "{ id: 'moon', name: '달까지 점프'" in _core and "{ id: 'fly', name: '고슴도치 날기'" in _core, 'v1.9.18 core: 게임 목록 여섯 개')
+ok(not any(f'function make{k}(R, night)' in _gjs for k in ('Jump', 'Tap', 'Fly', 'Balloon', 'Moon', 'Curl')), 'v1.9.44 games.js: 뺀 게임 여섯 개는 코드도 없음')
+ok('function drawDot(' not in _gjs and 'DC.paintPet(' not in _gjs, 'v1.9.44 games.js: 도트 고슴도치(뺀 게임 전용)도 뺌')
+ok('function makeStack(R, night)' in _gjs and "var FR = { stack: { cx: 175, cy: 262, fw: 300 } }[id];" in _gjs, 'v1.9.44 games.js: 탑 쌓기 카드 그림 칸')
+ok('release: function () {' not in _gjs and 'drag: !!game.down' not in _gjs, 'v1.9.44 games.js: 꾹 누르기·끌기 입력 뺌')
+ok("stage.addEventListener('pointerdown', onDown);" in app and 'gm.eng.hold' not in app and 'gm.eng.drag' not in app, 'v1.9.44 app: 게임 무대는 탭 하나')
+ok("var TODAY_GAME_BG = { stack: '#fdf0d8', word: '#e4f1ff' };" in app, 'v1.9.44→v1.9.45 app: 오늘 탭 게임 아이콘 바탕(탑 쌓기·영어 한 문장)')
+ok('.game-card.game-stack {' in _css and not any(f'.game-card.game-{k} {{' in _css for k in ('tap', 'fly', 'balloon', 'moon', 'curl')), 'v1.9.44 css: 뺀 게임 카드 색 정리')
 # v1.9.19: 아이폰 알림이 끊기던 것
 ok('function isApplePush()' in sw and 'if (isApplePush()) return deliverPushApple(title, options, url, notesPush);' in sw, 'v1.9.19 sw: 애플은 늘 알림을 띄움(조용한 푸시 금지)')
 ok('function deliverPushApple(' in sw and sw.index('return showBoardNotification(title, options).then(function () {\n    return self.clients.matchAll') > 0, 'v1.9.19 sw: 애플은 알림부터 띄우고 그다음 창 확인')
@@ -912,10 +911,6 @@ ok("event.data.type === 'CLEAR_NOTIFICATIONS'" in sw and "postMessage({ type: 'C
 ok('function mergeChat(title, options)' in sw and "var CHAT_TAG = 'dory-notes'" in sw and 'mergeChat(title, options).then(function (t) { return deliverPush(t, options, url); })' in sw, 'v1.9.21 sw: 채팅 알림 합치기')
 ok("' · 새 채팅 ' + count + '개'" in sw and 'lines.slice(-CHAT_SHOW)' in sw, 'v1.9.21 sw: 제목 개수·최근 4줄')
 # v1.9.22: 풍선 10개 · 컬링 · 그림 퀴즈
-ok('MAXN = 10' in _gjs and 'if (s.count >= MAXN) { ev.end(); return; }' in _gjs, 'v1.9.22 games: 풍선 한 판 10개')
-ok('function makeCurl(R, night)' in _gjs and 'curl: makeCurl' in _gjs and 'drag: !!game.down' in _gjs, 'v1.9.22 games: 컬링 + 끌기 입력')
-ok("id: 'curl'" in core and 'drag: true' in core, 'v1.9.22 core: 컬링 게임 목록')
-ok('gm.eng.hold || gm.eng.drag' in app and 'gm.eng.down(p.x, p.y)' in app and 'gm.eng.move(p.x, p.y)' in app, 'v1.9.22 app: 끌기 게임 손가락 좌표')
 ok('function normNoteQuiz(raw)' in core and 'var qz = normNoteQuiz(raw.quiz);' in core, 'v1.9.22 core: 쪽지 quiz 필드')
 ok('function quizStart()' in app and 'function quizBubbleCard(it, mine)' in app and 'function sendDrawQuiz()' in app, 'v1.9.22 app: 그림 퀴즈')
 ok('id="drawSheet"' in html and 'id="drawPad"' in html and 'noteDrawBtn' not in html, 'v1.9.22 html: 그리기 시트(채팅 입력줄에는 버튼 없음)')
@@ -3596,6 +3591,19 @@ ok('if (!r.width && !r.height) { snap.folded[id] = true; continue; }' in app and
 # v1.8.98: 수정·삭제는 항목 이름·이모지 없이
 ok('할 일 수정' not in app and "' 삭제'" not in app and "'🗑 '" not in app and "'채팅 수정'" not in app and "'채팅 삭제'" not in app, 'v1.8.98 app: 수정·삭제 글자에 항목 이름 없음')
 ok("var ic = o.icon || (o.danger ? '' : '❓');" in app and '<div class="confirm-icon" id="confirmIcon" aria-hidden="true" hidden></div>' in html, 'v1.8.98: 삭제 확인창 🗑️ 없음')
+
+# v1.9.45: 영어 한 문장(오늘의 단어 · LanguageTool)
+_words = (ROOT/'words.js').read_text()
+ok('root.DoryWords = [' in _words and _words.count('\n    ["') == 1000, 'v1.9.45 words.js: 일상회화 단어 1000개', str(_words.count('\n    ["')))
+ok("'./words.js?v=" + VERSION_Q + "'" in sw if 'VERSION_Q' in globals() else "'./words.js?v=" in sw, 'v1.9.45 sw: 단어장 미리 받기')
+ok("id: 'word', name: '영어 한 문장'" in core and "kind: 'word'" in core, 'v1.9.45 core: 게임 목록에 영어 한 문장')
+ok(all(f'function {f}(' in core for f in ('dailyWordIndex', 'wordEntry', 'wordForms', 'findWordUse', 'wordSentenceProblem', 'ltSplit', 'applyFix')), 'v1.9.45 core: 단어·문장 검사 함수')
+ok("var LT_URL = 'https://api.languagetool.org/v2/check';" in app and "method: 'POST'" in app[app.index('function ltCheck('):app.index('function ltCheck(') + 1500], 'v1.9.45 app: LanguageTool은 /v2/check에 POST로만')
+ok('nofollow' not in app[app.index('var LT_URL'):app.index('function wordPlay(')+6000], 'v1.9.45 app: LanguageTool 링크에 nofollow 없음')
+ok('LT_HOME' in app and 'LT_PRIVACY' in app and 'wd-credit' in app, 'v1.9.45 app: LanguageTool 링크·개인정보 안내')
+ok("if (g && g.kind === 'word') return wordPlay(g);" in app and 'function wordsReady(' in app, 'v1.9.45 app: 영어 한 문장 열기·단어장 나중 불러오기')
+ok("gmRecord('word'" in app, 'v1.9.45 app: 맞은 문장 수를 미니게임 점수로')
+ok('.wd-card' in _css and '.wd-input' in _css and '.game-word-art' in _css, 'v1.9.45 css: 영어 한 문장 화면')
 
 print(f'{len(fails)} failure(s)')
 sys.exit(1 if fails else 0)

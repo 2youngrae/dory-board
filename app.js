@@ -26,7 +26,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.9.43';
+  var APP_VERSION = 'v1.9.45';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -13463,7 +13463,7 @@
     postNotifyRoom({
       room: roomCode(),
       exclude_endpoint: (push.sub && push.sub.endpoint) || '',
-      title: '🎮 ' + cfg.user + ' · ' + g.name + ' ' + score + g.unit + '로 앞섰어요',
+      title: '🎮 ' + cfg.user + ' · ' + g.name + ' ' + score + g.unit + josaRo(g.unit) + ' 앞섰어요', // v1.9.45: 층으로·문장으로
       body: gmPartner() + ' ' + you + g.unit + ' — 다시 도전해 보세요',
       tag: 'dory-game-' + day + '-' + game,
       url: './#tab=notes&game=1'
@@ -13560,7 +13560,10 @@
     C.GAMES.forEach(function (g) {
       var r = res.games[g.id], a = r[me], b = r[you];
       var crownMe = r.win === me, crownYou = r.win === you;
-      var art = h('canvas', { className: 'game-card-art', attrs: { 'aria-hidden': 'true' } });
+      // v1.9.45: 영어 한 문장 카드는 글자 그림(캔버스 게임이 아님)
+      var art = g.kind === 'word'
+        ? h('span', { className: 'game-card-art game-word-art', attrs: { 'aria-hidden': 'true' } }, [h('i', { attrs: { lang: 'en' }, text: 'Aa' }), h('i', { text: '✍️' })])
+        : h('canvas', { className: 'game-card-art', attrs: { 'aria-hidden': 'true' } });
       var best = C.gameBest(gm.rows, me, g.id);
       list.appendChild(h('button', {
         className: 'game-card game-' + g.id, attrs: { type: 'button', 'data-game': g.id, 'aria-label': g.name + ' 하기' },
@@ -13578,7 +13581,7 @@
         ]),
         h('span', { className: 'game-card-play', attrs: { 'aria-hidden': 'true' } }, [h('i', { text: '▶' })])
       ]));
-      if (root.DoryGames && root.DoryGames.preview) {
+      if (g.kind !== 'word' && root.DoryGames && root.DoryGames.preview) {
         // 카드가 화면에 붙은 뒤 크기를 알아야 그릴 수 있다
         setTimeout(function () { try { root.DoryGames.preview(g.id, art); } catch (e) { /* 그림 없이 */ } }, 0);
       }
@@ -13604,10 +13607,11 @@
     if (!syncConfigured()) body.appendChild(h('p', { className: 'game-note', text: '⚙️ 설정에서 실시간 동기화를 켜면 둘이 점수를 겨룰 수 있어요. 지금 기록은 이 폰에만 남아요.' }));
     else if (gm.err === 'server') body.appendChild(h('p', { className: 'game-note', text: '서버 준비(SQL 19절)가 아직이에요. 기록은 폰에 두었다가 준비되면 보내요.' }));
     else if (Object.keys(gm.pending).length && gm.err === 'net') body.appendChild(h('p', { className: 'game-note', text: '아직 못 보낸 기록이 있어요. 연결되면 저절로 보내요.' }));
-    body.appendChild(h('p', { className: 'game-note', text: '날마다 게임별로 그날 최고 점수끼리 겨뤄요. 더 많은 게임을 이긴 사람이 그날의 승자예요.' }));
+    body.appendChild(h('p', { className: 'game-note', text: '날마다 게임별로 그날 기록끼리 겨뤄요(탑 쌓기는 최고 층, 영어 한 문장은 맞은 문장 수). 더 많은 게임을 이긴 사람이 그날의 승자예요.' }));
   }
   function gmPlay(id) {
     var g = C.gameInfo(id);
+    if (g && g.kind === 'word') return wordPlay(g); // v1.9.45: 영어 한 문장(캔버스 게임 아님)
     if (!g || !root.DoryGames) return false;
     gmStopEngine();
     gm.view = id;
@@ -13630,48 +13634,9 @@
       if (e && e.cancelable) e.preventDefault();
       if (gm.eng) gm.eng.tap();
     }
-    // v1.9.22: 끌기 게임(컬링) — 손가락 위치를 게임 좌표(360×440)로 바꿔 넘긴다
-    var dragging = false;
-    function gmPt(e) {
-      var r = canvas.getBoundingClientRect ? canvas.getBoundingClientRect() : null;
-      var gw = (root.DoryGames && root.DoryGames.W) || 360, gh = (root.DoryGames && root.DoryGames.H) || 440;
-      if (!r || !r.width || !r.height) return { x: gw / 2, y: gh / 2 };
-      return { x: (e.clientX - r.left) / r.width * gw, y: (e.clientY - r.top) / r.height * gh };
-    }
-    stage.addEventListener('pointerdown', function (e) {
-      // v1.9.18: 꾹 누르는 게임(풍선)·끌기 게임(컬링)은 손을 뗄 때까지 이 무대가 손가락을 붙잡아 둔다(밖으로 미끄러져도 떼기를 받게)
-      // (끝 카드의 '다시 하기'·'목록' 단추는 붙잡지 않는다 — 붙잡으면 단추 클릭이 무대로 가 버림)
-      if (gm.eng && (gm.eng.hold || gm.eng.drag) && gm.eng.state() !== 'over' && e && e.pointerId !== undefined && stage.setPointerCapture) { try { stage.setPointerCapture(e.pointerId); } catch (er) { /* 무시 */ } }
-      if (gm.eng && gm.eng.drag) {
-        if (gm.eng.state() === 'over') return;
-        if (e && e.cancelable) e.preventDefault();
-        var p = gmPt(e);
-        dragging = true;
-        gm.eng.down(p.x, p.y);
-        return;
-      }
-      onDown(e);
-    });
-    stage.addEventListener('pointermove', function (e) {
-      if (!dragging || !gm.eng || !gm.eng.drag) return;
-      if (e && e.cancelable) e.preventDefault();
-      var p = gmPt(e);
-      gm.eng.move(p.x, p.y);
-    });
+    // v1.9.44: 남은 게임(탑 쌓기)은 탭 하나 — 꾹 누르기(풍선)·끌기(컬링) 처리는 게임과 함께 뺐다
+    stage.addEventListener('pointerdown', onDown);
     stage.addEventListener('keydown', function (e) { if (e && (e.key === ' ' || e.key === 'Enter') && !e.repeat) onDown(e); });
-    // v1.9.18: 손 떼기(풍선 불기). 다른 게임은 release가 아무 일도 안 한다
-    function onUp(e) {
-      if (dragging) {
-        dragging = false;
-        if (gm.eng && gm.eng.drag) { var p = e && e.clientX !== undefined ? gmPt(e) : null; gm.eng.up(p ? p.x : NaN, p ? p.y : NaN); }
-        return;
-      }
-      if (gm.eng && gm.eng.release) gm.eng.release();
-    }
-    stage.addEventListener('pointerup', onUp);
-    stage.addEventListener('pointercancel', onUp);
-    stage.addEventListener('lostpointercapture', onUp);
-    stage.addEventListener('keyup', function (e) { if (e && (e.key === ' ' || e.key === 'Enter')) onUp(); });
     stage.addEventListener('contextmenu', function (e) { e.preventDefault(); }); // 길게 누를 때 메뉴가 뜨지 않게
     body.appendChild(stage);
     body.appendChild(h('p', { className: 'game-note game-desc', text: g.desc }));
@@ -13727,6 +13692,302 @@
     return true;
   }
 
+  /* ================= 영어 한 문장 (v1.9.45) =================
+     미니게임 시트의 '영어 한 문장'. 오늘의 단어(둘이 같은 단어, core.dailyWordIndex)로 문장을 쓰면
+     LanguageTool 공개 서버(api.languagetool.org/v2/check)로 철자·문법을 검사한다(폰에서 바로 — 서버 함수 없음).
+       · 보내기 전에 앱이 먼저 본다: 영어만·세 단어 넘게·그 단어(바뀐 꼴 포함)가 들어 있는지(core.wordSentenceProblem).
+       · [검사]를 눌렀을 때만 보낸다(자동 요청 금지 — LanguageTool 이용 조건). 3초 안에 다시 누르면 기다리게 한다.
+       · 결과: 고칠 곳(철자·문법 등, 누르면 고칠 말로 바뀜) · 다듬기 제안 · 그 단어 예문 두 개('이렇게도 써요').
+       · 고칠 곳이 없으면 맞은 문장. 그날 맞은 문장 수가 점수 — 미니게임 점수(couple_scores, 게임 'word')로 겨룬다.
+       · 쓴 문장은 이 폰에만 둔다(LS_WORD, 14일). 보드 JSON에 넣지 않는다(전송량).
+     단어장 words.js(1000개)는 처음 열 때 불러온다(서비스 워커가 미리 받아 둠). */
+  var LT_URL = 'https://api.languagetool.org/v2/check';
+  var LT_HOME = 'https://languagetool.org';
+  var LT_PRIVACY = 'https://languagetool.org/legal/privacy';
+  var LS_WORD = 'couple-board:word:v1';
+  var WORD_GAP_MS = 3000;
+  // words.js는 app.js와 같은 캐시 번호로 부른다(버전을 올릴 때 따로 고칠 곳이 없게)
+  var WORD_JS_V = (function () {
+    try { var cs = document.currentScript, m = cs && /[?&]v=(\d+)/.exec(cs.src); return m ? m[1] : '0'; } catch (e) { return '0'; }
+  })();
+  var wd = { loading: null, day: '', off: 0, busy: false, last: 0, res: null, text: '', err: '', checked: '' };
+
+  function wordsReady() {
+    if (root.DoryWords && root.DoryWords.length) return Promise.resolve(true);
+    if (wd.loading) return wd.loading;
+    wd.loading = new Promise(function (resolve) {
+      var s = document.createElement('script');
+      s.src = 'words.js?v=' + WORD_JS_V;
+      s.onload = function () { resolve(!!(root.DoryWords && root.DoryWords.length)); };
+      s.onerror = function () { wd.loading = null; resolve(false); };
+      document.head.appendChild(s);
+    });
+    return wd.loading;
+  }
+  function wordStore() {
+    var raw = readLS(LS_WORD), d = null;
+    try { d = raw ? JSON.parse(raw) : null; } catch (e) { d = null; }
+    return d && d.days && typeof d.days === 'object' ? d : { days: {} };
+  }
+  function wordSave(d) {
+    var keys = Object.keys(d.days).sort(), cut = C.addDaysKey(C.todayKey(), -14);
+    keys.forEach(function (k) { if (k < cut) delete d.days[k]; });
+    try { writeLS(LS_WORD, JSON.stringify(d)); } catch (e) { /* 저장 못 해도 이번 화면은 그대로 */ }
+  }
+  function wordDay(day) {
+    var d = wordStore(), x = d.days[day];
+    return { off: x && x.off > 0 ? Math.floor(x.off) : 0, items: x && Array.isArray(x.items) ? x.items : [] };
+  }
+  function wordNorm(t) { return String(t || '').toLowerCase().replace(/[’]/g, "'").replace(/\s+/g, ' ').replace(/[.!?\s]+$/, '').trim(); }
+  function wordOkCount(day) {
+    var seen = {};
+    wordDay(day).items.forEach(function (it) { if (it && it.ok) seen[wordNorm(it.t)] = true; });
+    return Object.keys(seen).length;
+  }
+  function wordNow() {
+    var W = root.DoryWords || [], day = C.todayKey();
+    if (wd.day !== day) { wd.day = day; wd.off = wordDay(day).off; wd.res = null; wd.text = ''; wd.checked = ''; }
+    var i = C.dailyWordIndex(W.length, day, wd.off);
+    return i >= 0 ? C.wordEntry(W[i]) : null;
+  }
+  /* 받침에 따라 '로'/'으로' (ㄹ 받침은 '로') */
+  function josaRo(word) {
+    var c = String(word || '').slice(-1).charCodeAt(0);
+    if (c < 0xac00 || c > 0xd7a3) return '로';
+    var jong = (c - 0xac00) % 28;
+    return jong === 0 || jong === 8 ? '로' : '으로';
+  }
+  function wordSpeak(text) {
+    try {
+      if (!root.speechSynthesis || !root.SpeechSynthesisUtterance) return false;
+      root.speechSynthesis.cancel();
+      var u = new root.SpeechSynthesisUtterance(text);
+      u.lang = 'en-US'; u.rate = 0.9;
+      root.speechSynthesis.speak(u);
+      return true;
+    } catch (e) { return false; }
+  }
+  /* LanguageTool에 한 문장 보내기 → { ok, data | status } */
+  function ltCheck(text) {
+    if (!root.fetch) return Promise.resolve({ ok: false, status: 0 });
+    var body = 'text=' + encodeURIComponent(text) + '&language=en-US&level=picky';
+    var ctl = root.AbortController ? new root.AbortController() : null;
+    var timer = setTimeout(function () { if (ctl) ctl.abort(); }, 15000);
+    return root.fetch(LT_URL, {
+      method: 'POST', body: body, signal: ctl ? ctl.signal : undefined,
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', Accept: 'application/json' }
+    }).then(function (r) {
+      clearTimeout(timer);
+      if (!r.ok) return { ok: false, status: r.status };
+      return r.json().then(function (j) { return { ok: true, data: j }; }, function () { return { ok: false, status: -1 }; });
+    }, function () { clearTimeout(timer); return { ok: false, status: 0 }; });
+  }
+  function wordCheck() {
+    var ent = wordNow(), inp = $id('wdInput');
+    if (!ent || !inp || wd.busy) return Promise.resolve(false);
+    var text = String(inp.value || '').replace(/\s+/g, ' ').trim();
+    var why = C.wordSentenceProblem(text, ent.w, ent.f);
+    if (why) { wd.err = why; wd.res = null; wordPaintResult(ent); try { inp.focus(); } catch (e) { /* 무시 */ } return Promise.resolve(false); }
+    var wait = WORD_GAP_MS - (Date.now() - wd.last);
+    if (wait > 0) { wd.err = '조금만 천천히요 — ' + Math.ceil(wait / 1000) + '초 뒤에 다시 눌러 주세요'; wordPaintResult(ent); return Promise.resolve(false); }
+    if (root.navigator && root.navigator.onLine === false) { wd.err = '인터넷이 연결되면 검사할 수 있어요. 쓴 문장은 그대로 둘게요.'; wd.res = null; wordPaintResult(ent); return Promise.resolve(false); }
+    wd.busy = true; wd.last = Date.now(); wd.err = ''; wd.res = null; wd.checked = text;
+    wordPaintResult(ent);
+    return ltCheck(text).then(function (r) {
+      wd.busy = false;
+      if (!r.ok) {
+        wd.err = r.status === 429 ? '검사 서버가 바빠요. 1분쯤 뒤에 다시 해 주세요.' : (r.status === 0 ? '검사 서버에 닿지 못했어요. 인터넷을 확인하고 다시 눌러 주세요.' : '지금은 검사할 수 없어요(' + r.status + '). 잠시 뒤에 다시 해 주세요.');
+        wordPaintResult(ent);
+        return false;
+      }
+      var res = C.ltSplit(r.data, text);
+      res.text = text;
+      wd.res = res;
+      var day = C.todayKey(), d = wordStore(), x = d.days[day] || (d.days[day] = { off: wd.off, items: [] });
+      var dup = res.ok && x.items.some(function (it) { return it && it.ok && wordNorm(it.t) === wordNorm(text); });
+      res.dup = dup;
+      x.items.push({ w: ent.w, t: text, ok: res.ok, n: res.err.length, at: Date.now() });
+      if (x.items.length > 60) x.items = x.items.slice(-60);
+      x.off = wd.off;
+      wordSave(d);
+      if (res.ok && !dup) {
+        var n = wordOkCount(day);
+        res.count = n;
+        gmRecord('word', n);
+        if (inp) inp.value = '';
+        wordCount();
+      }
+      wordPaintResult(ent);
+      wordPaintTop();
+      wordPaintHistory();
+      return res.ok;
+    });
+  }
+  function wordCount() {
+    var inp = $id('wdInput'), c = $id('wdCount');
+    if (inp && c) c.textContent = String(inp.value || '').length + '/' + C.WORD_SENT_MAX;
+  }
+  function wordPaintTop() {
+    var box = $id('gameTopScore'), g = C.gameInfo('word'), day = C.todayKey();
+    if (!box || !g) return;
+    var a = gmScore(day, cfg.user, 'word'), b = gmScore(day, gmPartner(), 'word');
+    box.textContent = '';
+    box.setAttribute('aria-label', '오늘 나 ' + gmFmt(a, g.unit) + ', ' + gmPartner() + ' ' + gmFmt(b, g.unit));
+    box.appendChild(h('span', { className: 'game-chip ' + ownerClass(cfg.user) }, [h('i', { attrs: { 'aria-hidden': 'true' } }), h('span', { text: '나 ' + gmFmt(a, g.unit) })]));
+    box.appendChild(h('span', { className: 'game-chip ' + ownerClass(gmPartner()) }, [h('i', { attrs: { 'aria-hidden': 'true' } }), h('span', { text: gmPartner() + ' ' + gmFmt(b, g.unit) })]));
+  }
+  /* 문장 안 고칠 곳·제안 자리에 밑줄 */
+  function wordMarked(text, res) {
+    var marks = res.err.map(function (x) { return { at: x.at, len: x.len, cls: 'wd-bad' }; })
+      .concat(res.tip.map(function (x) { return { at: x.at, len: x.len, cls: 'wd-tipmark' }; }))
+      .sort(function (a, b) { return a.at - b.at; });
+    var kids = [], pos = 0;
+    marks.forEach(function (m) {
+      if (m.at < pos || m.len <= 0) return;
+      if (m.at > pos) kids.push(text.slice(pos, m.at));
+      kids.push(h('mark', { className: m.cls, text: text.substr(m.at, m.len) }));
+      pos = m.at + m.len;
+    });
+    if (pos < text.length) kids.push(text.slice(pos));
+    return h('p', { className: 'wd-sent', attrs: { lang: 'en' } }, kids);
+  }
+  function wordIssue(x, isErr) {
+    var reps = x.reps.length ? h('span', { className: 'wd-reps' }, x.reps.map(function (v) {
+      return h('button', {
+        className: 'wd-rep', attrs: { type: 'button', lang: 'en', 'aria-label': (x.bad || '') + ' → ' + (v || '지우기') + '로 고치기' },
+        text: v === '' ? '(지우기)' : v,
+        on: { click: function () { wordApply(x, v); } }
+      });
+    })) : null;
+    return h('li', { className: 'wd-issue' + (isErr ? ' err' : ' tip') }, [
+      h('span', { className: 'wd-kind', text: x.kind }),
+      h('span', { className: 'wd-issue-main' }, [
+        h('span', { className: 'wd-fix' }, [h('s', { attrs: { lang: 'en' }, text: x.bad || '(빈칸)' }), reps ? ' → ' : null, reps]),
+        x.msg ? h('small', { className: 'wd-msg', attrs: { lang: 'en' }, text: x.msg }) : null
+      ])
+    ]);
+  }
+  /* 고칠 말 누르면: 검사한 문장에서 그 자리를 바꿔 입력칸에 넣는다(다시 검사해야 점수) */
+  function wordApply(x, v) {
+    var inp = $id('wdInput');
+    if (!inp || !wd.res) return;
+    inp.value = C.applyFix(wd.res.text, x.at, x.len, v);
+    wordCount();
+    wd.res = null; wd.err = '';
+    var ent = wordNow();
+    wordPaintResult(ent, '고쳤어요 · [검사하기]를 다시 눌러 주세요');
+    try { inp.focus(); } catch (e) { /* 무시 */ }
+  }
+  function wordPaintResult(ent, note) {
+    var box = $id('wdResult');
+    if (!box) return;
+    box.textContent = '';
+    var btn = $id('wdCheck');
+    if (btn) { btn.disabled = !!wd.busy; btn.textContent = wd.busy ? '검사 중…' : '검사하기'; }
+    if (wd.busy) { box.appendChild(h('p', { className: 'wd-wait', text: 'LanguageTool로 검사하고 있어요…' })); return; }
+    if (note) { box.appendChild(h('p', { className: 'wd-note', text: note })); return; }
+    if (wd.err) { box.appendChild(h('p', { className: 'wd-warn', attrs: { role: 'alert' }, text: wd.err })); return; }
+    var res = wd.res;
+    if (!res) return;
+    var head = res.ok
+      ? (res.dup ? '✅ 맞았어요 · 이미 맞힌 문장이라 점수는 그대로예요' : '✅ 맞았어요!' + (res.count ? ' 오늘 ' + res.count + '문장' : ''))
+      : '✏️ 고칠 곳 ' + res.err.length + '개';
+    box.appendChild(h('div', { className: 'wd-res ' + (res.ok ? 'ok' : 'no'), attrs: { role: 'status' } }, [
+      h('b', { className: 'wd-res-head', text: head }),
+      wordMarked(res.text, res),
+      res.err.length ? h('ul', { className: 'wd-issues' }, res.err.map(function (x) { return wordIssue(x, true); })) : null,
+      res.tip.length ? h('p', { className: 'wd-sub', text: '💡 다듬기 제안' }) : null,
+      res.tip.length ? h('ul', { className: 'wd-issues' }, res.tip.map(function (x) { return wordIssue(x, false); })) : null,
+      res.ok && !res.tip.length ? h('p', { className: 'wd-note', text: '철자·문법에서 고칠 곳을 찾지 못했어요. 뜻이 자연스러운지는 아래 예문과 비교해 보세요.' }) : null
+    ]));
+    if (ent && ent.e.length) {
+      box.appendChild(h('div', { className: 'wd-ex' }, [h('p', { className: 'wd-sub', text: '📖 이렇게도 써요' })].concat(ent.e.map(function (s) {
+        var u = C.findWordUse(s, ent.w, ent.f);
+        return h('p', { className: 'wd-ex-s', attrs: { lang: 'en' } }, u ? [s.slice(0, u.at), h('b', { text: s.substr(u.at, u.len) }), s.slice(u.at + u.len)] : [s]);
+      }))));
+    }
+  }
+  function wordPaintHistory() {
+    var box = $id('wdHist');
+    if (!box) return;
+    box.textContent = '';
+    var items = wordDay(C.todayKey()).items.slice().reverse().slice(0, 12);
+    if (!items.length) return;
+    box.appendChild(h('p', { className: 'wd-sub', text: '오늘 쓴 문장' }));
+    box.appendChild(h('ul', { className: 'wd-hist' }, items.map(function (it) {
+      return h('li', { className: it.ok ? 'ok' : 'no' }, [
+        h('span', { className: 'wd-hist-i', attrs: { 'aria-label': it.ok ? '맞음' : '고칠 곳 있음' }, text: it.ok ? '✅' : '✏️' }),
+        h('span', { attrs: { lang: 'en' }, text: String(it.t || '') }),
+        h('small', { text: String(it.w || '') })
+      ]);
+    })));
+  }
+  function wordNext() {
+    var day = C.todayKey(), d = wordStore(), x = d.days[day] || (d.days[day] = { off: 0, items: [] });
+    wd.off = (wd.off || 0) + 1;
+    x.off = wd.off;
+    wordSave(d);
+    wd.res = null; wd.err = '';
+    var inp = $id('wdInput');
+    if (inp) inp.value = '';
+    wordPaintCard();
+  }
+  function wordPaintCard() {
+    var ent = wordNow(), box = $id('wdCard'), inp = $id('wdInput');
+    if (!box) return;
+    box.textContent = '';
+    if (!ent) { box.appendChild(h('p', { className: 'wd-warn', text: '단어장을 불러오지 못했어요. 인터넷을 확인해 주세요.' })); return; }
+    box.appendChild(h('div', { className: 'wd-card-top' }, [
+      h('span', { className: 'wd-label', text: wd.off ? '연습 단어 ' + (wd.off + 1) : '오늘의 단어' }),
+      h('button', { className: 'wd-more', attrs: { type: 'button', id: 'wdNext' }, text: '다른 단어 ›', on: { click: wordNext } })
+    ]));
+    box.appendChild(h('div', { className: 'wd-word-row' }, [
+      h('b', { className: 'wd-word', attrs: { lang: 'en', id: 'wdWord' }, text: ent.w }),
+      root.speechSynthesis ? h('button', { className: 'wd-say', attrs: { type: 'button', 'aria-label': ent.w + ' 발음 듣기' }, text: '🔊', on: { click: function () { wordSpeak(ent.w); } } }) : null
+    ]));
+    box.appendChild(h('p', { className: 'wd-mean' }, [ent.pos ? h('span', { className: 'wd-pos', text: ent.pos }) : null, ent.k]));
+    if (inp) inp.setAttribute('placeholder', ent.w + ' — 이 단어로 영어 문장을 써 보세요');
+    wordPaintResult(ent);
+  }
+  function wordPlay(g) {
+    gmStopEngine();
+    gm.view = g.id;
+    gm.last = null;
+    setEditText('h-game', g.icon + ' ' + g.name);
+    var body = $id('gameBody');
+    if (!body) return false;
+    body.textContent = '';
+    body.appendChild(h('div', { className: 'game-top' }, [
+      h('button', { className: 'qa-back', text: '‹ 목록', attrs: { type: 'button', id: 'gameToList' }, on: { click: function () { gmList(); } } }),
+      h('span', { className: 'game-top-sc', attrs: { id: 'gameTopScore' } })
+    ]));
+    wordPaintTop();
+    var card = h('div', { className: 'wd-card', attrs: { id: 'wdCard' } }, [h('p', { className: 'wd-wait', text: '단어장을 여는 중…' })]);
+    body.appendChild(card);
+    var inp = h('textarea', {
+      className: 'wd-input', attrs: { id: 'wdInput', rows: '3', maxlength: String(C.WORD_SENT_MAX), lang: 'en', spellcheck: 'false', autocomplete: 'off', autocorrect: 'off', autocapitalize: 'sentences', enterkeyhint: 'done', 'aria-label': '영어 문장' },
+      on: {
+        input: function () { wordCount(); },
+        keydown: function (e) { if (e && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); wordCheck(); } }
+      }
+    });
+    body.appendChild(inp);
+    body.appendChild(h('div', { className: 'wd-row' }, [
+      h('small', { className: 'wd-count', attrs: { id: 'wdCount' }, text: '0/' + C.WORD_SENT_MAX }),
+      h('button', { className: 'btn primary', attrs: { type: 'button', id: 'wdCheck' }, text: '검사하기', on: { click: function () { wordCheck(); } } })
+    ]));
+    body.appendChild(h('div', { className: 'wd-result', attrs: { id: 'wdResult', 'aria-live': 'polite' } }));
+    body.appendChild(h('div', { attrs: { id: 'wdHist' } }));
+    body.appendChild(h('p', { className: 'game-note wd-credit' }, [
+      '맞춤법·문법 검사: ', h('a', { attrs: { href: LT_HOME, target: '_blank', rel: 'noopener' }, text: 'LanguageTool' }),
+      ' · 쓴 문장은 검사를 위해 LanguageTool 서버로 보내져요(', h('a', { attrs: { href: LT_PRIVACY, target: '_blank', rel: 'noopener' }, text: '개인정보 처리방침' }), ').'
+    ]));
+    body.appendChild(h('p', { className: 'game-note', text: '날마다 둘이 같은 단어를 받아요. 고칠 곳 없이 맞은 문장 수로 겨뤄요.' }));
+    wordPaintHistory();
+    wordsReady().then(function () { if (gm.view === g.id) { wordPaintCard(); wordCount(); } });
+    return true;
+  }
+
   /* ================= 오늘 탭 (v1.9.17) =================
      오늘 홈 + 놀이를 한 탭에: 두 사람 캐릭터·함께한 날·날씨 → 다가오는 기념일·데이트 → 오늘의 질문 →
      오늘 할 일 → (놀이) 오늘의 대결·미니게임·밸런스 게임·버킷리스트.
@@ -13734,7 +13995,7 @@
      - 밸런스 게임·버킷리스트는 보드의 balance·bucket 구간(core.js EXTRA_SECS)에 담는다(서버 함수 변경 없음).
      - 설정은 아래 탭에서 빠지고 이 탭 오른쪽 위 ⚙로 들어간다. */
   var LS_START = 'couple-board:start-tab:v1'; // 'today'(기본) | 'last'
-  var TODAY_GAME_BG = { jump: '#e6f3e9', stack: '#fdf0d8', tap: '#ffe6ea', fly: '#e3f2ff', balloon: '#fff1d6', moon: '#ece6ff', curl: '#e2f4f7' };
+  var TODAY_GAME_BG = { stack: '#fdf0d8', word: '#e4f1ff' }; // v1.9.44: 탑 쌓기만 · v1.9.45: 영어 한 문장
   var tdy = { bucketInput: null, bucketShowDone: false, balShow: false };
 
   function startPref() { return readLS(LS_START) === 'last' ? 'last' : 'today'; }
@@ -16859,6 +17120,9 @@
         pending: function () { return JSON.parse(JSON.stringify(gm.pending)); }, last: function () { return gm.last; },
         reset: function () { gmStopEngine(); gm.rows = {}; gm.since = ''; gm.pending = {}; gm.lastFetch = 0; gmStore(); renderGame(); }
       },
+      word: { check: wordCheck, now: function () { return wordNow(); }, ready: wordsReady, next: wordNext, // v1.9.45: 영어 한 문장
+        state: function () { return { busy: wd.busy, err: wd.err, res: wd.res, off: wd.off, day: wd.day }; }, day: function (d) { return wordDay(d || C.todayKey()); },
+        okCount: function (d) { return wordOkCount(d || C.todayKey()); }, gap: function (ms) { if (ms !== undefined) WORD_GAP_MS = ms; return WORD_GAP_MS; }, josa: josaRo },
       pushAsk: { show: maybeAskPush, wanted: pushAskWanted }, // v1.9.39
       avcrop: { open: function () { return avc.open; }, state: function () { return { z: avc.z, x: avc.x, y: avc.y, S: avc.S, w: avc.w, h: avc.hh, base: avc.base }; }, rect: avcRect, zoom: avcZoomAt, pan: function (dx, dy) { avc.x += dx; avc.y += dy; avcPaint(); } }, // v1.9.42
       hearts: { toggle: toggleHeart, days: function () { return C.heartDays(board.hearts); }, cal: function () { return annCal; } }, // v1.9.43: 하트 달력

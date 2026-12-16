@@ -27,7 +27,7 @@ const res = []; const ok = (c, n, x) => { res.push(c); console.log((c ? 'ok   ' 
       return { id: c.dataset.game, r: Math.round(a.right - q.right), b: Math.round(a.bottom - q.bottom), w: Math.round(q.width), h: Math.round(q.height), pos: getComputedStyle(p).position, iso: getComputedStyle(c).isolation, tf: getComputedStyle(c).transform };
     }));
     let g = await geo();
-    ok(g.length === 8, scheme + ' 카드 8개', String(g.length));
+    ok(g.length === 3, scheme + ' 카드 3개(탑 쌓기·영어 한 문장·그림 퀴즈, v1.9.45)', String(g.length));
     ok(g.every(x => x.r === 12 && x.b === 12 && x.w === 40 && x.h === 40), scheme + ' ▶는 모든 카드 오른쪽 아래 12px · 40×40', JSON.stringify(g.map(x => [x.id, x.r, x.b, x.w, x.h])));
     ok(g.every(x => x.pos !== 'absolute' && x.pos !== 'fixed'), scheme + ' ▶는 떠 있는(absolute) 요소가 아님 — 카드 흐름 안', JSON.stringify(g.map(x => x.pos)));
     ok(g.every(x => x.iso === 'isolate' && x.tf !== 'none'), scheme + ' 카드는 자기 층(isolation·translateZ)', JSON.stringify(g.map(x => [x.iso, x.tf])));
