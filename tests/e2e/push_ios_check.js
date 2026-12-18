@@ -24,11 +24,13 @@ async function swPush(ua, opts) {
     url: 'https://app.test/#tab=' + (opts.tab || 'notes'), visibilityState: opts.visible === false ? 'hidden' : 'visible',
     postMessage(msg, ports) {
       posted.push(msg && msg.type);
-      if (msg && msg.type === 'QUERY_ACTIVE_TAB' && ports && ports[0]) setTimeout(() => ports[0].postMessage({ tab: opts.tab || 'notes' }), 5);
+      // 앱(replyActiveTab)처럼 { visible, tab }으로 대답. noReply면 아이폰이 멈춰 둔 창처럼 대답하지 않는다(v1.9.47)
+      if (msg && msg.type === 'QUERY_ACTIVE_TAB' && ports && ports[0] && !opts.noReply) setTimeout(() => ports[0].postMessage({ visible: opts.replyVisible !== false, tab: opts.tab || 'notes' }), 5);
     }
   };
   let failFirst = !!opts.failRich;
   const notes = [];
+  const store = opts.store || {}; // v1.9.47: 받은 알림 기록(Cache Storage 흉내)
   const self = {
     navigator: { userAgent: ua }, location: { origin: 'https://app.test' },
     registration: {
@@ -42,14 +44,14 @@ async function swPush(ua, opts) {
     clients: { matchAll: () => Promise.resolve(opts.noClient ? [] : [clientWin]), claim: () => Promise.resolve() },
     addEventListener(t, fn) { listeners[t] = fn; }, skipWaiting() {}, caches: {}
   };
-  const ctx = { self, setTimeout, clearTimeout, MessageChannel, URL, Promise, console, caches: { open: () => Promise.resolve({ addAll: () => Promise.resolve(), put() {}, match: () => Promise.resolve(null) }), keys: () => Promise.resolve([]), match: () => Promise.resolve(null) }, fetch: () => Promise.reject(new Error('x')) };
+  const ctx = { self, setTimeout, clearTimeout, MessageChannel, URL, Promise, console, Response, caches: { open: (name) => Promise.resolve({ addAll: () => Promise.resolve(), put(k, resp) { return resp.text().then(t => { store[name + '|' + k] = t; }); }, match: (k) => Promise.resolve(store[name + '|' + k] ? new Response(store[name + '|' + k]) : null) }), keys: () => Promise.resolve([]), match: () => Promise.resolve(null) }, fetch: () => Promise.reject(new Error('x')) };
   ctx.globalThis = ctx;
   vm.createContext(ctx);
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8'), ctx);
   let wait = null;
   listeners.push({ data: { json: () => ({ title: '도리', body: '안녕', tag: 'dory-note', url: opts.url || './#tab=notes&n=1' }) }, waitUntil(p) { wait = p; } });
   await wait; await sleep(30);
-  return { shown, closed, posted };
+  return { shown, closed, posted, store };
 }
 
 async function swClear() {
@@ -122,6 +124,23 @@ function initFake(sc) {
   ok(r.shown.length === 1 && !r.shown[0].o.actions && r.shown[0].o.body === '안녕', 'sw: 꾸밈 옵션이 거절되면 꼭 필요한 것만으로 다시 띄움');
   r = await swPush(ANDROID, { tab: 'shopping', failRich: true });
   ok(r.shown.length === 1, 'sw 안드로이드도 다시 띄움');
+  // v1.9.47: 아이폰이 멈춰 둔 창(대답 없음 · 주소는 #tab=notes)이면 닫지 않는다 — 예전엔 주소만 보고 닫았다
+  r = await swPush(IPHONE_APP, { tab: 'notes', noReply: true });
+  ok(r.shown.length === 1 && r.closed.length === 0, 'v1.9.47 sw 아이폰: 창이 대답하지 않으면(멈춘 앱) 알림을 닫지 않음', JSON.stringify({ s: r.shown.length, c: r.closed.length }));
+  r = await swPush(IPHONE_APP, { tab: 'notes', replyVisible: false });
+  ok(r.shown.length === 1 && r.closed.length === 0, 'v1.9.47 sw 아이폰: 창이 "안 보고 있음"이라고 하면 닫지 않음');
+  // 받은 알림 기록
+  const st = {};
+  await swPush(IPHONE_APP, { tab: 'notes', store: st });
+  await swPush(IPHONE_APP, { tab: 'notes', noReply: true, store: st });
+  await swPush(ANDROID, { tab: 'shopping', store: st });
+  const log = JSON.parse(st['dory-pushlog-v1|./__pushlog'] || '[]');
+  ok(log.length === 3 && log[0].act.indexOf('닫음') >= 0 && log[1].act.indexOf('대답 안 함') >= 0 && log[2].act === '띄움' && log.every(e => e.t > 0 && e.title === '도리 "안녕"'),
+    'v1.9.47 sw: 받은 알림 기록(띄움 · 띄운 뒤 닫음 · 창이 대답 안 함)', JSON.stringify(log.map(e => e.act)));
+  {
+    const big = {}; for (let i = 0; i < 33; i++) await swPush(ANDROID, { tab: 'shopping', store: big });
+    ok(JSON.parse(big['dory-pushlog-v1|./__pushlog']).length === 30, 'v1.9.47 sw: 기록은 최근 30개만');
+  }
 
   {
     const r2 = await swClear();

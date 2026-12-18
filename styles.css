@@ -3720,3 +3720,12 @@ html { font-size: calc(16px * var(--fs, 1)); }
 .note-tool::before, .dp-arr > button::before { content: ''; position: absolute; inset: -.375rem -.1875rem; }
 .seg button::before { content: ''; position: absolute; inset: -.1875rem 0; }
 .opt-toggle::before, .dp-inline .dp-ym::before { content: ''; position: absolute; inset: -.3125rem 0; }
+
+/* v1.9.47: 알림 기록(설정 > 상태 한눈에 아래, 접혀 있음) */
+.push-log { margin-top: .5rem; border: 1px solid var(--line); border-radius: .875rem; background: var(--surface); padding: .5rem .75rem; }
+.push-log summary { cursor: pointer; font-size: .8125rem; font-weight: 700; min-height: 2.25rem; display: flex; align-items: center; gap: .375rem; }
+.push-log summary small { font-weight: 500; color: var(--muted); font-size: .71875rem; }
+.push-log h4 { margin: .5rem 0 .25rem; font-size: .75rem; color: var(--muted); }
+.push-log-list { margin: 0; padding-left: 1.125rem; font-size: .6875rem; line-height: 1.5; color: var(--text); word-break: keep-all; overflow-wrap: anywhere; }
+.push-log-list li.empty { list-style: none; margin-left: -1.125rem; color: var(--muted); }
+.push-log-actions { margin-top: .5rem; display: flex; justify-content: flex-end; }

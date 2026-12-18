@@ -1846,7 +1846,7 @@ for _needle, _label in [
     ('function askActiveTab(', '창에 탭 묻기'),
     ("client.postMessage({ type: 'QUERY_ACTIVE_TAB' }, [channel.port2]);", 'MessageChannel로 질의'),
     ("postMessage({ type: 'PUSH_RECEIVED', url: url })", '창에 PUSH_RECEIVED 보내기'),
-    ('if (notesPush && onNotes) return null;', '쪽지 탭 + 쪽지 알림이면 알림 생략'),
+    ('if (notesPush && onNotes) return { act:', '쪽지 탭 + 쪽지 알림이면 알림 생략'),
     ('function showBoardNotification(', '알림 표시 안전 래퍼'),
     ('function closeAllNotifications(', '남은 알림 모두 닫기'),
     ('event.waitUntil(closeAllNotifications().then(openOrFocus));', '알림 클릭 시 이전 알림 정리'),
@@ -3622,6 +3622,14 @@ ok('.summary-bar { padding-bottom: .625rem; margin-bottom: -.625rem; pointer-eve
 ok('font-size: .6875rem; } /* v1.9.46: 탭 이름' in _css46, 'v1.9.46 css: 아래 탭 이름 11px')
 _rt = (ROOT/'scripts/run_tests.sh').read_text()
 ok('tests/e2e/*_check.js' in _rt and 'import quickjs' in _rt and 'exit 1' in _rt, 'v1.9.46 scripts/run_tests.sh: 전체 점검 스크립트')
+
+# v1.9.47: 아이폰 알림이 가끔 안 오던 것 — 멈춘 창 때문에 닫지 않기 · 알림 기록 · 다시 보내기
+ok('function askClientState(client)' in sw and "st && st.visible && st.tab === 'notes'" in sw and 'askActiveTab(c).then(function (tab) { return tab || tabOfUrl(c.url); })' not in sw, 'v1.9.47 sw: 아이폰은 창이 직접 "채팅 보는 중"이라고 할 때만 알림을 닫음')
+ok("var PUSH_LOG_CACHE = 'dory-pushlog-v1'" in sw and 'key !== PUSH_LOG_CACHE' in sw and 'return pushLog({ t: got' in sw, 'v1.9.47 sw: 받은 알림 기록(버전이 바뀌어도 남김)')
+ok("var LS_PUSH_SENT = 'couple-board:push-sent:v1', LS_PUSH_RETRY = 'couple-board:push-retry:v1';" in app and 'function pushRetryRun()' in app and 'function notifyResultText(res)' in app, 'v1.9.47 app: 보낸 알림 기록·다시 보내기')
+ok("setTimeout(pushRetryRun, 1500); // v1.9.47: 못 보낸 알림(" in app and "{ flushOutbox(); setTimeout(pushRetryRun, 1500); }" in app, 'v1.9.47 app: 네트워크 복귀·화면 복귀·실시간 연결 때 다시 보내기')
+ok('id="pushLog"' in html and 'id="pushLogBody"' in html and 'id="pushLogCopy"' in html, 'v1.9.47 index.html: 설정 > 알림 기록')
+ok('.push-log-list {' in (ROOT/'styles.css').read_text(), 'v1.9.47 css: 알림 기록')
 
 print(f'{len(fails)} failure(s)')
 sys.exit(1 if fails else 0)

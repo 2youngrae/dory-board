@@ -26,7 +26,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.9.46';
+  var APP_VERSION = 'v1.9.47';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -9698,6 +9698,51 @@
     return rows;
   }
 
+  /* ---- v1.9.47: 알림 기록 보기(설정 > 상태 한눈에 아래) ----
+     보낸 알림: 이 폰 localStorage(LS_PUSH_SENT). 받은 알림: 서비스 워커가 Cache Storage 한 칸에 남긴 것(sw.js pushLog).
+     두 폰의 기록을 맞춰 보면 '안 보냄 / 보냈는데 서버가 실패 / 받았는데 바로 닫힘 / 아예 안 옴'이 갈린다. */
+  var PUSH_RECV_CACHE = 'dory-pushlog-v1', PUSH_RECV_KEY = './__pushlog';
+  function pushRecvList() {
+    if (!root.caches || typeof root.caches.open !== 'function') return Promise.resolve([]);
+    return root.caches.open(PUSH_RECV_CACHE).then(function (c) { return c.match(PUSH_RECV_KEY); })
+      .then(function (r) { return r ? r.json() : []; })
+      .then(function (v) { return Array.isArray(v) ? v : []; }, function () { return []; });
+  }
+  function pushLogTime(t) {
+    var d = new Date(Number(t) || 0), p2 = function (n) { return (n < 10 ? '0' : '') + n; };
+    return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + p2(d.getHours()) + ':' + p2(d.getMinutes()) + ':' + p2(d.getSeconds());
+  }
+  function pushLogLines() {
+    return pushRecvList().then(function (recv) {
+      var sent = pushSentList().slice().reverse(), got = recv.slice().reverse();
+      return {
+        sent: sent.map(function (e) { return pushLogTime(e.t) + ' · ' + (e.title || '') + ' · ' + (e.via || '') + ' → ' + (e.r || ''); }),
+        got: got.map(function (e) { return pushLogTime(e.t) + ' · ' + (e.title || '') + ' → ' + (e.act || '') + (e.v ? ' · 열린 창 ' + e.v : ''); })
+      };
+    });
+  }
+  function renderPushLog(force) {
+    var box = $id('pushLogBody'), det = $id('pushLog');
+    if (!box || !det || (!det.open && !force)) return Promise.resolve(false);
+    return pushLogLines().then(function (L) {
+      clear(box);
+      [['보낸 알림', L.sent, '아직 보낸 알림이 없어요'], ['받은 알림', L.got, '아직 받은 알림이 없어요(v1.9.47부터 남겨요)']].forEach(function (g) {
+        box.appendChild(h('h4', { text: g[0] + ' ' + g[1].length }));
+        box.appendChild(h('ol', { className: 'push-log-list' }, g[1].length ? g[1].slice(0, 20).map(function (t) { return h('li', { text: t }); }) : [h('li', { className: 'empty', text: g[2] })]));
+      });
+      return true;
+    });
+  }
+  function copyPushLog() {
+    return pushLogLines().then(function (L) {
+      var txt = '도리 보드 ' + APP_VERSION + ' · ' + (cfg.user || '') + ' · 알림 기록\n[보낸 알림]\n' + (L.sent.join('\n') || '-') + '\n[받은 알림]\n' + (L.got.join('\n') || '-');
+      var nav = root.navigator;
+      if (nav && nav.clipboard && nav.clipboard.writeText) return nav.clipboard.writeText(txt).then(function () { toast('알림 기록을 복사했어요'); return txt; }, function () { toast('복사하지 못했어요'); return txt; });
+      toast('이 브라우저는 복사를 지원하지 않아요');
+      return txt;
+    });
+  }
+
   function renderStatusCard() {
     var box = $id('statusRows');
     if (!box || ui.tab !== 'settings' || !peerPush || !push) return; // 시작 중(아직 값이 없을 때)에는 건너뛴다
@@ -11419,7 +11464,7 @@
     var was = rt.state;
     rt.state = state;
     if (was !== state) restPollTimer();
-    if (state === 'joined' && was !== 'joined') flushOutbox(); // v1.8.24: 붙었으면 대기열도 보낸다
+    if (state === 'joined' && was !== 'joined') { flushOutbox(); setTimeout(pushRetryRun, 1500); } // v1.8.24: 붙었으면 대기열도 보낸다 · v1.9.47: 못 보낸 알림도
     return rt.state;
   }
 
@@ -12901,10 +12946,81 @@
     };
   }
 
-  function postNotifyRoom(body, keepalive) {
+  /* ---- v1.9.47: 보낸 알림 기록 · 못 보낸 알림 다시 보내기 ----
+     아이폰에서 알림이 가끔(이틀에 한 번쯤) 안 온다는 얘기가 있어, 어디서 끊기는지 보이게 한다.
+       · 기록: 이 폰이 보낸 알림마다 한 줄(언제·무엇·어떻게 보냈나·서버 결과). 설정 > 상태 한눈에 > 알림 기록.
+         결과가 오기 전에 앱이 멈추면 '보내는 중…'으로 남는다(그것도 단서).
+       · 다시 보내기: 네트워크 실패·서버 오류(5xx)면 폰에 적어 두고, 네트워크가 돌아오거나 앱을 다시 볼 때 보낸다.
+         10분이 지났거나(늦은 알림은 오히려 헷갈림) 상대가 그 채팅을 이미 읽었으면 보내지 않는다. 3번까지만. */
+  var LS_PUSH_SENT = 'couple-board:push-sent:v1', LS_PUSH_RETRY = 'couple-board:push-retry:v1';
+  var PUSH_LOG_MAX = 40, PUSH_RETRY_MAX_MS = 10 * 60 * 1000, PUSH_RETRY_TRIES = 3;
+  function readJSONList(key) {
+    try { var v = JSON.parse(readLS(key) || '[]'); return Array.isArray(v) ? v : []; } catch (e) { return []; }
+  }
+  function pushSentList() { return readJSONList(LS_PUSH_SENT); }
+  /* 기록 한 줄의 이름: 제목 + 본문 앞부분(어느 채팅이었는지 맞춰 보게). 기록은 이 폰에만 남는다. */
+  function pushLogTitle(body) {
+    var t = String((body && body.title) || '').slice(0, 40), b = String((body && body.body) || '').replace(/\s+/g, ' ').slice(0, 20);
+    return b ? t + ' "' + b + '"' : t;
+  }
+  function pushSentPut(entry) {
+    var list = pushSentList().filter(function (e) { return e && e.id !== entry.id; });
+    list.push(entry);
+    writeLS(LS_PUSH_SENT, JSON.stringify(list.slice(-PUSH_LOG_MAX)));
+    if (ui && ui.tab === 'settings') renderPushLog(false);
+  }
+  function pushSentNote(body, via, r) {
+    pushSentPut({ id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), t: Date.now(),
+      title: pushLogTitle(body), via: via, r: r });
+  }
+  function notifyResultText(res) {
+    var d = res && res.data;
+    if (!res || !res.ok) return '서버 오류 ' + (res ? res.status : '?');
+    if (!d || typeof d !== 'object') return '보냄';
+    if (!d.targeted) return '받을 기기 없음(상대 알림 꺼짐)';
+    var bad = (Array.isArray(d.results) ? d.results : []).filter(function (x) { return x && !x.ok; }).map(function (x) { return x.status; });
+    return '보냄 ' + (d.sent || 0) + '/' + d.targeted + '대' + (bad.length ? ' · 실패 ' + bad.join(',') : '') + (d.removed ? ' · 끊긴 기기 ' + d.removed + '대 정리' : '');
+  }
+  function pushRetryList() { return readJSONList(LS_PUSH_RETRY); }
+  function pushRetryRun() {
+    var list = pushRetryList();
+    if (!list.length || !syncConfigured() || (typeof navigator !== 'undefined' && navigator.onLine === false)) return 0;
+    writeLS(LS_PUSH_RETRY, '[]');
+    var other = OTHER[cfg.user] || '', readAt = other ? C.chatReadAt(board, other) : 0, now = Date.now(), n = 0;
+    list.forEach(function (e) {
+      if (!e || !e.body) return;
+      if (now - (Number(e.first) || 0) > PUSH_RETRY_MAX_MS) { pushSentNote(e.body, '다시 보내기', '10분 지나 보내지 않음'); return; }
+      if (e.at && readAt >= e.at) { pushSentNote(e.body, '다시 보내기', '상대가 읽어서 보내지 않음'); return; }
+      n++;
+      postNotifyRoom(e.body, false, '다시 보냄(' + (e.tries + 1) + '번째)', { at: e.at, first: e.first, tries: e.tries + 1 });
+    });
+    return n;
+  }
+
+  /* via: 어떻게 보냈나(기록용) · retry: 다시 보내기 정보(at = 채팅 시각, first = 처음 시도, tries) */
+  function postNotifyRoom(body, keepalive, via, retry) {
     var opts = { method: 'POST', headers: sbHeaders(), body: JSON.stringify(body) };
     if (keepalive) opts.keepalive = true; // v1.9.20: 앱을 내리는 순간에 보내도 끝까지 가게
-    fetchJSON(sbBase() + '/functions/v1/notify-room', opts, 15000).then(null, function () { /* 알림 실패는 조용히 지나감 */ });
+    var id = 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    var entry = { id: id, t: Date.now(), title: pushLogTitle(body), via: via || '바로', r: '보내는 중…' };
+    pushSentPut(entry);
+    var tries = (retry && retry.tries) || 1;
+    function again() {
+      if (tries >= PUSH_RETRY_TRIES) return ' · 그만 시도';
+      var list = pushRetryList();
+      list.push({ body: body, at: (retry && retry.at) || 0, first: (retry && retry.first) || entry.t, tries: tries });
+      writeLS(LS_PUSH_RETRY, JSON.stringify(list.slice(-20)));
+      return ' · 나중에 다시 보냄';
+    }
+    return fetchJSON(sbBase() + '/functions/v1/notify-room', opts, 15000).then(function (res) {
+      entry.r = notifyResultText(res) + (res && !res.ok && res.status >= 500 ? again() : '');
+      pushSentPut(entry);
+      return res;
+    }, function (err) {
+      entry.r = '네트워크 실패(' + String((err && err.message) || err || '').slice(0, 30) + ')' + again();
+      pushSentPut(entry);
+      return null;
+    });
   }
 
   /* ---- v1.9.20: 상대가 지금 앱을 보고 있으면 채팅 알림을 잠깐 미룬다 ----
@@ -12922,8 +13038,8 @@
     var now = Date.now(), other = OTHER[cfg.user] || '', online = peerInApp();
     var readAt = other ? C.chatReadAt(board, other) : 0;
     pushHold.q = pushHold.q.filter(function (h0) {
-      if (h0.at && readAt >= h0.at) return false;                  // 읽었음 → 안 보냄
-      if (!online || now - h0.queued >= PUSH_HOLD_MAX_MS) { postNotifyRoom(h0.body); return false; }
+      if (h0.at && readAt >= h0.at) { pushSentNote(h0.body, '미룸', '상대가 읽어서 보내지 않음'); return false; } // 읽었음 → 안 보냄
+      if (!online || now - h0.queued >= PUSH_HOLD_MAX_MS) { postNotifyRoom(h0.body, false, online ? '미룬 뒤(2분)' : '미룬 뒤(상대 나감)', { at: h0.at }); return false; }
       return true;
     });
     if (!pushHold.q.length && pushHold.timer) { clearInterval(pushHold.timer); pushHold.timer = 0; }
@@ -12935,7 +13051,10 @@
   function pushHoldFlush() {
     if (!pushHold.q.length) return 0;
     var other = OTHER[cfg.user] || '', readAt = other ? C.chatReadAt(board, other) : 0, n = 0;
-    pushHold.q.forEach(function (h0) { if (!(h0.at && readAt >= h0.at)) { postNotifyRoom(h0.body, true); n++; } });
+    pushHold.q.forEach(function (h0) {
+      if (h0.at && readAt >= h0.at) { pushSentNote(h0.body, '미룸', '상대가 읽어서 보내지 않음'); return; }
+      postNotifyRoom(h0.body, true, '미룬 뒤(내가 앱을 내림)', { at: h0.at }); n++;
+    });
     pushHold.q = [];
     if (pushHold.timer) { clearInterval(pushHold.timer); pushHold.timer = 0; }
     return n;
@@ -12959,8 +13078,9 @@
     //   (예전 notify-room은 주소를 무시하고 사진 없이 보낸다)
     var photo = C.safePhoto(item && item.photo);
     if (C.isDataPhoto(photo) || C.isPhotoUrl(photo)) body.photo = photo;
-    if (sec === 'notes' && peerInApp()) { pushHoldAdd(body, Math.floor(Number(item.createdAt) || Date.now())); return; } // v1.9.20
-    postNotifyRoom(body);
+    var chatAt = sec === 'notes' ? Math.floor(Number(item.createdAt) || Date.now()) : 0;
+    if (sec === 'notes' && peerInApp()) { pushHoldAdd(body, chatAt); return; } // v1.9.20
+    postNotifyRoom(body, false, '바로', { at: chatAt }); // v1.9.47: 실패하면 다시 보낼 때 '읽었나'를 본다
   }
 
   /* v1.8.19: 상대 쪽지에 새 반응을 달거나 다른 이모지로 바꿨을 때만 상대 폰으로 알린다.
@@ -15087,6 +15207,9 @@
 
   /* ================= 이벤트 연결 ================= */
   function bind() {
+    // v1.9.47: 알림 기록 — 펼칠 때 그리고, 복사 단추
+    if ($id('pushLog')) $id('pushLog').addEventListener('toggle', function () { renderPushLog(false); });
+    if ($id('pushLogCopy')) $id('pushLogCopy').addEventListener('click', function () { copyPushLog(); });
     // 확인 모달 (v1.8.8): 확인/취소 · 배경 클릭 · Escape
     if ($id('confirmOk')) $id('confirmOk').addEventListener('click', function () { closeConfirm(true); });
     if ($id('confirmCancel')) $id('confirmCancel').addEventListener('click', function () { closeConfirm(false); });
@@ -16102,12 +16225,14 @@
       if (syncConfigured()) rtOnVisible(); // v1.8.23 · v1.8.56: 오래 가려졌으면 '연결됨'을 믿지 않고 새로 붙는다
       if (syncConfigured()) syncNow({ silent: true });
       flushOutbox(); // v1.8.24: 돌아오면 대기 중인 쪽지를 보낸다
+      setTimeout(pushRetryRun, 1500); // v1.9.47: 못 보낸 알림 다시 보내기
       sumCycleSync(); // v1.8.36: 돌아오면 배지 순환을 다시 켠다
     });
     root.addEventListener('online', function () {
       if (syncConfigured()) rtRestart(); // v1.8.23 · v1.8.56: 네트워크가 바뀌면 예전 소켓은 믿지 않고 새로 붙는다
       if (syncConfigured()) syncNow({ silent: true });
       flushOutbox(); // v1.8.24: 네트워크가 돌아오면 대기 중인 쪽지를 보낸다
+      setTimeout(pushRetryRun, 1500); // v1.9.47: 못 보낸 알림(동기화가 먼저 돌아 '읽음'을 받은 뒤에)
     });
     // v1.8.32: 앱을 닫거나 다른 화면으로 갈 때 미뤄 둔 저장을 확실히 쓴다
     root.addEventListener('pagehide', flushSaveData);
@@ -17232,6 +17357,10 @@
         q: function () { return pushHold.q; }, tick: pushHoldTick, flush: pushHoldFlush,
         forceOnline: function (v) { pushHold.force = v; }, notify: notifyOthers, react: notifyReaction, peerRead: rtOnPeerRead,
         online: peerInApp // v1.9.35
+      },
+      /* v1.9.47: 알림 기록·다시 보내기 점검용 */
+      pushLog: {
+        sent: pushSentList, retry: pushRetryList, run: pushRetryRun, render: renderPushLog, lines: pushLogLines, copy: copyPushLog
       },
       /* v1.8.24: 접속 중 표시(Presence) 점검용 */
       presence: {

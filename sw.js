@@ -4,22 +4,22 @@
    푸시(push) 알림 표시와 알림 클릭 시 앱 열기를 담당합니다. */
 'use strict';
 
-var VERSION = 'v1.9.46';
+var VERSION = 'v1.9.47';
 var STATIC_CACHE = 'couple-board-static-' + VERSION;
 var RUNTIME_CACHE = 'couple-board-runtime-' + VERSION;
 
 var PRECACHE = [
   './',
   './index.html',
-  './styles.css?v=163',
-  './core.js?v=163',
-  './games.js?v=163',
-  './couple.js?v=163',
-  './stickers.js?v=163',
+  './styles.css?v=164',
+  './core.js?v=164',
+  './games.js?v=164',
+  './couple.js?v=164',
+  './stickers.js?v=164',
   './stickers-hog1.webp', // v1.9.29: 고슴도치 이모티콘 그림(약 200KB) — 그림이 바뀌면 파일 이름을 바꾼다
-  './picker.js?v=163',
-  './words.js?v=163', // v1.9.45: 영어 한 문장 단어장(미니게임에서 불러옴 · 오프라인에서도 단어는 보이게)
-  './app.js?v=163',
+  './picker.js?v=164',
+  './words.js?v=164', // v1.9.45: 영어 한 문장 단어장(미니게임에서 불러옴 · 오프라인에서도 단어는 보이게)
+  './app.js?v=164',
   './manifest.json',
   './badge-96.png?v=23',
   './logo-72.png?v=18',
@@ -52,7 +52,7 @@ self.addEventListener('activate', function (event) {
   event.waitUntil(
     caches.keys().then(function (keys) {
       return Promise.all(keys.map(function (key) {
-        if (key !== STATIC_CACHE && key !== RUNTIME_CACHE) return caches.delete(key);
+        if (key !== STATIC_CACHE && key !== RUNTIME_CACHE && key !== PUSH_LOG_CACHE) return caches.delete(key); // v1.9.47: 알림 기록은 버전이 바뀌어도 남김
         return null;
       }));
     }).then(function () { return self.clients.claim(); })
@@ -188,6 +188,45 @@ function askActiveTab(client) {
   });
 }
 
+/* v1.9.47: 열린 창에 '보고 있나·어느 탭인가'를 묻고, 대답을 받았을 때만 그 답을 돌려준다(못 받으면 null).
+   askActiveTab은 대답이 없으면 주소(#tab=notes)로 짐작하는데, 아이폰이 앱을 멈춰 둔 창은 대답을 못 해서
+   '채팅 보는 중'으로 잘못 보고 방금 띄운 알림을 닫아 버릴 수 있었다(알림이 가끔 안 오는 원인 후보). */
+function askClientState(client) {
+  return new Promise(function (resolve) {
+    var done = false, timer = 0;
+    function finish(v) {
+      if (done) return;
+      done = true;
+      if (timer) { try { clearTimeout(timer); } catch (e) { /* 무시 */ } }
+      resolve(v || null);
+    }
+    if (!client || typeof client.postMessage !== 'function' || typeof MessageChannel === 'undefined') { finish(null); return; }
+    var channel;
+    try { channel = new MessageChannel(); } catch (e) { finish(null); return; }
+    channel.port1.onmessage = function (ev) {
+      var d = ev && ev.data;
+      finish(d && typeof d === 'object' ? { tab: String(d.tab || ''), visible: d.visible === true } : null);
+    };
+    timer = setTimeout(function () { finish(null); }, TAB_QUERY_TIMEOUT);
+    try { client.postMessage({ type: 'QUERY_ACTIVE_TAB' }, [channel.port2]); }
+    catch (e2) { finish(null); }
+  });
+}
+
+/* v1.9.47: 받은 알림 기록 — 최근 30개를 Cache Storage 한 칸에(앱 설정 > 알림 기록에서 본다).
+   알림을 띄운 뒤에 적으므로 알림이 늦어지지 않는다. 적다가 실패해도 알림과는 상관없다. */
+var PUSH_LOG_CACHE = 'dory-pushlog-v1', PUSH_LOG_KEY = './__pushlog', PUSH_LOG_MAX = 30;
+function pushLog(entry) {
+  if (!self.caches || typeof caches.open !== 'function') return Promise.resolve(null);
+  return caches.open(PUSH_LOG_CACHE).then(function (c) {
+    return c.match(PUSH_LOG_KEY).then(function (r) { return r ? r.json() : []; }).then(null, function () { return []; }).then(function (list) {
+      list = Array.isArray(list) ? list : [];
+      list.push(entry);
+      return c.put(PUSH_LOG_KEY, new Response(JSON.stringify(list.slice(-PUSH_LOG_MAX)), { headers: { 'Content-Type': 'application/json' } }));
+    });
+  }).then(null, function () { return null; });
+}
+
 /* 알림을 띄운다. options를 모르는 브라우저·권한이 꺼진 기기에서 거절돼도
    처리되지 않은 거절로 남지 않게 조용히 삼킨다(v1.8.10). */
 function showBoardNotification(title, options) {
@@ -226,7 +265,7 @@ function deliverPush(title, options, url) {
     var visible = (list || []).filter(function (c) {
       return isAppWindow(c) && c.visibilityState === 'visible';
     });
-    if (!visible.length) return showBoardNotification(title, options);
+    if (!visible.length) return showBoardNotification(title, options).then(function () { return { act: '띄움' }; });
     return Promise.all(visible.map(function (c) {
       return askActiveTab(c).then(function (tab) {
         return { client: c, tab: tab || tabOfUrl(c.url) };
@@ -239,24 +278,31 @@ function deliverPush(title, options, url) {
         try { info[j].client.postMessage({ type: 'PUSH_RECEIVED', url: url }); }
         catch (e) { /* 닫힌 창 */ }
       }
-      if (notesPush && onNotes) return null; // 쪽지 탭을 보고 있음 → 알림 없이 화면만
-      return showBoardNotification(title, options);
+      if (notesPush && onNotes) return { act: '안 띄움(채팅 보는 중)', v: info.length }; // 쪽지 탭을 보고 있음 → 알림 없이 화면만
+      return showBoardNotification(title, options).then(function () { return { act: '띄움', v: info.length }; });
     });
-  }).then(null, function () { return showBoardNotification(title, options); });
+  }).then(null, function () { return showBoardNotification(title, options).then(function () { return { act: '띄움(오류 뒤)' }; }); });
 }
 
 /* v1.9.19: 애플 — 먼저 알림부터 띄우고(늦지 않게), 그다음 열린 창에 알린다.
    채팅 탭을 보고 있고 이 알림이 채팅 알림이면 띄운 알림을 곧바로 닫는다. */
 function deliverPushApple(title, options, url, notesPush) {
+  var out = { act: '띄움' };
   return showBoardNotification(title, options).then(function () {
     return self.clients.matchAll({ type: 'window', includeUncontrolled: true });
   }).then(function (list) {
     var visible = (list || []).filter(function (c) { return isAppWindow(c) && c.visibilityState === 'visible'; });
+    out.v = visible.length;
     visible.forEach(function (c) { try { c.postMessage({ type: 'PUSH_RECEIVED', url: url }); } catch (e) { /* 닫힌 창 */ } });
-    if (!notesPush || !visible.length) return null;
-    return Promise.all(visible.map(function (c) { return askActiveTab(c).then(function (tab) { return tab || tabOfUrl(c.url); }); }))
-      .then(function (tabs) { return tabs.indexOf('notes') >= 0 ? closeTagged(options && options.tag) : null; });
-  }).then(null, function () { return null; });
+    if (!notesPush || !visible.length) return out;
+    /* v1.9.47: 창이 '보고 있음 + 채팅 탭'이라고 직접 대답했을 때만 닫는다. 대답이 없으면(멈춘 창) 닫지 않는다. */
+    return Promise.all(visible.map(askClientState)).then(function (states) {
+      var watching = states.some(function (st) { return st && st.visible && st.tab === 'notes'; });
+      if (watching) return closeTagged(options && options.tag).then(function () { out.act = '띄운 뒤 닫음(채팅 보는 중)'; return out; });
+      if (states.some(function (st) { return !st; })) out.act = '띄움(창이 대답 안 함 — 예전엔 닫혔을 수 있음)';
+      return out;
+    });
+  }).then(null, function () { return out; });
 }
 
 /* v1.9.21: 채팅 알림 하나로 합치기(카톡처럼)
@@ -315,7 +361,10 @@ self.addEventListener('push', function (event) {
 
   /* v1.8.20: 쪽지 탭을 보고 있으면 쪽지 알림은 띄우지 않고 화면만 맞춘다(deliverPush).
      v1.9.21: 채팅 알림은 아직 안 본 앞 알림과 하나로 합친다(mergeChat). */
-  event.waitUntil(mergeChat(title, options).then(function (t) { return deliverPush(t, options, url); }));
+  var got = Date.now();
+  event.waitUntil(mergeChat(title, options).then(function (t) { return deliverPush(t, options, url); }).then(function (r) {
+    return pushLog({ t: got, title: String(title).slice(0, 40) + (body ? ' "' + String(body).replace(/\s+/g, ' ').slice(0, 20) + '"' : ''), act: (r && r.act) || '띄움', v: (r && r.v) || 0 }); // v1.9.47 (본문은 합치기 전 이번 알림 것)
+  }));
 });
 
 /* 남아 있던 알림을 모두 닫는다(한 번 보면 이전 알림은 지운다). */
