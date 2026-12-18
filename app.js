@@ -26,7 +26,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.9.45';
+  var APP_VERSION = 'v1.9.46';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -10235,6 +10235,7 @@
     var lower = String(msg).toLowerCase();
     if (status === 0) return '네트워크에 연결하지 못했어요';
     if (lower.indexOf('dory: blocked room') >= 0) return '허용되지 않은 방이에요. 방 코드를 확인해 주세요'; // v1.8.82
+    if (lower.indexOf('dory: board too big') >= 0) return '보드가 너무 커서(2MB) 서버가 받지 않았어요. 완료한 할 일·지난 데이트를 정리해 주세요'; // v1.9.46
     if (status === 401 || status === 403 || lower.indexOf('invalid api key') >= 0) return 'Anon 키가 올바르지 않아요 (401)';
     /* v1.8.14: 함수(RPC) 오류를 사람이 읽을 수 있는 말로 바꿔 준다. */
     if (lower.indexOf('dory: room') >= 0) return '방 코드가 비어 있어요. 설정에서 방 코드를 채워 주세요';

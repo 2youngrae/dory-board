@@ -22,4 +22,5 @@
 - Supabase 무료 플랜 전송량(월 5GB)을 아낍니다. 보드 JSON에 사진(data URL)이 들어가지 않게 하고, 매분 도는 작업이 큰 데이터를 읽지 않게 합니다.
 
 ## 확인
+- 전체 점검은 `bash scripts/run_tests.sh`(이름 일부를 주면 그 묶음만, 예: `bash scripts/run_tests.sh word`). 서버 SQL 점검은 `DORY_PG`가 있을 때만 돕니다.
 - 바꾼 동작은 가능한 한 직접 돌려 봅니다(헤드리스 크로미움·로컬 PostgreSQL·가짜 서버 응답 등). 실제 폰·실제 서버에서 확인하지 못한 것은 그렇다고 말합니다.

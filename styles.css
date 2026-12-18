@@ -2906,7 +2906,7 @@ textarea.one-line,
 
 /* ===== v1.8.96: 탭바 얇게 · 스크롤하면 숨기기 ===== */
 .tabbar { padding: 2px .375rem calc(2px + var(--sab)); transition: margin-bottom .24s cubic-bezier(.3, .9, .3, 1), transform .24s cubic-bezier(.3, .9, .3, 1); }
-.tabbar button { min-height: 2.75rem; gap: 1px; padding: .1875rem 2px; font-size: .625rem; }
+.tabbar button { min-height: 2.75rem; gap: 1px; padding: .1875rem 2px; font-size: .6875rem; } /* v1.9.46: 탭 이름 10px → 11px(가장 작던 글씨, 탭 높이는 1px 남짓만 늘어남) */
 /* 숨김: 아래로 미끄러지고, 그 자리만큼 위 화면(목록·채팅)이 넓어진다 */
 body.nav-hidden .tabbar { margin-bottom: calc(-1 * var(--nav-h, 3.5rem)); transform: translateY(100%); pointer-events: none; }
 @media (prefers-reduced-motion: reduce) { .tabbar { transition: none; } }
@@ -3703,3 +3703,20 @@ html { font-size: calc(16px * var(--fs, 1)); }
 :root[data-theme="dark"] .wd-card { background: linear-gradient(135deg, #22324a, #2d2748); color: #e6ecff; }
 :root[data-theme="dark"] .wd-more, :root[data-theme="dark"] .wd-say { background: rgba(255, 255, 255, .12); }
 :root[data-theme="dark"] .wd-pos { background: rgba(255, 255, 255, .14); }
+
+/* v1.9.46: 손가락이 닿는 칸 넓히기 — 겉모습은 그대로 두고 보이지 않는 칸(::before)만 44px 가까이 키운다.
+   (v1.9.x에서 체크·⋯·뒤로 단추는 이미 넓혔다. 여기는 그때 빠진 머리말 배지·날짜, 필터, 도구 단추 등) */
+.summary-bar .sum-chip, .summary-bar .sum-chip[data-sum] { position: relative; overflow: visible; } /* 흐르는 글자는 안쪽 .sum-view가 자른다 */
+/* 배지 줄은 가로로 굴러가는 칸이라 아래 여유를 줘야 넓힌 칸이 잘리지 않는다. 빈 곳은 눌러도 아래 화면으로 지나가게 */
+.summary-bar { padding-bottom: .625rem; margin-bottom: -.625rem; pointer-events: none; }
+.summary-bar .sum-chip { pointer-events: auto; }
+.sum-chip::before { content: ''; position: absolute; left: -.1875rem; right: -.1875rem; top: -1px; bottom: -.625rem; }
+.date-weather { padding-top: .4375rem; margin-top: -.4375rem; }
+.filter-chips { padding-block: .375rem; margin-top: -.375rem; margin-bottom: .25rem; } /* 가로로 굴러가는 줄이라 위아래 여유를 줘야 넓힌 칸이 잘리지 않음 */
+.filter-chips button { position: relative; }
+.filter-chips button::before { content: ''; position: absolute; inset: -.375rem -.1875rem; }
+.today-gear, .note-tool, .dp-arr > button, .seg button, .opt-toggle, .dp-inline .dp-ym { position: relative; }
+.today-gear::before { content: ''; position: absolute; inset: -.1875rem; }
+.note-tool::before, .dp-arr > button::before { content: ''; position: absolute; inset: -.375rem -.1875rem; }
+.seg button::before { content: ''; position: absolute; inset: -.1875rem 0; }
+.opt-toggle::before, .dp-inline .dp-ym::before { content: ''; position: absolute; inset: -.3125rem 0; }

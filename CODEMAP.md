@@ -27,20 +27,20 @@
 | 파일 | 줄 수 | 하는 일 |
 |---|---|---|
 | `index.html` | 913 | 화면 뼈대(탭·설정·시트) |
-| `styles.css` | 3706 | 디자인(모바일 우선·다크 모드) |
+| `styles.css` | 3723 | 디자인(모바일 우선·다크 모드) |
 | `core.js` | 3210 | DOM 없는 순수 로직: 데이터 정규화·병합·D-DAY·공유 링크 |
-| `app.js` | 17408 | 화면·이벤트·저장·동기화·실시간·푸시·사진 (아래 구역표) |
+| `app.js` | 17409 | 화면·이벤트·저장·동기화·실시간·푸시·사진 (아래 구역표) |
 | `sw.js` | 383 | 서비스 워커: 오프라인 캐시·푸시 표시·알림 클릭 |
-| `schema.sql` | 1810 | Supabase 표·RPC 함수·예약 예시 (아래 절 목록) |
-| `supabase/functions/cleanup-photos/index.ts` | 269 | Edge Function · v1.9.27 |
+| `schema.sql` | 1883 | Supabase 표·RPC 함수·예약 예시 (아래 절 목록) |
+| `supabase/functions/cleanup-photos/index.ts` | 270 | Edge Function · v1.9.46 |
 | `supabase/functions/link-preview/index.ts` | 227 | Edge Function · v1.8.73 |
 | `supabase/functions/notify-room/index.ts` | 403 | Edge Function · v1.8.58 |
 | `supabase/functions/push-photo/index.ts` | 98 | Edge Function |
-| `supabase/functions/send-due-reminders/index.ts` | 622 | Edge Function · v1.9.0 |
+| `supabase/functions/send-due-reminders/index.ts` | 624 | Edge Function · v1.9.46 |
 | `supabase/functions/upload-photo/index.ts` | 285 | Edge Function · v1.8.82 |
 | `README.md` | 214 | 설치·설정 안내 |
-| `CLAUDE.md` | 26 | AI 작업 규칙(Claude Code가 자동으로 읽음) |
-| `CHANGELOG.md` | 2495 | 버전별 변경 이력(필요할 때만 검색) |
+| `CLAUDE.md` | 27 | AI 작업 규칙(Claude Code가 자동으로 읽음) |
+| `CHANGELOG.md` | 2538 | 버전별 변경 이력(필요할 때만 검색) |
 
 ## 테스트 (tests/)
 
@@ -113,25 +113,25 @@
 | 9600–9741 | v1.8.93: 설정 '상태 한눈에' | `loadPeerPush`, `peerPushHelp`, `statusRows`, `renderStatusCard`, `renderBackupAge` |
 | 9742–9857 | 설정 화면 | `syncSettingsInputs`, `showSettings`, `closeSettings`, `adoptPeerVersions`, `peerVersionNow`, `renderSettingsVersions`, `stampMyVersion`, `setAccordion` |
 | 9858–10195 | 관리자: 방 목록·보기·삭제 (v1.8.81) | `adminLoad`, `adminSave`, `adminMsg`, `renderAdmin`, `adminTap`, `adminFail`, `adminLogin`, `adminLock`, `adminLoadRooms`, `adminTakeAllowed`, `adminLoadAllowed`, `adminGuardOn`, `adminIsAllowed`, `renderAdminGuard` 외 8개 |
-| 10196–10808 | Supabase 동기화 | `syncConfigured`, `sbBase`, `sbEndpoint`, `rpcURL`, `rpcCall`, `sbHeaders`, `roomCode`, `friendlyError`, `fetchJSON`, `pullRemote`, `pullRemoteStamp`, `stampKey`, `pushedStamp`, `rememberSynced` 외 30개 |
-| 10809–11160 | 채팅 따로 주고받기 (v1.8.79) | `chatLoad`, `chatSave`, `chatReset`, `chatRoomCheck`, `chatWanted`, `chatOn`, `chatSplitActive`, `stripChat`, `boardForServer`, `localBoardChanged`, `chatStamps`, `runSyncChat`, `chatPullIfNeeded`, `chatPull` 외 7개 |
-| 11161–11241 | 성능 측정 (v1.8.32) | `perfNow`, `perfLog`, `perfSendStart`, `perfFind`, `perfMark`, `perfRecvStart`, `perfRecvShown` |
-| 11242–11599 | Supabase Realtime (브로드캐스트) — v1.8.23 | `rtQueuePush`, `rtFlushQueue`, `rtRestart`, `rtOnVisible`, `rotr32`, `sha256Hex`, `rtChannelName`, `rtTopic`, `rtUrl`, `rtAvailable`, `rtConnected`, `currentPollMs`, `rtSetState`, `rtSendMsg` 외 12개 |
-| 11600–12242 | 상대방 접속 중 표시 — Phoenix Presence (v1.8.24) | `rtPresenceMetas`, `rtOnPresenceState`, `presenceRefOf`, `rtOnPresenceDiff`, `rtPeerOnline`, `rtPresenceVersion`, `rtPresenceChanged`, `renderPresence`, `rtPresenceClear`, `rtTrackPresence`, `rtUntrackPresence`, `rtBroadcast`, `rtSendSync`, `rtSendRead` 외 24개 |
-| 12243–12726 | 푸시 알림(Web Push) | `urlBase64ToUint8Array`, `withTimeout`, `pushSupported`, `isIos`, `isSamsung`, `readPermission`, `askPermission`, `markPushBlocked`, `isStandalone`, `setPushUI`, `permissionWarn`, `ensureSW`, `loadPushState`, `pushWanted` 외 13개 |
-| 12727–12983 | 탭별 알림 분기·알림 정리 (v1.8.20) | `documentIsVisible`, `replyActiveTab`, `onPushReceived`, `clearBoardNotifications`, `pushBrief`, `pushJoin`, `pushDateKey`, `pushMessageFor`, `pushMessageForReaction`, `postNotifyRoom`, `peerInApp`, `pushHoldTick`, `pushHoldAdd`, `pushHoldFlush` 외 2개 |
-| 12984–13334 | 오늘의 질문 (v1.9.1) | `qaPartner`, `qaLoad`, `qaStore`, `qaCheckRoom`, `qaApply`, `qaSinceArg`, `qaServerMissing`, `qaFetch`, `qaQuestionFor`, `qaDayLabel`, `qaState`, `renderQaBar`, `qaOpen`, `qaClose` 외 7개 |
-| 13335–13694 | 미니게임 (v1.9.4) | `gmLoad`, `gmStore`, `gmCheckRoom`, `gmPartner`, `gmScore`, `gmSet`, `gmApply`, `gmSinceArg`, `gmFetch`, `gmRecord`, `gmFlush`, `gmNotify`, `rtOnPeerGame`, `renderGameBtn` 외 9개 |
-| 13695–13990 | 영어 한 문장 (v1.9.45) | `wordsReady`, `wordStore`, `wordSave`, `wordDay`, `wordNorm`, `wordOkCount`, `wordNow`, `josaRo`, `wordSpeak`, `ltCheck`, `wordCheck`, `wordCount`, `wordPaintTop`, `wordMarked` 외 7개 |
-| 13991–14310 | 오늘 탭 (v1.9.17) | `startPref`, `partnerOf`, `todayDayWord`, `todaySecHead`, `fillBox`, `renderToday`, `renderTodayHero`, `renderTodayWx`, `renderTodayTwo`, `renderTodayQa`, `renderTodayTodos`, `todayVsGame`, `renderTodayVs`, `renderTodayGames` 외 7개 |
-| 14311–14663 | 사용자 프로필 (v1.9.40) | `profileFor`, `faceSrc`, `avatarSrc`, `avatarImg`, `avatarBtn`, `renderProfiles`, `setMyProfile`, `avatarCrop`, `pickProfilePhoto`, `avcClamp`, `avcPaintImg`, `avcPaint`, `avcZoomAt`, `avcRect` 외 11개 |
-| 14664–14701 | 우리 둘 도트 캐릭터 (v1.9.6) | `coupleMountTop`, `coupleChatNode`, `coupleMountChat`, `coupleReact`, `coupleAnnCheck` |
-| 14702–14867 | 오프라인 전송 대기열 (v1.8.24) | `outboxSave`, `outboxLoad`, `outboxHas`, `outboxCount`, `outboxAdd`, `outboxEntry`, `outboxMarkNotified`, `outboxDrop`, `outboxSchedule`, `outboxQueue`, `pushNoteNow`, `flushOutbox` |
-| 14868–14957 | 가져오기 / 내보내기 | `download`, `exportJSON`, `importFromText`, `shareLink`, `copyText`, `handleShareLink` |
-| 14958–15086 | 탭 전환 | `cleanSearch`, `setUrlTab`, `rememberTab`, `switchTab`, `bindAccordion`, `bindOptionToggle` |
-| 15087–16115 | 이벤트 연결 | `bind` |
-| 16116–16452 | 새 버전 감지 · 안전한 새로 고침 (v1.8.17 → v1.8.38) | `isPanelOpen`, `settingsFormDirty`, `isBusyForReload`, `reloadPage`, `hasPendingSwUpdate`, `clearUpdateTimer`, `clearUpdateTick`, `onUpdateModalTimer`, `scheduleUpdateModal`, `scheduleUpdateTick`, `applyPendingUpdate`, `maybeApplyPendingUpdate`, `showUpdateBanner`, `hideUpdateBanner` 외 11개 |
-| 16453–17408 | 시작 | `init` |
+| 10196–10809 | Supabase 동기화 | `syncConfigured`, `sbBase`, `sbEndpoint`, `rpcURL`, `rpcCall`, `sbHeaders`, `roomCode`, `friendlyError`, `fetchJSON`, `pullRemote`, `pullRemoteStamp`, `stampKey`, `pushedStamp`, `rememberSynced` 외 30개 |
+| 10810–11161 | 채팅 따로 주고받기 (v1.8.79) | `chatLoad`, `chatSave`, `chatReset`, `chatRoomCheck`, `chatWanted`, `chatOn`, `chatSplitActive`, `stripChat`, `boardForServer`, `localBoardChanged`, `chatStamps`, `runSyncChat`, `chatPullIfNeeded`, `chatPull` 외 7개 |
+| 11162–11242 | 성능 측정 (v1.8.32) | `perfNow`, `perfLog`, `perfSendStart`, `perfFind`, `perfMark`, `perfRecvStart`, `perfRecvShown` |
+| 11243–11600 | Supabase Realtime (브로드캐스트) — v1.8.23 | `rtQueuePush`, `rtFlushQueue`, `rtRestart`, `rtOnVisible`, `rotr32`, `sha256Hex`, `rtChannelName`, `rtTopic`, `rtUrl`, `rtAvailable`, `rtConnected`, `currentPollMs`, `rtSetState`, `rtSendMsg` 외 12개 |
+| 11601–12243 | 상대방 접속 중 표시 — Phoenix Presence (v1.8.24) | `rtPresenceMetas`, `rtOnPresenceState`, `presenceRefOf`, `rtOnPresenceDiff`, `rtPeerOnline`, `rtPresenceVersion`, `rtPresenceChanged`, `renderPresence`, `rtPresenceClear`, `rtTrackPresence`, `rtUntrackPresence`, `rtBroadcast`, `rtSendSync`, `rtSendRead` 외 24개 |
+| 12244–12727 | 푸시 알림(Web Push) | `urlBase64ToUint8Array`, `withTimeout`, `pushSupported`, `isIos`, `isSamsung`, `readPermission`, `askPermission`, `markPushBlocked`, `isStandalone`, `setPushUI`, `permissionWarn`, `ensureSW`, `loadPushState`, `pushWanted` 외 13개 |
+| 12728–12984 | 탭별 알림 분기·알림 정리 (v1.8.20) | `documentIsVisible`, `replyActiveTab`, `onPushReceived`, `clearBoardNotifications`, `pushBrief`, `pushJoin`, `pushDateKey`, `pushMessageFor`, `pushMessageForReaction`, `postNotifyRoom`, `peerInApp`, `pushHoldTick`, `pushHoldAdd`, `pushHoldFlush` 외 2개 |
+| 12985–13335 | 오늘의 질문 (v1.9.1) | `qaPartner`, `qaLoad`, `qaStore`, `qaCheckRoom`, `qaApply`, `qaSinceArg`, `qaServerMissing`, `qaFetch`, `qaQuestionFor`, `qaDayLabel`, `qaState`, `renderQaBar`, `qaOpen`, `qaClose` 외 7개 |
+| 13336–13695 | 미니게임 (v1.9.4) | `gmLoad`, `gmStore`, `gmCheckRoom`, `gmPartner`, `gmScore`, `gmSet`, `gmApply`, `gmSinceArg`, `gmFetch`, `gmRecord`, `gmFlush`, `gmNotify`, `rtOnPeerGame`, `renderGameBtn` 외 9개 |
+| 13696–13991 | 영어 한 문장 (v1.9.45) | `wordsReady`, `wordStore`, `wordSave`, `wordDay`, `wordNorm`, `wordOkCount`, `wordNow`, `josaRo`, `wordSpeak`, `ltCheck`, `wordCheck`, `wordCount`, `wordPaintTop`, `wordMarked` 외 7개 |
+| 13992–14311 | 오늘 탭 (v1.9.17) | `startPref`, `partnerOf`, `todayDayWord`, `todaySecHead`, `fillBox`, `renderToday`, `renderTodayHero`, `renderTodayWx`, `renderTodayTwo`, `renderTodayQa`, `renderTodayTodos`, `todayVsGame`, `renderTodayVs`, `renderTodayGames` 외 7개 |
+| 14312–14664 | 사용자 프로필 (v1.9.40) | `profileFor`, `faceSrc`, `avatarSrc`, `avatarImg`, `avatarBtn`, `renderProfiles`, `setMyProfile`, `avatarCrop`, `pickProfilePhoto`, `avcClamp`, `avcPaintImg`, `avcPaint`, `avcZoomAt`, `avcRect` 외 11개 |
+| 14665–14702 | 우리 둘 도트 캐릭터 (v1.9.6) | `coupleMountTop`, `coupleChatNode`, `coupleMountChat`, `coupleReact`, `coupleAnnCheck` |
+| 14703–14868 | 오프라인 전송 대기열 (v1.8.24) | `outboxSave`, `outboxLoad`, `outboxHas`, `outboxCount`, `outboxAdd`, `outboxEntry`, `outboxMarkNotified`, `outboxDrop`, `outboxSchedule`, `outboxQueue`, `pushNoteNow`, `flushOutbox` |
+| 14869–14958 | 가져오기 / 내보내기 | `download`, `exportJSON`, `importFromText`, `shareLink`, `copyText`, `handleShareLink` |
+| 14959–15087 | 탭 전환 | `cleanSearch`, `setUrlTab`, `rememberTab`, `switchTab`, `bindAccordion`, `bindOptionToggle` |
+| 15088–16116 | 이벤트 연결 | `bind` |
+| 16117–16453 | 새 버전 감지 · 안전한 새로 고침 (v1.8.17 → v1.8.38) | `isPanelOpen`, `settingsFormDirty`, `isBusyForReload`, `reloadPage`, `hasPendingSwUpdate`, `clearUpdateTimer`, `clearUpdateTick`, `onUpdateModalTimer`, `scheduleUpdateModal`, `scheduleUpdateTick`, `applyPendingUpdate`, `maybeApplyPendingUpdate`, `showUpdateBanner`, `hideUpdateBanner` 외 11개 |
+| 16454–17409 | 시작 | `init` |
 
 ## core.js 함수 (줄)
 
@@ -155,10 +155,11 @@
 - 425줄: 10) 고화질 사진 저장소 (v1.8.24)
 - 448줄: 11) 오래된 쪽지 보관함 (v1.8.51)
 - 615줄: 12) 예약 알림 대상만 골라 주는 함수 (v1.8.54)
-- 776줄: 13) 채팅 따로 주고받기 (채팅 분리 1단계 — 서버)
-- 1219줄: 14) 사진 저장 공간 사용량 (v1.8.80)
-- 1242줄: 15) 관리자: 방 목록·보기·삭제 (v1.8.81)
-- 1424줄: 16) 허용한 방만 쓰기 (v1.8.82)
-- 1539줄: 17) 두 사람의 알림 등록 상태 (v1.8.93)
-- 1567줄: 18) 오늘의 질문 답 (v1.9.1)
-- 1705줄: 19) 미니게임 점수 (v1.9.4)
+- 779줄: 13) 채팅 따로 주고받기 (채팅 분리 1단계 — 서버)
+- 1222줄: 14) 사진 저장 공간 사용량 (v1.8.80)
+- 1245줄: 15) 관리자: 방 목록·보기·삭제 (v1.8.81)
+- 1427줄: 16) 허용한 방만 쓰기 (v1.8.82)
+- 1542줄: 17) 두 사람의 알림 등록 상태 (v1.8.93)
+- 1570줄: 18) 오늘의 질문 답 (v1.9.1)
+- 1708줄: 19) 미니게임 점수 (v1.9.4)
+- 1816줄: 20) 보안·전송량 손보기 (v1.9.46)

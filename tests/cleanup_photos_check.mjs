@@ -56,7 +56,7 @@ const call = async body => (await handler(new Request('https://x/functions/v1/cl
 
 let r = await call({});
 const notesReq = log.filter(l => l.table === 'couple_notes'), arcReq = log.filter(l => l.table === 'couple_board_notes_archive');
-ok(r.ok && r.version === 'v1.9.27', '버전·성공', JSON.stringify({ ok: r.ok, v: r.version, err: r.error, d: r.detail }));
+ok(r.ok && r.version === 'v1.9.46', '버전·성공', JSON.stringify({ ok: r.ok, v: r.version, err: r.error, d: r.detail }));
 ok(notesReq.length && notesReq.every(l => l.sel === 'photo:data->photo,photos:data->photos' && l.or === '(data->photo.not.is.null,data->photos.not.is.null)'), '채팅 표: 사진 칸만 · 사진 있는 행만 요청', JSON.stringify(notesReq[0]));
 ok(arcReq.length && arcReq.every(l => l.sel === 'photo:data->photo,photos:data->photos' && l.or), '보관함: 사진 칸만 · 사진 있는 행만 요청', JSON.stringify(arcReq[0]));
 ok(deleted.slice().sort().join(',') === 'f1/orphan.webp', '안 쓰는 7일 지난 사진만 지움(한 장·여러 장·퀴즈·썸네일·보관함·보드 사진·새 사진은 지킴)', deleted.join(','));
@@ -68,6 +68,7 @@ ok(after < before, '읽는 양이 줄어듦(이 예시)', before + 'B → ' + af
 // dry_run
 deleted = []; r = await call({ dry_run: true });
 ok(r.ok && r.dry_run && !deleted.length && r.to_delete === 1, 'dry_run은 지우지 않고 목록만');
+ok(JSON.stringify(r.sample) === '["orphan.webp"]', 'v1.9.46 sample에는 폴더(방 해시) 없이 파일 이름만', JSON.stringify(r.sample));
 // 필터가 거부되면 아무것도 지우지 않음
 deleted = []; rejectFilter = true; r = await call({});
 ok(!r.ok && r.error === 'scan_failed' && !deleted.length, '필터가 거부되면(400) 아무것도 지우지 않음', r.detail);

@@ -642,6 +642,8 @@ $fn$;
 --    적어 두면, 여기서 '날짜 - 며칠 + 몇 시(한국 시각)'로 알림 시각을 만듭니다(음력 계산은 앱이 함).
 --    remind가 없으면 7일 전·하루 전·당일 오전 9시, 둘 다. days가 빈 배열이면 끔.
 --    기념일은 지난 12시간 안의 알림만 봅니다(예전 해의 지난 알림이 한꺼번에 나오지 않게).
+--  · v1.9.46: 할 일 알림도 지난 12시간 안의 것만 봅니다. 알림 시각이 60일 넘게 지난 안 한 할 일이 있으면
+--    기록(60일 뒤 정리)이 지워진 뒤 매분 '보낼 알림'으로 다시 잡혀 함수가 하루 1,440번 불리던 것을 막습니다.
 --    memo 칸에는 알림 글을 만들 재료('양력날짜|원래 날짜|매년|음력|윤달')를 담습니다.
 --    (이 절만 다시 실행하면 됩니다 — 돌려주는 모양이 같아 create or replace 로 바뀝니다)
 
@@ -697,6 +699,7 @@ as $fn$
      and not ((w.rt = '모고도리' and w.m_done) or (w.rt = '도리' and w.d_done))  -- 받을 사람이 이미 끝냄
      and t.ts is not null
      and t.ts <= p_now
+     and t.ts > p_now - interval '12 hours'   -- v1.9.46: 오래 지난 할 일 알림은 보지 않는다(60일 지난 기록이 지워지면 매분 다시 잡히던 것)
      and not exists (
        select 1 from public.todo_reminder_log l
         where l.room = cb.room and l.todo_id = coalesce(x->>'id', '') and l.remind_at = t.ts)
@@ -1807,3 +1810,73 @@ grant execute on function public.dory_scores_since(text, timestamptz) to anon, a
 grant execute on function public.dory_score_save(text, date, text, text, integer) to anon, authenticated;
 
 --  확인: select * from public.dory_scores_since('mogo-dori', null);
+
+
+-- ============================================================
+-- 20) 보안·전송량 손보기 (v1.9.46) ---------------------------------
+--  · 할 일 알림 매분 반복 막기 → 위 12) 절을 다시 실행하세요(할 일도 지난 12시간 안의 알림만 봄).
+--  · 보드 크기 제한: 보드 JSON이 2MB를 넘게 커지는 저장은 거절합니다.
+--    이미 2MB가 넘는 방도 줄이거나 같은 크기로 저장하는 것은 됩니다(동기화가 멈추지 않게).
+--    먼저 지금 크기를 보세요:  select room, pg_size_pretty(octet_length(data::text)::bigint) from public.couple_board;
+--  · 허용한 방 확인(16절)을 오늘의 질문 답·게임 점수 표에도 겁니다(16절을 실행한 경우만).
+--  이 절은 두 번 실행해도 됩니다.
+
+create or replace function public.dory_board_size_guard()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $fn$
+declare
+  v_new bigint := octet_length(coalesce(new.data, '{}'::jsonb)::text);
+  v_old bigint := 0;
+begin
+  if v_new <= 2097152 then return new; end if;
+  -- insert ... on conflict do update 는 insert 트리거부터 지나가므로, 그 방의 지금 크기와 비교한다
+  if tg_op = 'UPDATE' then
+    v_old := octet_length(coalesce(old.data, '{}'::jsonb)::text);
+  else
+    select octet_length(cb.data::text) into v_old from public.couple_board cb where cb.room = new.room;
+  end if;
+  if v_new > coalesce(v_old, 0) then
+    raise exception 'dory: board too big' using errcode = 'P0001', hint = 'board json over 2MB';
+  end if;
+  return new;
+end;
+$fn$;
+revoke all on function public.dory_board_size_guard() from public, anon, authenticated;
+
+drop trigger if exists trg_dory_board_size on public.couple_board;
+create trigger trg_dory_board_size before insert or update of data on public.couple_board
+  for each row execute function public.dory_board_size_guard();
+
+do $do$
+begin
+  if to_regprocedure('public.dory_room_guard()') is not null then
+    if to_regclass('public.couple_answers') is not null then
+      execute 'drop trigger if exists trg_dory_room_guard on public.couple_answers';
+      execute 'create trigger trg_dory_room_guard before insert or update on public.couple_answers for each row execute function public.dory_room_guard()';
+    end if;
+    if to_regclass('public.couple_scores') is not null then
+      execute 'drop trigger if exists trg_dory_room_guard on public.couple_scores';
+      execute 'create trigger trg_dory_room_guard before insert or update on public.couple_scores for each row execute function public.dory_room_guard()';
+    end if;
+  end if;
+end;
+$do$;
+
+--  20-b) 예약 작업에 비밀값 붙이기 (손으로 한 번, 비밀값은 저장소에 적지 마세요) ------
+--  알림(send-due-reminders)·사진 정리(cleanup-photos) 함수는 앱의 공개 키로도 부를 수 있습니다.
+--  v1.9.46 함수는 응답에 방 코드를 넣지 않지만, 예약 작업만 부를 수 있게 비밀값을 거는 것이 좋습니다.
+--  순서(중간에 알림이 끊기지 않게):
+--   ① 아래 SQL의 <CRON_SECRET>을 길고 무작위인 값으로 바꿔 실행(예약 작업이 헤더를 보내기 시작 — 함수는 아직 안 봄)
+--   ② Supabase 대시보드 > Edge Functions > Secrets 에 REMINDER_CRON_SECRET, CLEANUP_CRON_SECRET 을 같은 값으로 저장
+--   ③ 확인: 함수 주소를 GET으로 열면 has_cron_secret: true
+--
+-- select cron.alter_job(
+--          job_id  := jobid,
+--          command := replace(command, '''Authorization'',', '''x-cron-secret'', ''<CRON_SECRET>'', ''Authorization'','))
+--   from cron.job
+--  where jobname in ('dory-todo-reminders', 'dory-photo-cleanup')
+--    and position('x-cron-secret' in command) = 0;
+-- select jobname, position('x-cron-secret' in command) > 0 as has_secret from cron.job;

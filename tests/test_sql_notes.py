@@ -286,8 +286,12 @@ due_board = {'shopping': [
     _todo('b7', owner='둘 다', remindTo='모고도리', doneBy={'도리': {'d': True, 't': NOW}}),
 ], 'plans': [], 'anniversaries': [], 'notes': []}
 run(f"insert into couple_board(room, data) values ('due-room', {J(due_board)}) on conflict (room) do update set data = excluded.data;")
-due = run("select todo_id || '=' || target_user from dory_due_reminders(now(), 100) where room = 'due-room' order by todo_id;").split('\n')
+due = run("select todo_id || '=' || target_user from dory_due_reminders('2026-01-01T01:00:00Z'::timestamptz, 100) where room = 'due-room' order by todo_id;").split('\n')
 ok(due == ['b1=도리', 'b3=모두', 'b4=모두', 'b6=도리', 'b7=모고도리'], "v1.8.89 '둘 다' 알림: 끝낸 사람 빼고 남은 사람에게만 " + ','.join(due))
+# v1.9.46: 할 일 알림도 지난 12시간 안만(오래 지난 것은 기록이 지워져도 다시 안 잡힘)
+ok(run("select count(*) from dory_due_reminders('2026-01-01T11:59:00Z'::timestamptz, 100) where room = 'due-room';") == '5', 'v1.9.46 할 일 알림: 12시간 안이면 나옴')
+ok(run("select count(*) from dory_due_reminders('2026-01-01T12:01:00Z'::timestamptz, 100) where room = 'due-room';") == '0', 'v1.9.46 할 일 알림: 12시간 지나면 안 나옴')
+ok(run("select count(*) from dory_due_reminders(now(), 100) where room = 'due-room';") == '0', 'v1.9.46 할 일 알림: 한참 지난 알림은 기록 없이도 안 나옴(매분 반복 없음)')
 
 # --- v1.9.0: 기념일 미리 알림(annDates·remind로 알림 시각을 만든다, 지난 12시간 안만) ---
 def _ann(i, **kw):
@@ -389,6 +393,18 @@ st = run("select user_name || '=' || devices || '@' || to_char(last_at at time z
 ok(st.startswith('모고도리=2@') and '도리' not in st.replace('모고도리', ''), f'v1.8.93 알림 상태: 이 방 사람별 기기 수, 다른 방 제외 ({st})')
 ok(run("select count(*) from dory_push_status('')", role='anon') == '0', 'v1.8.93 알림 상태: 빈 방 코드면 행 없음')
 ok('endpoint' not in run("select row_to_json(x)::text from dory_push_status('ps-room') x", role='anon'), 'v1.8.93 알림 상태: 주소·키는 안 돌려줌')
+
+# --- v1.9.46: 보드 크기 제한(2MB) · 허용한 방 확인을 답·점수 표에도 ---
+_big = "jsonb_build_object('shopping', '[]'::jsonb, 'pad', repeat('x', 2200000))"
+r = run(f"select dory_upsert_board('size-room', {_big}, '도리');", role='anon', check=False)
+ok(r.startswith('ERR') and 'board too big' in r, 'v1.9.46 보드 크기: 2MB 넘는 새 보드는 거절')
+ok(run("select dory_upsert_board('size-room', jsonb_build_object('pad', repeat('x', 1000)), '도리') is not null;", role='anon') == 't', 'v1.9.46 보드 크기: 보통 보드는 저장됨')
+run(f"alter table couple_board disable trigger trg_dory_board_size; update couple_board set data = {_big} where room = 'size-room'; alter table couple_board enable trigger trg_dory_board_size;")
+r = run("select count(*) from dory_upsert_board('size-room', jsonb_build_object('shopping', '[]'::jsonb, 'pad', repeat('x', 2100000)), '도리');", role='anon', check=False)
+ok(r == '1', f'v1.9.46 보드 크기: 이미 큰 방도 줄이는 저장은 됨({r[:80]})')
+r = run("select count(*) from dory_upsert_board('size-room', jsonb_build_object('shopping', '[]'::jsonb, 'pad', repeat('x', 2300000)), '도리');", role='anon', check=False)
+ok(r.startswith('ERR') and 'board too big' in r, 'v1.9.46 보드 크기: 이미 큰 방도 더 키우는 저장은 거절')
+ok(run("select count(*) from pg_trigger where tgname = 'trg_dory_room_guard' and tgrelid in ('public.couple_answers'::regclass, 'public.couple_scores'::regclass);") == '2', 'v1.9.46 허용한 방 확인: 답·점수 표에도 걸림')
 
 fails = [n for c, n in results if not c]
 print(f'\n{len(results)} checks, {len(fails)} failure(s)')

@@ -31,7 +31,7 @@
      { "dry_run": true }       보내지 않고 무엇이 대상인지만 돌려준다
    ========================================================================== */
 
-const FN_VERSION = 'v1.9.0';
+const FN_VERSION = 'v1.9.46'; // v1.9.46: 응답에 방 코드를 넣지 않음(공개 키로 부를 수 있는 함수라서)
 
 const corsHeaders: Record<string, string> = {
   'Access-Control-Allow-Origin': '*',
@@ -325,7 +325,8 @@ function supaRest(path: string): string {
 }
 
 /* 부른 서버만 통과시키는 문지기: 시크릿이 있으면 헤더의 값을 본다.
-   (pg_cron 이 부를 때는 시크릿을 넣지 않으므로, 없으면 그냥 통과) */
+   (시크릿이 없으면 그냥 통과 — schema.sql 20-b로 예약 작업에 헤더를 붙인 뒤 시크릿을 저장하세요)
+   v1.9.46: 이 함수는 앱의 공개 키로도 부를 수 있으므로 응답에 방 코드(보드를 여는 열쇠)를 넣지 않는다. */
 function cronAllowed(req: Request): boolean {
   const want = Deno.env.get('REMINDER_CRON_SECRET') || '';
   if (!want) return true;
@@ -481,6 +482,7 @@ Deno.serve(async (req: Request) => {
       version: FN_VERSION,
       hasVapidPublic: !!Deno.env.get('VAPID_PUBLIC_KEY'),
       hasVapidPrivate: !!Deno.env.get('VAPID_PRIVATE_KEY'),
+      has_cron_secret: !!Deno.env.get('REMINDER_CRON_SECRET'),
     });
   }
   if (req.method !== 'POST') return json({ ok: false, error: 'method_not_allowed' }, 405);
@@ -527,7 +529,7 @@ Deno.serve(async (req: Request) => {
       todo_with_reminder: scan.items,
       due_total: candidates.length + tooLate.length,
       pending: pending.map((d) => ({
-        room: d.room, todo_id: d.todo_id, remind_at: d.remind_at, target_user: d.target_user,
+        todo_id: d.todo_id, remind_at: d.remind_at, target_user: d.target_user,
       })),
       already_sent: already.size,
       too_late: tooLate.length,
@@ -574,7 +576,7 @@ Deno.serve(async (req: Request) => {
     if (targets.length > 0) await logSent(entry, delivered);
 
     results.push({
-      room: entry.room, todo_id: entry.todo_id, target_user: entry.target_user,
+      todo_id: entry.todo_id, target_user: entry.target_user,
       devices: targets.length, sent: delivered, failed: sent.filter((r) => !r.ok).length,
     });
   }

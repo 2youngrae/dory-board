@@ -38,7 +38,7 @@ const corsHeaders: Record<string, string> = {
   'Access-Control-Allow-Methods': 'POST, GET, OPTIONS',
 };
 
-const FN_VERSION = 'v1.9.27';
+const FN_VERSION = 'v1.9.46'; // v1.9.46: 응답 sample에 폴더(방 해시) 빼고 파일 이름만
 const BUCKET = 'board-photos';
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_GRACE_DAYS = 7;
@@ -208,7 +208,7 @@ async function removeObjects(ctx: Ctx, paths: string[]): Promise<number> {
 
 Deno.serve(async (req: Request) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders });
-  if (req.method === 'GET') return json({ ok: true, fn: 'cleanup-photos', version: FN_VERSION, grace_days: graceDays() });
+  if (req.method === 'GET') return json({ ok: true, fn: 'cleanup-photos', version: FN_VERSION, grace_days: graceDays(), has_cron_secret: !!Deno.env.get('CLEANUP_CRON_SECRET') });
   if (req.method !== 'POST') return json({ ok: false, error: 'method_not_allowed' }, 405);
   if (!cronAllowed(req)) return json({ ok: false, error: 'forbidden' }, 403);
 
@@ -263,6 +263,7 @@ Deno.serve(async (req: Request) => {
     to_delete: target.length,
     remaining: old.length - target.length,
     deleted,
-    sample: target.slice(0, 10),
+    // v1.9.46: 폴더 이름(방 코드 해시 = 실시간 채널 이름)은 알려 주지 않는다
+    sample: target.slice(0, 10).map((p) => p.slice(p.lastIndexOf('/') + 1)),
   });
 });

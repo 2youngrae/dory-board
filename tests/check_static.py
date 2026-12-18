@@ -730,7 +730,7 @@ for _needle, _label in [
 ok("'⏰ 할 일 알림'" not in sd, 'v1.8.9 send-due-reminders: 옛 제목 없음')
 # v1.9.0: 기념일 미리 알림
 for _needle, _label in [
-    ("const FN_VERSION = 'v1.9.0';", '함수 버전'),
+    ("const FN_VERSION = 'v1.9.46';", '함수 버전(v1.9.0 → v1.9.46)'),
     ('function annPush(', '기념일 알림 글'),
     ("String(todoId || '').indexOf('ann:') === 0", "기념일 항목은 'ann:'로 구분"),
     ("url: './#tab=ann'", '기념일 탭 주소'),
@@ -945,7 +945,7 @@ ok(all(f'data-h="{h}"' in html for h in ('n', 's', 'w', 'e')) and "} else if (a.
 
 # v1.9.27: cleanup-photos — 채팅 표·보관함은 사진 있는 행의 사진 칸만 읽기 (tests/cleanup_photos_check.mjs)
 _cp = (ROOT/'supabase/functions/cleanup-photos/index.ts').read_text()
-ok("const FN_VERSION = 'v1.9.27';" in _cp and "'photo:data->photo,photos:data->photos'" in _cp and "'or=(data->photo.not.is.null,data->photos.not.is.null)'" in _cp, 'v1.9.27 cleanup-photos: 사진 있는 행·사진 칸만 읽기')
+ok("const FN_VERSION = 'v1.9.46';" in _cp and "'photo:data->photo,photos:data->photos'" in _cp and "'or=(data->photo.not.is.null,data->photos.not.is.null)'" in _cp, 'v1.9.27 cleanup-photos: 사진 있는 행·사진 칸만 읽기')
 ok('select=data&' not in _cp and _cp.count('${NOTE_PHOTO_SELECT}&${NOTE_PHOTO_FILTER}') == 2 and 'select=room,data' in _cp, 'v1.9.27 cleanup-photos: 채팅 표·보관함 둘 다 필터(보드 JSON은 그대로 전체)')
 
 # v1.9.28: 캐릭터 무대 배터리 — 초당 30장 · 바뀐 게 없으면 안 그림 (tests/e2e/couple_check.js)
@@ -3604,6 +3604,24 @@ ok('LT_HOME' in app and 'LT_PRIVACY' in app and 'wd-credit' in app, 'v1.9.45 app
 ok("if (g && g.kind === 'word') return wordPlay(g);" in app and 'function wordsReady(' in app, 'v1.9.45 app: 영어 한 문장 열기·단어장 나중 불러오기')
 ok("gmRecord('word'" in app, 'v1.9.45 app: 맞은 문장 수를 미니게임 점수로')
 ok('.wd-card' in _css and '.wd-input' in _css and '.game-word-art' in _css, 'v1.9.45 css: 영어 한 문장 화면')
+
+# v1.9.46: 서버 보안·전송량, 누르는 칸, 테스트 스크립트
+_rem = (ROOT/'supabase/functions/send-due-reminders/index.ts').read_text()
+_cln = (ROOT/'supabase/functions/cleanup-photos/index.ts').read_text()
+_sch = (ROOT/'schema.sql').read_text()
+ok("FN_VERSION = 'v1.9.46'" in _rem and 'room: d.room, todo_id' not in _rem and 'room: entry.room, todo_id' not in _rem, 'v1.9.46 알림 함수: 응답에 방 코드 없음')
+ok("has_cron_secret: !!Deno.env.get('REMINDER_CRON_SECRET')" in _rem and "has_cron_secret: !!Deno.env.get('CLEANUP_CRON_SECRET')" in _cln, 'v1.9.46 함수: GET으로 비밀값 설정 여부 확인')
+ok("FN_VERSION = 'v1.9.46'" in _cln and "p.slice(p.lastIndexOf('/') + 1)" in _cln, 'v1.9.46 사진 정리 함수: sample에 폴더(방 해시) 없음')
+_due = _sch[_sch.index('create or replace function public.dory_due_reminders('):_sch.index('-- v1.9.0: 기념일 미리 알림\n')]
+ok("and t.ts > p_now - interval '12 hours'" in _due, 'v1.9.46 SQL: 할 일 알림도 지난 12시간 안만')
+ok('-- 20) 보안·전송량 손보기 (v1.9.46)' in _sch and 'create trigger trg_dory_board_size' in _sch and "raise exception 'dory: board too big'" in _sch, 'v1.9.46 SQL: 보드 2MB 제한 트리거')
+ok("'x-cron-secret'', ''<CRON_SECRET>''" in _sch, 'v1.9.46 SQL: 예약 작업에 비밀값 붙이는 안내')
+ok("lower.indexOf('dory: board too big')" in app, 'v1.9.46 app: 보드가 너무 크면 사람 말로')
+_css46 = (ROOT/'styles.css').read_text()
+ok('.summary-bar { padding-bottom: .625rem; margin-bottom: -.625rem; pointer-events: none; }' in _css46 and '.filter-chips button::before' in _css46 and '.note-tool::before' in _css46, 'v1.9.46 css: 누르는 칸 넓히기')
+ok('font-size: .6875rem; } /* v1.9.46: 탭 이름' in _css46, 'v1.9.46 css: 아래 탭 이름 11px')
+_rt = (ROOT/'scripts/run_tests.sh').read_text()
+ok('tests/e2e/*_check.js' in _rt and 'import quickjs' in _rt and 'exit 1' in _rt, 'v1.9.46 scripts/run_tests.sh: 전체 점검 스크립트')
 
 print(f'{len(fails)} failure(s)')
 sys.exit(1 if fails else 0)
