@@ -54,6 +54,30 @@ async function swPush(ua, opts) {
   return { shown, closed, posted, store };
 }
 
+/* v1.9.48: 같은 알림이 두 번 온 경우·대답 없는 망 */
+async function swDup(ua, steps, opts) {
+  opts = opts || {};
+  const listeners = {}, notes = [], shown = [], store = {};
+  const self = { navigator: { userAgent: ua }, location: { origin: 'https://app.test' },
+    registration: { scope: 'https://app.test/',
+      showNotification(title, o) { shown.push({ title, silent: !!o.silent }); for (let i = notes.length - 1; i >= 0; i--) if (notes[i].tag === o.tag) notes.splice(i, 1); notes.push({ title, body: o.body, tag: o.tag, data: o.data, close() { const k = notes.indexOf(this); if (k >= 0) notes.splice(k, 1); } }); return new Promise(r => setTimeout(r, 10)); },
+      getNotifications(f) { return Promise.resolve(notes.filter(n => !f || !f.tag || n.tag === f.tag)); } },
+    clients: { matchAll: () => Promise.resolve([]) }, addEventListener(t, fn) { listeners[t] = fn; }, skipWaiting() {}, caches: {} };
+  const ctx = { self, setTimeout, clearTimeout, MessageChannel, URL, Promise, console, Response, fetch: opts.fetch || (() => Promise.reject(new Error('x'))),
+    caches: { open: n => Promise.resolve({ put(k, r) { return typeof k === 'string' ? r.text().then(t => { store[k] = t; }) : Promise.resolve(); }, match: k => Promise.resolve(store[k] ? new Response(store[k]) : null) }), keys: () => Promise.resolve([]), match: k => Promise.resolve(opts.saved && k === './index.html' ? new Response('저장본') : undefined) } };
+  ctx.globalThis = ctx; vm.createContext(ctx); vm.runInContext(fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8'), ctx);
+  if (opts.nav) { let out = null; const t0 = Date.now(); listeners.fetch({ request: { method: 'GET', mode: 'navigate', url: 'https://app.test/' }, respondWith(p) { out = p; }, waitUntil() {} });
+    try { const r = await out; return { text: await r.text(), ms: Date.now() - t0 }; } catch (e) { return { err: String(e), ms: Date.now() - t0 }; } }
+  const waits = [];
+  for (const p of steps) {
+    if (p === 'READ') { await Promise.all(waits); notes.length = 0; continue; }
+    if (p === 'RESTART') { await Promise.all(waits); vm.runInContext('pushSeen = {};', ctx); continue; }
+    listeners.push({ data: { json: () => p }, waitUntil(x) { waits.push(x); } }); if (!opts.together) await waits[waits.length - 1];
+  }
+  await Promise.all(waits);
+  return { shown, notes };
+}
+
 async function swClear() {
   const listeners = {}, notes = [{ close() { notes.closed = (notes.closed || 0) + 1; } }, { close() { notes.closed = (notes.closed || 0) + 1; } }];
   const self = { navigator: { userAgent: IPHONE_APP }, location: { origin: 'https://app.test' }, registration: { scope: 'https://app.test/', getNotifications: () => Promise.resolve(notes) }, clients: { matchAll: () => Promise.resolve([]) }, addEventListener(t, fn) { listeners[t] = fn; }, skipWaiting() {} };
@@ -104,6 +128,37 @@ function initFake(sc) {
 }
 
 (async () => {
+  // ---- v1.9.48: 같은 알림 두 번
+  { const P = (id, body, x) => Object.assign({ title: '💬 도리 · 새 채팅', body, tag: 'dory-notes', url: './#tab=notes&n=' + id }, x);
+    for (const [nm, ua] of [['아이폰', IPHONE_APP], ['갤럭시', ANDROID]]) {
+      let d = await swDup(ua, [P('a', '안녕'), 'RESTART', P('a', '안녕')]);
+      ok(d.notes.length === 1 && d.notes[0].title === '💬 도리 · 새 채팅' && d.shown.length === 2 && d.shown[1].silent, `sw ${nm}: 같은 알림이 두 번 오면 하나로(소리 없이, 개수 그대로)`, JSON.stringify(d.shown));
+      d = await swDup(ua, [P('a', '안녕'), P('a', '안녕')], { together: true });
+      ok(d.notes.length === 1 && d.notes[0].title === '💬 도리 · 새 채팅', `sw ${nm}: 두 개가 한꺼번에 와도 하나로`, JSON.stringify(d.notes.map(n => n.title)));
+      d = await swDup(ua, [P('a', '안녕'), P('b', '뭐해'), P('a', '안녕')]);
+      ok(d.notes.length === 1 && /새 채팅 2개$/.test(d.notes[0].title) && d.notes[0].body === '안녕\n뭐해', `sw ${nm}: 합쳐진 알림 뒤에 앞 것이 또 와도 2개 그대로`, JSON.stringify(d.notes.map(n => [n.title, n.body])));
+      d = await swDup(ua, [P('a', '안녕'), 'READ', P('a', '안녕')]);
+      ok(d.notes.length === 0 && d.shown.length === 2, `sw ${nm}: 이미 본 뒤 또 오면 띄웠다가 바로 닫음`);
+      d = await swDup(ua, [P('a', 'ㅋㅋ'), P('b', 'ㅋㅋ')]);
+      ok(/새 채팅 2개$/.test(d.notes[0].title), `sw ${nm}: 글자가 같아도 다른 채팅이면 둘 다 셈`);
+      d = await swDup(ua, [P('a', 'ㅋㅋ', { url: './#tab=notes' }), P('b', 'ㅋㅋ', { url: './#tab=notes' })]);
+      ok(/새 채팅 2개$/.test(d.notes[0].title), `sw ${nm}: 예전 버전이 보낸(채팅 id 없는) 알림은 가리지 않음`);
+    }
+    let d = await swDup(ANDROID, [P('a', '안녕')]);
+    ok(d.notes[0].data.url === './#tab=notes', 'sw: 보통 새 채팅을 누르면 예전처럼 채팅 맨 아래');
+    d = await swDup(ANDROID, [P('a', '그래', { title: '💬 도리 · 답장' })]);
+    ok(d.notes[0].data.url === './#tab=notes&n=a', 'sw: 답장을 누르면 그 채팅으로');
+    const hang = () => new Promise(() => {});
+    let n = await swDup(ANDROID, [], { nav: true, saved: true, fetch: hang });
+    ok(n.text === '저장본' && n.ms >= 2400 && n.ms < 3500, 'sw: 대답 없는 망이면 2.5초 뒤 저장한 화면', JSON.stringify(n));
+    n = await swDup(ANDROID, [], { nav: true, saved: true, fetch: () => Promise.reject(new Error('off')) });
+    ok(n.text === '저장본' && n.ms < 500, 'sw: 끊겼으면 바로 저장한 화면', JSON.stringify(n));
+    n = await swDup(ANDROID, [], { nav: true, saved: true, fetch: () => Promise.resolve(new Response('고장', { status: 503 })) });
+    ok(n.text === '저장본', 'sw: 서버 고장(503)이면 저장한 화면', JSON.stringify(n));
+    n = await swDup(ANDROID, [], { nav: true, saved: true, fetch: () => Promise.resolve(new Response('새 화면')) });
+    ok(n.text === '새 화면', 'sw: 잘 되면 새 화면');
+    n = await swDup(ANDROID, [], { nav: true, fetch: () => new Promise(r => setTimeout(() => r(new Response('늦은 화면')), 2900)) });
+    ok(n.text === '늦은 화면', 'sw: 저장한 화면이 없으면 끝까지 기다림', JSON.stringify(n)); }
   // ---- sw.js
   let r = await swPush(IPHONE_APP, { tab: 'notes' });
   ok(r.shown.length === 1 && r.closed.length === 1, 'sw 아이폰: 채팅 탭을 보고 있어도 알림을 띄우고(구독 유지) 바로 닫음', JSON.stringify({ s: r.shown.length, c: r.closed.length }));
@@ -132,13 +187,13 @@ function initFake(sc) {
   // 받은 알림 기록
   const st = {};
   await swPush(IPHONE_APP, { tab: 'notes', store: st });
-  await swPush(IPHONE_APP, { tab: 'notes', noReply: true, store: st });
-  await swPush(ANDROID, { tab: 'shopping', store: st });
+  await swPush(IPHONE_APP, { tab: 'notes', noReply: true, store: st, url: './#tab=notes&n=2' });
+  await swPush(ANDROID, { tab: 'shopping', store: st, url: './#tab=notes&n=3' });
   const log = JSON.parse(st['dory-pushlog-v1|./__pushlog'] || '[]');
   ok(log.length === 3 && log[0].act.indexOf('닫음') >= 0 && log[1].act.indexOf('대답 안 함') >= 0 && log[2].act === '띄움' && log.every(e => e.t > 0 && e.title === '도리 "안녕"'),
     'v1.9.47 sw: 받은 알림 기록(띄움 · 띄운 뒤 닫음 · 창이 대답 안 함)', JSON.stringify(log.map(e => e.act)));
   {
-    const big = {}; for (let i = 0; i < 33; i++) await swPush(ANDROID, { tab: 'shopping', store: big });
+    const big = {}; for (let i = 0; i < 33; i++) await swPush(ANDROID, { tab: 'shopping', store: big, url: './#tab=notes&n=b' + i });
     ok(JSON.parse(big['dory-pushlog-v1|./__pushlog']).length === 30, 'v1.9.47 sw: 기록은 최근 30개만');
   }
 

@@ -233,7 +233,7 @@ ctx.eval("document.getElementById('toast').textContent = ''")
 ctx.eval("document.getElementById('noteText').value = '스모크 전송'; document.getElementById('noteForm').dispatchEvent({type:'submit'})")
 assert ctx.eval("document.getElementById('toast').textContent === ''"), 'v1.8.31: 전송 토스트 없음'
 assert ctx.eval("CoupleBoardApp._debug.note.url('') === './#tab=notes'"), 'v1.8.20: 쪽지 알림 주소(#tab=notes)'
-assert ctx.eval("CoupleBoardApp._debug.pushMessageFor('notes', { id: 'z2', text: '안녕' }).url === './#tab=notes'")
+assert ctx.eval("CoupleBoardApp._debug.pushMessageFor('notes', { id: 'z2', text: '안녕' }).url === './#tab=notes&n=z2'")
 assert ctx.eval("CoupleBoardApp._debug.notify.tab() === 'notes'"), 'v1.8.20: 지금 탭 점검'
 print('v1.8.20 long press picker / menu / note url ok')
 

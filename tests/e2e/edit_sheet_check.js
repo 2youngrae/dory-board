@@ -41,6 +41,11 @@ const res = []; const ok = (c, n, x) => { res.push(c); console.log((c ? 'ok   ' 
         ok(new Set(ar.chips).size === 1, scheme + ' 기념일: 언제 칩 다섯 개가 한 줄', ar.chips.join(','));
       }
       await pg.screenshot({ path: OUT + '-' + scheme + '-' + sec + '.png' });
+      if (scheme === 'light') { // v1.9.48: 시트가 내려가는 사이에 안의 버튼을 눌러도 오류가 없음
+        await pg.evaluate(() => { const bs = [...document.querySelectorAll('#editBody button, #editBody input[type=checkbox], #editBody [role=switch]')]; document.getElementById('editCancel').click(); bs.forEach(b => b.click()); }); await sleep(300);
+        ok(errs.length === 0 && !(await pg.evaluate(() => CoupleBoardApp._debug.edit.isOpen())), sec + ': 닫히는 동안 눌러도 오류 없음', errs.join(' | '));
+        await pg.evaluate(([s, i]) => CoupleBoardApp._debug.edit.open(s, i), [sec, id]); await sleep(400);
+      }
       await pg.click('#editCancel'); await sleep(300);
       ok(!(await pg.evaluate(() => CoupleBoardApp._debug.edit.isOpen())), scheme + ' ' + sec + ': 취소하면 닫힘');
     }

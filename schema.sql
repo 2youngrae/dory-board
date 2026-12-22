@@ -673,6 +673,7 @@ language sql
 stable
 security definer
 set search_path = public
+set jit = off   -- v1.9.48: 1분마다 도는 가벼운 조회인데 JIT 컴파일에만 0.35초가 들었다(끄면 약 0.001초)
 as $fn$
   select q.r_room, q.r_id, q.r_title, q.r_memo, q.r_ts, q.r_to
     from (
@@ -869,9 +870,12 @@ begin
   ub := coalesce(public.dory_jnum(p_new->'updatedAt'), 0);
   da := coalesce((p_old->'deleted') = 'true'::jsonb, false);
   db := coalesce((p_new->'deleted') = 'true'::jsonb, false);
-  if ub > ua then win := p_new;
+  -- v1.9.48: 한쪽만 지웠으면 시각과 상관없이 지운 쪽이 이긴다(지운 채팅에 상대가 늦게 반응하면 되살아나던 것).
+  --          시각은 늦은 값으로 맞춰, 살아 있는 판을 가진 폰도 이 지운 판을 받아들이게 한다. (core.js deletedWins와 같은 규칙)
+  if db <> da then
+    win := jsonb_set(case when db then p_new else p_old end, '{updatedAt}', to_jsonb(greatest(ua, ub)));
+  elsif ub > ua then win := p_new;
   elsif ub < ua then win := p_old;
-  elsif db <> da then win := case when db then p_new else p_old end;
   else win := case when p_new::text > p_old::text then p_new else p_old end;
   end if;
 

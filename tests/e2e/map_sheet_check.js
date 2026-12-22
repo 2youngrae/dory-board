@@ -15,7 +15,7 @@ const res = []; const ok = (c, n, x) => { res.push(c); console.log((c ? 'ok   ' 
   await pg.addInitScript(() => { if (localStorage.getItem('couple-board:data:v1')) return;
     const P = (id, title, name, addr, lat, lng, extra) => Object.assign({ id, title, memo: '', when: '', done: false, createdAt: 1, updatedAt: 1, place: { name, address: addr, lat, lng, url: '' } }, extra || {});
     localStorage.setItem('couple-board:data:v1', JSON.stringify({ shopping: [], anniversaries: [], notes: [], plans: [
-      P('p1', '성수 카페 투어', '어니언 성수', '서울 성동구 아차산로9길 8', 37.5447, 127.0583, { when: '2026-12-20', memo: '2층 창가 자리' }),
+      P('p1', '성수 카페 투어', '어니언 성수', '서울 성동구 아차산로9길 8', 37.5447, 127.0583, { when: '2099-12-20', memo: '2층 창가 자리' }),
       P('p2', '망원 한강 피크닉', '망원한강공원', '서울 마포구 마포나루길 467', 37.5554, 126.8950, {}),
       P('p3', '을지로 노포', '을지면옥', '서울 중구 충무로14길 2-1', 37.5665, 126.9910, { when: '2026-12-27' }),
       P('p4', '연남동 파스타', '파스타집 연남', '서울 마포구 동교로 262', 37.5620, 126.9250, { done: true, when: '2026-11-16', updatedAt: 5 }),

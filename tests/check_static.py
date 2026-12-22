@@ -3248,7 +3248,7 @@ ok('fill: var(--bg);' in _ring40 and 'stroke: currentColor;' in _ring40, 'v1.8.4
 _tick40 = _rule('.msg-status .tick')
 ok('fill: none;' in _tick40 and 'stroke-linecap: round' in _tick40, 'v1.8.40 CSS: 체크 선 모양', _tick40)
 ok('.msg-status[data-state="pending"] { opacity: .65; }' in css, 'v1.8.40 CSS: 대기는 흐리게')
-ok('.msg-status[data-state="read"] { color: var(--ok); }' in css
+ok('.msg-status[data-state="read"] { color: var(--ok-ink); }' in css
    and '.msg-status[data-state="read"] .ring { fill: var(--ok); stroke: var(--ok); }' in css,
    'v1.8.40 CSS: 읽음은 초록으로 채운 원')
 ok('.msg-status[data-state="read"] .ring.front { stroke: var(--bg); stroke-width: 1.5; }' in css,
@@ -3625,11 +3625,35 @@ ok('tests/e2e/*_check.js' in _rt and 'import quickjs' in _rt and 'exit 1' in _rt
 
 # v1.9.47: 아이폰 알림이 가끔 안 오던 것 — 멈춘 창 때문에 닫지 않기 · 알림 기록 · 다시 보내기
 ok('function askClientState(client)' in sw and "st && st.visible && st.tab === 'notes'" in sw and 'askActiveTab(c).then(function (tab) { return tab || tabOfUrl(c.url); })' not in sw, 'v1.9.47 sw: 아이폰은 창이 직접 "채팅 보는 중"이라고 할 때만 알림을 닫음')
-ok("var PUSH_LOG_CACHE = 'dory-pushlog-v1'" in sw and 'key !== PUSH_LOG_CACHE' in sw and 'return pushLog({ t: got' in sw, 'v1.9.47 sw: 받은 알림 기록(버전이 바뀌어도 남김)')
-ok("var LS_PUSH_SENT = 'couple-board:push-sent:v1', LS_PUSH_RETRY = 'couple-board:push-retry:v1';" in app and 'function pushRetryRun()' in app and 'function notifyResultText(res)' in app, 'v1.9.47 app: 보낸 알림 기록·다시 보내기')
-ok("setTimeout(pushRetryRun, 1500); // v1.9.47: 못 보낸 알림(" in app and "{ flushOutbox(); setTimeout(pushRetryRun, 1500); }" in app, 'v1.9.47 app: 네트워크 복귀·화면 복귀·실시간 연결 때 다시 보내기')
+ok("var PUSH_LOG_CACHE = 'dory-pushlog-v1'" in sw and 'key !== PUSH_LOG_CACHE' in sw and 'return pushLog({ k: key, t: got' in sw, 'v1.9.47 sw: 받은 알림 기록(버전이 바뀌어도 남김)')
+ok("var LS_PUSH_SENT = 'couple-board:push-sent:v1', LS_PUSH_RETRY = 'couple-board:push-retry:v1';" in app and 'function pushRetryRun(force)' in app and 'function notifyResultText(res)' in app, 'v1.9.47 app: 보낸 알림 기록·다시 보내기')
+ok("setTimeout(function () { pushRetryRun(true); }, 1500); // v1.9.47: 못 보낸 알림(" in app and "{ flushOutbox(); setTimeout(function () { pushRetryRun(true); }, 1500); }" in app, 'v1.9.47 app: 네트워크 복귀·화면 복귀·실시간 연결 때 다시 보내기')
 ok('id="pushLog"' in html and 'id="pushLogBody"' in html and 'id="pushLogCopy"' in html, 'v1.9.47 index.html: 설정 > 알림 기록')
 ok('.push-log-list {' in (ROOT/'styles.css').read_text(), 'v1.9.47 css: 알림 기록')
+
+# v1.9.48: 지운 것이 되살아남 · 알림 다시 보내기 · 같은 알림 두 번 · 약한 신호 · 흐린 글씨
+_core48 = (ROOT/'core.js').read_text(); _sql48 = (ROOT/'schema.sql').read_text(); _css48 = (ROOT/'styles.css').read_text()
+ok("deletedWins(sec, prev, item) || (newer ? item : prev)" in _core48 and "C.deletedWins('notes', local, s)" in app and "C.deletedWins('notes', existing, item)" in app, 'v1.9.48: 지운 쪽이 이김(합치기·채팅 받기·실시간)')
+ok('if db <> da then' in _sql48 and "to_jsonb(greatest(ua, ub))" in _sql48, 'v1.9.48 schema.sql: 서버도 지운 쪽이 이김')
+ok(re.search(r"function public\.dory_due_reminders[\s\S]{0,300}set jit = off", _sql48) is not None, 'v1.9.48 schema.sql: 할 일 알림 조회 jit off')
+ok('PUSH_RETRY_WAITS = [5000, 15000, 45000, 120000, 300000]' in app and 'if (pushRetryList().length) pushRetrySoon(4000);' in app, 'v1.9.48 app: 못 보낸 알림을 저절로·앱을 켤 때 다시')
+ok('function pushKey(title, body, url)' in sw and 'function showDuplicate(title, options)' in sw, 'v1.9.48 sw: 같은 알림 두 번이면 하나로')
+ok('var NAV_TIMEOUT = 2500;' in sw and 'event.respondWith(openPage(event, req));' in sw, 'v1.9.48 sw: 대답 없는 망이면 저장한 화면')
+ok('guardEditSheet();' in app, 'v1.9.48 app: 닫히는 수정 시트의 누름 막기')
+def _lum48(h):
+    c = [int(h[i:i+2], 16) / 255 for i in (1, 3, 5)]
+    c = [x / 12.92 if x <= .03928 else ((x + .055) / 1.055) ** 2.4 for x in c]
+    return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]
+def _cr48(a, b):
+    a, b = sorted((_lum48(a), _lum48(b)), reverse=True)
+    return (a + .05) / (b + .05)
+_blocks48 = [_css48[_css48.index(':root {'):_css48.index('color-scheme: light dark;')], _css48[_css48.index('\n:root[data-theme="dark"] {\n'):_css48.index('* { box-sizing')]]
+for _name, _blk in zip(('라이트', '다크'), _blocks48):
+    _v = dict(re.findall(r'--([\w-]+): (#[0-9a-fA-F]{6});', _blk))
+    for _f, _bs in (('muted', ('surface', 'bg', 'surface-2', 'accent-soft')), ('accent-ink', ('surface', 'bg', 'surface-2', 'accent-soft')), ('ok-ink', ('surface', 'bg', 'ok-soft')), ('warn-ink', ('surface', 'bg', 'warn-soft')), ('danger-ink', ('surface', 'bg', 'accent-soft'))):
+        _low = min(_cr48(_v[_f], _v[_b]) for _b in _bs)
+        ok(_low >= 4.5, f'v1.9.48 글씨 대비 {_name} --{_f}: {_low:.2f} (4.5 이상)')
+ok(not re.search(r'(?<![-\w])color: var\(--(ok|warn|danger)\)', _css48), 'v1.9.48 css: 글자색은 -ink를 쓴다')
 
 print(f'{len(fails)} failure(s)')
 sys.exit(1 if fails else 0)

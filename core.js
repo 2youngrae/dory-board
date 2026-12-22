@@ -1513,6 +1513,25 @@
     return JSON.stringify(item);
   }
 
+  /* v1.9.48: 지운 것이 이긴다.
+     한쪽이 지웠는데 상대가 그걸 모르고 나중에 반응·체크를 하면, 늦은 쪽(살아 있는 판)이 이겨서
+     지운 채팅·할 일이 두 폰에 되살아났다. 한쪽만 지워진 짝이면 지운 판을 남기고, 시각은 둘 중
+     늦은 값으로 맞춘다(예전 버전 폰·서버도 이 지운 판을 받아들이게).
+     - 지운 뒤에 '새로 만든' 항목(반복 할 일의 같은 회차: createdAt이 다르고 지운 때보다 늦음)은 되살아나는 것이 맞다.
+     - 하트·밸런스·프로필은 같은 id를 껐다 켜는 자료라 예전 규칙(늦은 쪽) 그대로.
+     돌려주는 값: 지운 판(새 객체) 또는 null(이 규칙과 상관없음) */
+  var DELETE_WINS = { shopping: true, plans: true, anniversaries: true, notes: true, bucket: true };
+  function deletedWins(sec, a, b) {
+    if (!DELETE_WINS[sec] || !a || !b || !!a.deleted === !!b.deleted) return null;
+    var dead = a.deleted ? a : b, live = a.deleted ? b : a;
+    var dc = num(dead.createdAt), lc = num(live.createdAt), du = num(dead.updatedAt), lu = num(live.updatedAt);
+    if (sec !== 'notes' && lc !== dc && lc >= du) return null;
+    var out = {};
+    Object.keys(dead).forEach(function (k) { out[k] = dead[k]; });
+    out.updatedAt = Math.max(du, lu);
+    return out;
+  }
+
   function mergeBoards(base, incoming, now) {
     var nowMs = num(now) || Date.now();
     var cutoff = nowMs - TOMBSTONE_DAYS * DAY;
@@ -1538,7 +1557,7 @@
             if (item.deleted && !prev.deleted) newer = true;
             else if (!!item.deleted === !!prev.deleted) newer = canonical(item) > canonical(prev);
           }
-          var win = newer ? item : prev;
+          var win = deletedWins(sec, prev, item) || (newer ? item : prev); // v1.9.48
           /* v1.8.19: 쪽지 반응은 사용자별로 따로 합친다.
              두 기기가 거의 동시에 서로 다른 반응을 달면 항목 전체는 최신 하나만 남아
              한쪽 반응이 사라졌다. 사용자별 시각(t)으로 고르면 둘 다 남는다. */
@@ -3188,6 +3207,7 @@
     notePhotos: notePhotos,
     searchNotes: searchNotes,
     archiveBefore: archiveBefore,
+    deletedWins: deletedWins,
     safeNote: safeNote,
     photoEntries: photoEntries,
     EXTRA_SECS: EXTRA_SECS,

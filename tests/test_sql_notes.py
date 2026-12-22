@@ -406,6 +406,14 @@ r = run("select count(*) from dory_upsert_board('size-room', jsonb_build_object(
 ok(r.startswith('ERR') and 'board too big' in r, 'v1.9.46 보드 크기: 이미 큰 방도 더 키우는 저장은 거절')
 ok(run("select count(*) from pg_trigger where tgname = 'trg_dory_room_guard' and tgrelid in ('public.couple_answers'::regclass, 'public.couple_scores'::regclass);") == '2', 'v1.9.46 허용한 방 확인: 답·점수 표에도 걸림')
 
+# --- v1.9.48: 지운 채팅은 상대가 늦게 반응해도 되살아나지 않음 · 할 일 알림 조회는 JIT 끔 ---
+_n = '{"id":"d1","author":"도리","text":"지울 말","createdAt":100,"updatedAt":%d%s}'
+_a, _b = _n % (200, ',"deleted":true'), _n % (300, ',"reactions":{"도리":{"e":"❤️","t":300}}')
+for x, y, why in ((_a, _b, '지움 → 늦은 반응'), (_b, _a, '반응 → 먼저 지운 것')):
+    r = run(f"select (m->>'deleted') || '/' || (m->>'updatedAt') from dory_note_merge('{x}'::jsonb, '{y}'::jsonb) m;")
+    ok(r == 'true/300', f'v1.9.48 채팅 합치기: {why} — 지운 채로, 시각은 늦은 값 ({r})')
+ok(run("select 'jit=off' = any(proconfig) from pg_proc where oid = 'public.dory_due_reminders(timestamptz,int)'::regprocedure;") == 't', 'v1.9.48 할 일 알림 조회: jit off')
+
 fails = [n for c, n in results if not c]
 print(f'\n{len(results)} checks, {len(fails)} failure(s)')
 sys.exit(1 if fails else 0)

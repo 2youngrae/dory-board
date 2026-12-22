@@ -758,6 +758,7 @@ collect('JSON.stringify(runPhase194())', c194)
 # v1.9.45: 영어 한 문장 추가(목록은 탑 쌓기·영어 한 문장 — 그림 퀴즈는 따로). 동작은 tests/e2e/word_check.js에서 점검.
 # v1.9.46: 서버 보안·전송량(알림 함수 응답에서 방 코드 빼기·할 일 알림 12시간·보드 2MB) · 누르는 칸 넓히기 · 탭 이름 11px · scripts/run_tests.sh.
 # v1.9.47: 아이폰 알림이 가끔 안 오던 것 — 멈춘 창 때문에 알림을 닫지 않기 · 알림 기록 · 못 보낸 알림 다시 보내기(e2e push_ios_check·push_log_check).
+# v1.9.48: 지운 채팅이 되살아나던 것(아래 realtime 점검) · 알림 저절로 다시 보내기 · 같은 알림 하나로 · 약한 신호 · 글씨 대비(e2e push_log_check·push_ios_check·edit_sheet_check).
 # v1.9.10: 상대 '입력 중' 말풍선 떨림 없애기(입력 그침 0.8초 유예·부드럽게 자라고 접힘·다시 그릴 때 깜빡임 없음).
 # v1.9.9: 고슴도치를 세밀한 도트로 다시 그림(tests/e2e/couple_check.js).
 # v1.9.8: 도트 캐릭터가 늘 상대 쪽을 봄·고슴도치 펫(tests/e2e/couple_check.js).
@@ -1521,6 +1522,15 @@ rec('v1.8.29 반응: 모르는 이모지는 반영 안 함',
            " reactions: { '도리': { e: '🐱', t: %d } }, updatedAt: %d })" % (NOW29 + 9000, NOW29 + 9000)) is not None)
 rec('v1.8.29 반응: 반응은 그대로',
     js(c4, "CoupleBoardApp._debug.note.reactionOf('rt-note-1', '도리')") == '😂')
+
+# v1.9.48: 지운 채팅은 늦게 온 반응·쪽지로 되살아나지 않는다(상대가 지우면 내 늦은 반응보다 지움이 남는다)
+js(c4, "CoupleBoardApp._debug.realtime.peerNote({ user: '도리', item: { id: 'del48', author: '도리', text: '지울 말', createdAt: %d, updatedAt: %d } })" % (NOW29, NOW29))
+js(c4, "CoupleBoardApp._debug.realtime.peerNote({ user: '도리', item: { id: 'del48', author: '도리', text: '지울 말', createdAt: %d, updatedAt: %d, deleted: true } })" % (NOW29, NOW29 + 1000))
+_del48 = "JSON.stringify(CoupleBoardApp._debug.board().notes.filter(function (x) { return x.id === 'del48'; }).map(function (x) { return [!!x.deleted, x.updatedAt - %d]; }))" % NOW29
+rec('v1.9.48 지움: 상대가 지우면 지워짐', js(c4, _del48) == '[[true,1000]]', js(c4, _del48))
+rec('v1.9.48 지움: 늦은 반응은 받지 않음', js(c4, "CoupleBoardApp._debug.realtime.peerReact({ user: '도리', id: 'del48', reactions: { '도리': { e: '❤️', t: %d } }, updatedAt: %d })" % (NOW29 + 5000, NOW29 + 5000)) is False)
+rec('v1.9.48 지움: 늦은 쪽지 신호로도 안 되살아남', js(c4, "CoupleBoardApp._debug.realtime.peerNote({ user: '도리', item: { id: 'del48', author: '도리', text: '고친 말', createdAt: %d, updatedAt: %d } })" % (NOW29, NOW29 + 6000)) is False
+    and js(c4, _del48) == '[[true,1000]]', js(c4, _del48))
 
 # 17) v1.8.26: 반응 고르개 — 같은 줄(.msg·.msg-react)의 가로 빈 공간을 누르면 닫힌다
 NOTES26 = {'couple-board:data:v1': json.dumps({'shopping': [], 'plans': [], 'anniversaries': [],
@@ -2900,7 +2910,7 @@ rec('v1.8.64 붙인 사진 수는 그대로 1장', c42.eval("CoupleBoardApp._deb
 c42.eval("(function () { var b = CoupleBoardApp._debug.board(); b.plans = ["
          " { id: 'p1', title: '톤쇼우', when: '', memo: '부산 금정구 금강로 247-10', done: false, createdAt: 3, updatedAt: 3,"
          "   place: { name: '톤쇼우', address: '부산 금정구 금강로 247-10', lat: 35.2, lng: 129.1 } },"
-         " { id: 'p2', title: '순두부', when: '2026-12-20', memo: '아침 일찍', done: false, createdAt: 2, updatedAt: 2,"
+         " { id: 'p2', title: '순두부', when: '2099-12-20', memo: '아침 일찍', done: false, createdAt: 2, updatedAt: 2,"
          "   place: { name: '순두부', address: '강원특별자치도 강릉시 초당순두부길 96', lat: 37.8, lng: 128.9 } },"
          " { id: 'p3', title: '산책', when: '', memo: '', done: false, createdAt: 1, updatedAt: 1, place: null }];"
          " CoupleBoardApp._debug.setBoard(b); CoupleBoardApp._debug.setTab('plans'); })();")

@@ -4,22 +4,22 @@
    푸시(push) 알림 표시와 알림 클릭 시 앱 열기를 담당합니다. */
 'use strict';
 
-var VERSION = 'v1.9.47';
+var VERSION = 'v1.9.48';
 var STATIC_CACHE = 'couple-board-static-' + VERSION;
 var RUNTIME_CACHE = 'couple-board-runtime-' + VERSION;
 
 var PRECACHE = [
   './',
   './index.html',
-  './styles.css?v=164',
-  './core.js?v=164',
-  './games.js?v=164',
-  './couple.js?v=164',
-  './stickers.js?v=164',
+  './styles.css?v=165',
+  './core.js?v=165',
+  './games.js?v=165',
+  './couple.js?v=165',
+  './stickers.js?v=165',
   './stickers-hog1.webp', // v1.9.29: 고슴도치 이모티콘 그림(약 200KB) — 그림이 바뀌면 파일 이름을 바꾼다
-  './picker.js?v=164',
-  './words.js?v=164', // v1.9.45: 영어 한 문장 단어장(미니게임에서 불러옴 · 오프라인에서도 단어는 보이게)
-  './app.js?v=164',
+  './picker.js?v=165',
+  './words.js?v=165', // v1.9.45: 영어 한 문장 단어장(미니게임에서 불러옴 · 오프라인에서도 단어는 보이게)
+  './app.js?v=165',
   './manifest.json',
   './badge-96.png?v=23',
   './logo-72.png?v=18',
@@ -59,6 +59,41 @@ self.addEventListener('activate', function (event) {
   );
 });
 
+/* v1.9.48: 화면 이동은 네트워크 우선이되, 2.5초 안에 대답이 없으면 저장해 둔 화면을 먼저 연다.
+   (지하철·약한 와이파이처럼 '연결은 됐는데 대답이 없는' 곳에서 25초 넘게 흰 화면이던 것)
+   네트워크 대답이 늦게라도 오면 다음에 쓰게 저장만 해 둔다. 저장한 화면이 없으면 예전처럼 끝까지 기다린다. */
+var NAV_TIMEOUT = 2500;
+function savedPage(req) {
+  return caches.match(req, { ignoreSearch: true }).then(function (hit) {
+    return hit || caches.match('./index.html');
+  }).then(function (hit) {
+    return hit || caches.match('./');
+  }).then(null, function () { return undefined; });
+}
+function openPage(event, req) {
+  var net = fetch(req).then(function (res) {
+    if (res && res.ok) {
+      var copy = res.clone();
+      caches.open(RUNTIME_CACHE).then(function (cache) { return cache.put(req, copy); }).then(null, function () { return null; });
+    }
+    return res;
+  });
+  if (event.waitUntil) event.waitUntil(net.then(function () { return null; }, function () { return null; }));
+  return new Promise(function (resolve, reject) {
+    var timer = setTimeout(function () {
+      savedPage(req).then(function (hit) { if (hit) resolve(hit); });
+    }, NAV_TIMEOUT);
+    net.then(function (res) {
+      clearTimeout(timer);
+      if (res && res.status >= 500) { savedPage(req).then(function (hit) { resolve(hit || res); }); return; } // 서버가 잠깐 고장
+      resolve(res);
+    }, function (err) {
+      clearTimeout(timer);
+      savedPage(req).then(function (hit) { if (hit) resolve(hit); else reject(err); });
+    });
+  });
+}
+
 self.addEventListener('fetch', function (event) {
   var req = event.request;
   if (req.method !== 'GET') return;
@@ -69,17 +104,7 @@ self.addEventListener('fetch', function (event) {
 
   // 화면 이동: 네트워크 우선, 실패하면 캐시된 index.html
   if (req.mode === 'navigate') {
-    event.respondWith(
-      fetch(req).then(function (res) {
-        var copy = res.clone();
-        caches.open(RUNTIME_CACHE).then(function (cache) { cache.put(req, copy); });
-        return res;
-      }).catch(function () {
-        return caches.match(req).then(function (hit) {
-          return hit || caches.match('./index.html') || caches.match('./');
-        });
-      })
-    );
+    event.respondWith(openPage(event, req));
     return;
   }
 
@@ -334,6 +359,47 @@ function mergeChat(title, options) {
   }).then(null, function () { return title; });
 }
 
+/* v1.9.48: 같은 알림이 두 번 온 것인지.
+   보낸 폰은 서버 대답을 못 받으면 못 간 줄 알고 다시 보내는데, 실제로는 이미 간 경우가 있다(그러면 같은 알림이 2개).
+   · 채팅·반응: 주소의 채팅 id + 제목 + 본문이 같으면 같은 알림(하루 안)
+   · 할 일·데이트 등: 제목 + 본문이 같으면 같은 알림(10분 안)
+   · 채팅 id가 없는 채팅 알림(예전 버전이 보낸 것)은 'ㅋㅋ' 두 번처럼 진짜 두 번일 수 있어 가리지 않는다 */
+var pushSeen = {}; // 열쇠 → 그 알림을 처리한 약속(두 개가 한꺼번에 왔을 때)
+function pushKey(title, body, url) {
+  var hasId = /[#&?]n=[A-Za-z0-9_-]+/.test(String(url || ''));
+  if (isNotesPushUrl(url) && !hasId) return '';
+  var s = [url, title, body].join('\n'), h1 = 5381, h2 = 52711;
+  for (var i = 0; i < s.length; i++) { var c = s.charCodeAt(i); h1 = ((h1 * 33) ^ c) >>> 0; h2 = ((h2 * 31) + c) >>> 0; }
+  return (hasId ? 'n' : 'x') + h1.toString(36) + h2.toString(36);
+}
+function pushWasShown(key) {
+  if (!key || !self.caches || typeof caches.open !== 'function') return Promise.resolve(false);
+  var look = caches.open(PUSH_LOG_CACHE).then(function (c) { return c.match(PUSH_LOG_KEY); }).then(function (r) { return r ? r.json() : []; }).then(function (list) {
+    var since = Date.now() - (key.charAt(0) === 'n' ? 24 * 3600 * 1000 : 10 * 60 * 1000);
+    return Array.isArray(list) && list.some(function (e) { return e && e.k === key && Number(e.t) >= since; });
+  }).then(null, function () { return false; });
+  // 저장소가 느려도 알림이 늦지 않게 0.3초만 기다린다
+  return Promise.race([look, new Promise(function (resolve) { setTimeout(function () { resolve(false); }, 300); })]);
+}
+/* 두 번째 것도 '띄우기'는 한다(아이폰은 알림 없는 푸시가 쌓이면 구독을 끊고, 크롬은 엉뚱한 기본 알림을 띄운다).
+   앞 알림이 떠 있으면 그 내용 그대로 소리 없이 다시, 이미 본 뒤면 띄우자마자 닫는다. */
+function showDuplicate(title, options) {
+  var has = self.registration && typeof self.registration.getNotifications === 'function';
+  return (has ? self.registration.getNotifications({ tag: options.tag }) : Promise.resolve([])).then(null, function () { return []; }).then(function (list) {
+    var prev = list && list.length ? list[list.length - 1] : null;
+    var o = {};
+    Object.keys(options).forEach(function (k) { o[k] = options[k]; });
+    o.renotify = false; o.silent = true; delete o.vibrate; // silent와 vibrate를 같이 주면 크롬이 거절한다
+    if (prev) {
+      o.body = prev.body || o.body;
+      o.data = prev.data || o.data;
+      title = prev.title || title;
+      Array.prototype.forEach.call(list, function (n) { try { n.close(); } catch (e) { /* 무시 */ } });
+    }
+    return showBoardNotification(title, o).then(function () { return prev ? null : closeTagged(options.tag); });
+  }).then(function () { return { act: '두 번째 온 같은 알림(더하지 않음)' }; });
+}
+
 self.addEventListener('push', function (event) {
   var data = readPushPayload(event);
   var title = data.title || '도리 보드';
@@ -347,7 +413,8 @@ self.addEventListener('push', function (event) {
     badge: './badge-96.png?v=23',
     tag: tag,
     renotify: true,
-    data: { url: url },
+    // 보통 새 채팅은 예전처럼 채팅 맨 아래로 연다(채팅 id는 같은 알림인지 볼 때만 쓴다)
+    data: { url: isNotesPushUrl(url) && /· 새 채팅$/.test(title) ? './#tab=notes' : url },
     vibrate: [80, 40, 80],
     lang: 'ko',
     /* v1.8.9: 안드로이드 알림의 '열기' 버튼. actions를 모르는 브라우저(iOS 사파리 포함)는
@@ -362,8 +429,18 @@ self.addEventListener('push', function (event) {
   /* v1.8.20: 쪽지 탭을 보고 있으면 쪽지 알림은 띄우지 않고 화면만 맞춘다(deliverPush).
      v1.9.21: 채팅 알림은 아직 안 본 앞 알림과 하나로 합친다(mergeChat). */
   var got = Date.now();
-  event.waitUntil(mergeChat(title, options).then(function (t) { return deliverPush(t, options, url); }).then(function (r) {
-    return pushLog({ t: got, title: String(title).slice(0, 40) + (body ? ' "' + String(body).replace(/\s+/g, ' ').slice(0, 20) + '"' : ''), act: (r && r.act) || '띄움', v: (r && r.v) || 0 }); // v1.9.47 (본문은 합치기 전 이번 알림 것)
+  var key = pushKey(title, body, url); // v1.9.48
+  var before = key && pushSeen[key];
+  var work = (before ? before.then(function () { return true; }) : pushWasShown(key)).then(function (dup) {
+    if (dup) return showDuplicate(title, options);
+    return mergeChat(title, options).then(function (t) { return deliverPush(t, options, url); });
+  });
+  if (key && !before) {
+    pushSeen[key] = work.then(null, function () { return null; });
+    setTimeout(function () { delete pushSeen[key]; }, 60000); // 그 뒤로는 기록(pushLog)으로 본다
+  }
+  event.waitUntil(work.then(function (r) {
+    return pushLog({ k: key, t: got, title: String(title).slice(0, 40) + (body ? ' "' + String(body).replace(/\s+/g, ' ').slice(0, 20) + '"' : ''), act: (r && r.act) || '띄움', v: (r && r.v) || 0 }); // v1.9.47 (본문은 합치기 전 이번 알림 것)
   }));
 });
 

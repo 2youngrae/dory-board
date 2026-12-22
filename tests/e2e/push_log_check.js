@@ -1,7 +1,7 @@
 const { chromium, devices } = require('playwright'); const http = require('http'), fs = require('fs'), path = require('path');
 // 알림 기록·못 보낸 알림 다시 보내기 점검(v1.9.47). 보내는 폰 = 갤럭시(모고도리), 서버 notify-room은 가짜.
 //   · 보낸 알림마다 한 줄: 어떻게(바로·미룬 뒤·다시 보냄) → 서버 결과(보냄 n/m대 · 실패 코드 · 받을 기기 없음 · 네트워크 실패)
-//   · 네트워크 실패·서버 5xx면 폰에 적어 두었다가 다시 보냄(3번까지), 10분 지난 것은 보내지 않음
+//   · 네트워크 실패·서버 5xx면 폰에 적어 두었다가 다시 보냄(저절로도), 하루 지난 것은 보내지 않음(v1.9.48)
 //   · 설정 > 상태 한눈에 > 알림 기록: 보낸 알림 · 받은 알림(서비스 워커가 남긴 것) · 기록 복사
 // node tests/e2e/push_log_check.js <저장소> <스크린샷 경로 앞부분>
 const ROOT = process.argv[2], OUT = process.argv[3];
@@ -66,25 +66,37 @@ const T = Date.now();
   ok((await retryQ()).length === 0, '보낸 뒤 대기열 비움');
   ok(calls.length - n0 === 2, '서버 호출은 실패 1 + 다시 1번');
 
-  // 3) 서버 5xx도 다시, 3번에서 멈춤
+  // 3) 서버 5xx도 다시, 8번에서 멈춤(v1.9.48)
   mode = '500'; await notify('서버 오류'); await sleep(400); e = await last();
   ok(e.r === '서버 오류 500 · 나중에 다시 보냄', '서버 5xx → 다시 보내기', e.r);
-  await pg.evaluate(D => eval(D).pushLog.run(), D); await sleep(400);
-  await pg.evaluate(D => eval(D).pushLog.run(), D); await sleep(400); e = await last();
-  ok(e.via === '다시 보냄(3번째)' && / · 그만 시도$/.test(e.r) && (await retryQ()).length === 0, '3번째에도 실패하면 그만', JSON.stringify(e));
+  for (let i = 0; i < 7; i++) { await pg.evaluate(D => eval(D).pushLog.run(), D); await sleep(250); }
+  e = await last();
+  ok(e.via === '다시 보냄(8번째)' && / · 그만 시도$/.test(e.r) && (await retryQ()).length === 0, '8번째에도 실패하면 그만', JSON.stringify(e));
 
-  // 4) 10분 지난 것은 보내지 않음 · 상대가 읽은 채팅은 보내지 않음
+  // 4) 하루 지난 것은 보내지 않음 · 상대가 읽은 채팅은 보내지 않음
   mode = 'abort'; await notify('오래된'); await sleep(400);
-  await pg.evaluate(() => { const k = 'couple-board:push-retry:v1'; const l = JSON.parse(localStorage.getItem(k)); l[0].first -= 11 * 60 * 1000; localStorage.setItem(k, JSON.stringify(l)); });
+  await pg.evaluate(() => { const k = 'couple-board:push-retry:v1'; const l = JSON.parse(localStorage.getItem(k)); l[0].first -= 25 * 3600 * 1000; localStorage.setItem(k, JSON.stringify(l)); });
   mode = 'ok'; let c0 = calls.length;
   await pg.evaluate(D => eval(D).pushLog.run(), D); await sleep(300); e = await last();
-  ok(calls.length === c0 && e.r === '10분 지나 보내지 않음', '10분 지난 알림은 보내지 않음', e.r);
+  ok(calls.length === c0 && e.r === '오래돼서 보내지 않음', '하루 지난 알림은 보내지 않음', e.r);
   mode = 'abort'; await notify('읽은 것'); await sleep(400);
   await pg.evaluate(() => { const k = 'couple-board:push-retry:v1'; const l = JSON.parse(localStorage.getItem(k)); l[0].at = 1; localStorage.setItem(k, JSON.stringify(l)); }); // 아주 옛날 채팅 = 이미 읽음
   await pg.evaluate(D => { const d = eval(D); d.pushHold.peerRead && d.pushHold.peerRead({ user: '도리', at: Date.now() }); }, D); await sleep(200);
   mode = 'ok'; c0 = calls.length;
   await pg.evaluate(D => eval(D).pushLog.run(), D); await sleep(300); e = await last();
   ok(calls.length === c0 && e.r === '상대가 읽어서 보내지 않음', '상대가 읽은 채팅은 다시 보내지 않음', e.r);
+
+  // 4-2) v1.9.48: 아무것도 안 해도 저절로 다시 · 새 실패가 앞 알림을 미루지 않음 · 앱을 다시 켜도 이어서 · 늦은 채팅도 알림
+  mode = '500'; c0 = calls.length; await notify('저절로'); await sleep(3000); await notify('뒤이어 실패'); await sleep(400); mode = 'ok'; await sleep(3100);
+  ok(calls.slice(c0).filter(c => c.body === '저절로').length === 2, '앱을 켠 채 두면 5초 뒤 저절로 다시 보냄(뒤에 또 실패해도 안 밀림)', String(calls.length - c0));
+  await sleep(3500);
+  ok(calls.slice(c0).filter(c => c.body === '뒤이어 실패').length === 2 && (await retryQ()).length === 0, '뒤이어 실패한 것도 저절로');
+  mode = 'abort'; await notify('꺼지기 전'); await sleep(400);
+  await pg.evaluate(() => { const k = 'couple-board:push-retry:v1'; const l = JSON.parse(localStorage.getItem(k)); l[0].first -= 12 * 60 * 1000; localStorage.setItem(k, JSON.stringify(l)); });
+  mode = 'ok'; c0 = calls.length; await pg.reload(); await sleep(8500); e = await last();
+  ok(calls.slice(c0).filter(c => c.body === '꺼지기 전').length === 1 && e.r === '보냄 1/1대', '앱을 껐다 켜면 12분 전 채팅 알림도 이어서 보냄', JSON.stringify(e));
+  ok(/#tab=notes&n=/.test(calls[calls.length - 1].url), '채팅 알림 주소에 채팅 id(같은 알림인지 보기)', calls[calls.length - 1].url);
+  await pg.evaluate(D => eval(D).pushHold.forceOnline(false), D);
 
   // 5) 상대가 앱을 보고 있어 미뤘다가 내가 앱을 내릴 때 보냄
   await pg.evaluate(D => eval(D).pushHold.forceOnline(true), D);

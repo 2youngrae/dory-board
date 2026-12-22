@@ -2528,7 +2528,7 @@ function runPhase16() {
   var m3 = app().pushMessageFor('notes', { id: 'm3', text: '  오늘 고마웠어  ' });
   eq('v1.8.9: 채팅 알림 제목', m3.title, '💬 ' + who + ' · 새 채팅');
   eq('v1.8.9: 쪽지 알림 본문', m3.body, '오늘 고마웠어');
-  eq('v1.8.20: 쪽지 탭 주소', m3.url, './#tab=notes');
+  eq('v1.8.20: 쪽지 탭 주소(v1.9.48: 채팅 id도)', m3.url, './#tab=notes&n=m3');
   var m3b = app().pushMessageFor('notes', { id: 'm3b', text: '', photo: __PHOTO_DATA });
   eq('v1.8.9: 사진만 있는 쪽지도 알림', m3b.body, '📷 사진');
 
@@ -2564,7 +2564,7 @@ function checkPhase16b() {
     return { ok: !!last && last.photo === __PHOTO_DATA, info: JSON.stringify(last && (last.photo || '').slice(0, 30)) };
   });
   t('v1.8.20: 사진 쪽지도 쪽지 탭 주소', function () {
-    return { ok: !!last && last.url === './#tab=notes', info: JSON.stringify(last && last.url) };
+    return { ok: !!last && /^\.\/#tab=notes&n=\w+$/.test(last.url), info: JSON.stringify(last && last.url) };
   });
   t('v1.8.9: 사진 data URL은 payload에 그대로(서버가 image로 변환)', function () {
     return { ok: !!last && String(last.title).indexOf('새 채팅') >= 0 && String(last.body).indexOf('사진 쪽지') >= 0, info: JSON.stringify(last && last.title) };
@@ -4650,7 +4650,7 @@ function checkPhase31e() {
   });
   eq('v1.8.20 알림 주소: id가 없어도 쪽지 탭', app().note.url(''), './#tab=notes');
   eq('v1.8.20 알림 주소: 그 쪽지로', app().note.url('lp1'), './#tab=notes&n=lp1');
-  eq('v1.8.20 알림 주소: 새 쪽지도 쪽지 탭', app().pushMessageFor('notes', { id: 'z1', text: '안녕' }).url, './#tab=notes');
+  eq('v1.8.20 알림 주소: 새 쪽지도 쪽지 탭', app().pushMessageFor('notes', { id: 'z1', text: '안녕' }).url, './#tab=notes&n=z1');
   return __T;
 }
 
