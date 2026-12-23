@@ -26,7 +26,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.9.48';
+  var APP_VERSION = 'v1.9.49';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -364,13 +364,22 @@
     return (list || []).filter(function (x) { return !x.deleted; });
   }
   var toastTimer = null;
-  function toast(msg) {
+  /* v1.9.49: undo를 주면 오른쪽에 '되돌리기'가 붙고 5초 동안 보인다. 그동안은 안내 글이 누름을 받아,
+     살짝 빗나가도 뒤에 있는 체크·버튼이 눌리지 않는다. */
+  function toast(msg, undo) {
     var el = $id('toast');
     if (!el) return;
     el.textContent = msg;
+    el.classList.toggle('has-undo', !!undo);
+    if (undo) {
+      el.appendChild(h('button', {
+        className: 'toast-undo', text: '되돌리기', attrs: { type: 'button' },
+        on: { click: function () { el.classList.remove('show'); undo(); } }
+      }));
+    }
     el.classList.add('show');
     clearTimeout(toastTimer);
-    toastTimer = setTimeout(function () { el.classList.remove('show'); }, 2600);
+    toastTimer = setTimeout(function () { el.classList.remove('show'); }, undo ? 5000 : 2600);
   }
 
   /* ================= 화면 높이 맞추기 (v1.8.18) =================
@@ -390,9 +399,11 @@
     var covered = (Number(root.innerHeight) || 0) - (Number(vv.height) || 0);
     if (covered > VV_KEYBOARD_MIN) {
       el.style.setProperty('--vvh', Math.round(vv.height) + 'px');
+      el.style.setProperty('--kb', Math.round(covered) + 'px'); // v1.9.49: 안내 글(토스트)이 키보드 뒤에 숨지 않게
       return true;
     }
     el.style.removeProperty('--vvh');
+    el.style.removeProperty('--kb');
     return false;
   }
 
@@ -637,6 +648,27 @@
     if (shopRemindCtl) shopRemindCtl.retarget(); // v1.8.88
   }
   var shopRemindCtl = null;
+
+  /* v1.9.49: 옵션을 접어도 고른 값은 그대로 저장된다. 대신 접힌 줄에 무엇을 골랐는지 보여 준다. */
+  function paintShopOptHint() {
+    var hint = document.querySelector('#shopOptToggle .opt-hint'), box = $id('shopOptions');
+    if (!hint || !box) return;
+    var set = [];
+    if (box.hidden) {
+      var at = remindFromInput(val('shopRemind')), rp = C.formatRepeatLabel(shopRepeatValue());
+      if (ui.shopOwner !== '아무나') set.push(ui.shopOwner);
+      if (val('shopMemo').trim()) set.push('메모');
+      if (rp) set.push(rp);
+      if (at) set.push('⏰ ' + fmtRemind(at));
+      if (ui.photos.shopping) set.push('사진');
+    }
+    hint.classList.toggle('on', !!set.length);
+    hint.textContent = set.length ? set.join(' · ') : '담당자 · 메모 · 반복 · 알림 · 사진';
+  }
+  function setShopOwner(owner) {
+    ui.shopOwner = owner;
+    setPressed('#shopOwner [data-owner]', 'data-owner', owner);
+  }
 
   function resetShopRepeatDraft() {
     ui.shopRepeat = { freq: 'none', days: [], day: ui.shopRepeat ? ui.shopRepeat.day : 1 };
@@ -2841,8 +2873,11 @@
   function backOpen(name, close) {
     for (var i = 0; i < backStack.length; i++) if (backStack[i].name === name) return false;
     if (!(root.history && typeof root.history.pushState === 'function')) return false;
-    try { root.history.pushState({ doryBack: name }, ''); } catch (e) { return false; }
-    backStack.push({ name: name, close: close });
+    /* v1.9.49: 다른 창을 막 닫아 history.back()이 아직 도는 중이면(지도 → 수정 창) 그것이 끝난 뒤에 쌓는다.
+       바로 쌓으면 새 칸이 걷혀서, 이 창을 닫을 때 앱 밖으로 나가 버린다. */
+    var wait = backSkip > 0;
+    if (!wait) { try { root.history.pushState({ doryBack: name }, ''); } catch (e) { return false; } }
+    backStack.push({ name: name, close: close, wait: wait });
     return true;
   }
 
@@ -2850,7 +2885,7 @@
   function backClosed(name) {
     for (var i = backStack.length - 1; i >= 0; i--) {
       if (backStack[i].name !== name) continue;
-      backStack.splice(i, 1);
+      if (backStack.splice(i, 1)[0].wait) return true; // 아직 기록에 쌓기 전
       backSkip++;
       try { root.history.back(); } catch (e) { backSkip--; }
       return true;
@@ -2860,9 +2895,20 @@
 
   /* 뒤로 가기: 맨 위 창만 닫는다(그 창의 close는 fromBack=true로 불려 기록을 다시 걷지 않는다). */
   function onBackPop() {
-    if (backSkip > 0) { backSkip--; return false; }
+    // v1.9.49: 창을 연 뒤 탭이 바뀌었으면(알림을 눌러 채팅으로 등) 걷어 낸 기록의 옛 주소가 탭을 되돌리지 않게 한다
+    if (backSkip > 0) {
+      backSkip--;
+      setUrlTab(ui.tab);
+      if (!backSkip) backStack.forEach(function (x) {
+        if (!x.wait) return;
+        x.wait = false;
+        try { root.history.pushState({ doryBack: x.name }, ''); } catch (e) { /* 무시 */ }
+      });
+      return false;
+    }
     var top = backStack.pop();
     if (!top) return false;
+    setUrlTab(ui.tab);
     try { top.close(true); } catch (e) { /* 무시 */ }
     return true;
   }
@@ -5584,6 +5630,17 @@
     return owner === '모고도리' ? 'own-m' : owner === '도리' ? 'own-d' : owner === C.BOTH ? 'own-b' : 'own-any';
   }
 
+  /* v1.9.49: 줄(타일)의 빈 곳·글을 눌러도 ⋯ 처럼 수정 창이 열린다. 안의 버튼(체크·사진·지도)은 제 일을 한다. */
+  function tapToEdit(el, sec, id) {
+    el.classList.add('tap-edit');
+    el.addEventListener('click', function (e) {
+      var t = e && e.target;
+      if (t && t.closest && t.closest('button, a')) return;
+      openEdit(sec, id);
+    });
+    return el;
+  }
+
   function shopCard(it) {
     var mine = C.doneFor(it, cfg.user); // v1.8.89: 내 기준 완료
     var check = h('button', {
@@ -5615,13 +5672,13 @@
       attrs: { type: 'button', 'aria-label': (it.name || '항목') + ' 수정·삭제' },
       on: { click: function () { openEdit('shopping', it.id); } }
     }, [iconSvg('ellipsis')]);
-    return h('div', { className: 'item todo-row ' + ownerClass(it.owner) + (mine ? ' done' : ''), attrs: { 'data-item': it.id } }, [
+    return tapToEdit(h('div', { className: 'item todo-row ' + ownerClass(it.owner) + (mine ? ' done' : ''), attrs: { 'data-item': it.id } }, [
       check,
       photoThumb(it.photo, it.name),
       h('div', { className: 'grow' }, [h('div', { className: 'title', text: it.name }), meta]),
       due,
       more
-    ]);
+    ]), 'shopping', it.id);
   }
 
   var TODO_GROUP_LABEL = { over: '⚠️ 지났어요', today: '📌 오늘', soon: '🗓 다가오는 7일', any: '📝 언제든', later: '⏳ 나중에' };
@@ -5728,11 +5785,20 @@
     markToggled(id); // v1.8.76: 체크 움직임
     if (mineDone) popBurst(itemCheckEl(id)); // v1.8.85: 완료하면 하트가 톡
     if (mineDone) coupleReact('done', cfg.user); // v1.9.6: 도트 캐릭터 폴짝
-    if (it.owner === C.BOTH && mineDone && !it.done) toast('✅ 내 몫 완료 · ' + OTHER[cfg.user] + '님은 아직이에요');
     // v1.8.22: 반복 항목을 완료하면 같은 내용의 다음 회차를 미완료로 만든다.
     // v1.8.86: 한 반복 할 일은 미완료 1개·완료 1개만 남긴다. 완료를 취소하면 만들었던 다음 회차를 거둬들인다.
-    if (it.repeat && !wasDone && it.done) repeatOnDone(it, it.updatedAt);
+    var next = null;
+    if (it.repeat && !wasDone && it.done) next = repeatOnDone(it, it.updatedAt);
     else if (it.repeat && wasDone && !it.done) repeatOnUndo(it, it.updatedAt);
+    // v1.9.49: 무엇이 됐는지 알리고, 잘못 눌렀으면 바로 되돌린다(그사이 상대가 풀었거나 지웠으면 그대로 둔다)
+    if (mineDone) {
+      var nextKey = next ? C.nextRepeatDate(it.repeat, C.todayKey(nowT)) : '';
+      toast(it.owner === C.BOTH && !it.done ? '✅ 내 몫 완료 · ' + OTHER[cfg.user] + '님은 아직이에요'
+        : nextKey ? '🔁 ' + C.formatRepeatLabel(it.repeat) + ' · 다음 회차 ' + C.formatDateKo(nextKey) : '✅ 완료했어요', function () {
+        var x = findItem('shopping', id);
+        if (x && !x.deleted && C.doneFor(x, cfg.user)) toggleShopping(id);
+      });
+    }
     commit();
   }
 
@@ -5764,8 +5830,6 @@
     }
     it.repeatSpawned = true;
     it.repeatChild = child.id;
-    var nextKey = C.nextRepeatDate(it.repeat, C.todayKey(now));
-    if (nextKey) toast('🔁 ' + C.formatRepeatLabel(it.repeat) + ' · 다음 회차 ' + C.formatDateKo(nextKey));
     return child;
   }
 
@@ -5886,13 +5950,13 @@
     }, [iconSvg('ellipsis')]);
     var photo = it.photo ? photoThumb(it.photo, it.title) : null;
     if (photo && photo.className) photo.className += ' tile-photo';
-    return h('div', { className: 'item plan-tile' + (it.done ? ' done' : '') + (photo ? ' has-photo' : ''), attrs: { 'data-item': it.id } }, [
+    return tapToEdit(h('div', { className: 'item plan-tile' + (it.done ? ' done' : '') + (photo ? ' has-photo' : ''), attrs: { 'data-item': it.id } }, [
       photo,
       h('div', { className: 'tile-top' }, [check, more]),
       h('div', { className: 'title', text: it.title }),
       memo ? h('div', { className: 'memo-line', text: memo }) : null,
       meta.childNodes && meta.childNodes.length ? meta : null
-    ]);
+    ]), 'plans', it.id);
   }
 
   function renderPlans() {
@@ -5955,6 +6019,11 @@
     refreshPlanMap();
   }
 
+  /* v1.9.49: 체크 되돌리기 — 그사이 상대가 풀었거나 지웠으면 그대로 둔다 */
+  function undoDone(sec, id, toggle) {
+    var it = findItem(sec, id);
+    if (it && !it.deleted && it.done) toggle(id);
+  }
   function togglePlan(id) {
     var it = findItem('plans', id);
     if (!it) return;
@@ -5963,6 +6032,7 @@
     markToggled(id); // v1.8.76
     if (it.done) popBurst(itemCheckEl(id)); // v1.8.85
     if (it.done) coupleReact('done', cfg.user); // v1.9.6
+    if (it.done) toast('💕 다녀온 곳으로 옮겼어요', function () { undoDone('plans', id, togglePlan); });
     commit();
   }
 
@@ -5992,6 +6062,20 @@
     return { lunar: lunar, leap: lunar && !!(pb && pb.getAttribute('aria-pressed') === 'true') };
   }
 
+  /* 그 해에 돌아오는 기념일 날짜(첫 해보다 앞이거나 없으면 '') */
+  function annDayInYear(it, y) {
+    var first = Number(String(it.date || '').slice(0, 4)) || 0;
+    if (!first || (it.yearly ? y < first : y !== first)) return '';
+    try { return C.anniversaryOccurrence(it, y) || ''; } catch (e) { return ''; }
+  }
+  /* v1.9.49: 그날 있는 계획·기념일 이름(달력의 점이 무엇인지 알려 줄 때) */
+  function dayTitles(k) {
+    var y = Number(k.slice(0, 4));
+    return visible(board.plans || []).filter(function (it) { return String(it.when || '').slice(0, 10) === k; })
+      .concat(visible(board.anniversaries || []).filter(function (it) { return annDayInYear(it, y) === k || annDayInYear(it, y - 1) === k; }))
+      .map(function (it) { return it.title; });
+  }
+
   /* 달력 점: 그날 이미 있는 계획(분홍)·기념일(보라) */
   function pickerMarks(today) {
     var m = {};
@@ -6008,10 +6092,7 @@
       if (years[y]) return years[y];
       var set = years[y] = {};
       visible(board.anniversaries || []).forEach(function (it) {
-        var first = Number(String(it.date || '').slice(0, 4)) || 0;
-        if (!first || (it.yearly ? y < first : y !== first)) return;
-        var d = '';
-        try { d = C.anniversaryOccurrence(it, y); } catch (e) { d = ''; }
+        var d = annDayInYear(it, y);
         if (d) set[d] = true;
       });
       return set;
@@ -6184,14 +6265,14 @@
       attrs: { type: 'button', 'aria-label': it.title + ' 수정·삭제' },
       on: { click: function () { openEdit('anniversaries', it.id); } }
     }, [iconSvg('ellipsis')]);
-    return h('div', { className: cls, attrs: { 'data-item': it.id } }, [
+    return tapToEdit(h('div', { className: cls, attrs: { 'data-item': it.id } }, [
       h('div', { className: 'dday', text: d.label }),
       h('div', { className: 'grow' }, [
         h('div', { className: 'title', text: it.title }),
         h('div', { className: 'sub' }, sub)
       ]),
       more
-    ]);
+    ]), 'anniversaries', it.id);
   }
 
   /* ================= 우리 달력 · 하트 (v1.9.43) =================
@@ -6216,7 +6297,7 @@
         if (!dot && by === undefined) return null;
         return { heart: by !== undefined, dot: dot, label: dot ? '일정 있음' : '' };
       },
-      onDay: function (k) { toggleHeart(k); },
+      onDay: tapHeartDay,
       foot: function (vy, vm) {
         var n = heartMonthCount(vy, vm);
         return (n ? '💗 ' + (vm + 1) + '월 하트 ' + n + '개 · ' : '') + '• 점: 그날 계획·기념일';
@@ -6230,6 +6311,13 @@
     // 보이는 달은 그대로 두고 표시만 새로
     Object.keys(opts).forEach(function (k) { annCal.opts[k] = opts[k]; });
     annCal.render();
+  }
+  /* v1.9.49: 누른 날과 결과를 알려 주고(점이 있으면 그날 이름도), 잘못 눌렀으면 되돌린다 */
+  function tapHeartDay(k) {
+    var on = toggleHeart(k), names = dayTitles(k);
+    toast((on ? '💗 ' : '🤍 ') + Number(k.slice(5, 7)) + '월 ' + Number(k.slice(8, 10)) + '일 하트를 ' + (on ? '붙였어요' : '뺐어요')
+      + (names.length ? ' · ' + names[0] + (names.length > 1 ? ' 외 ' + (names.length - 1) + '개' : '') : ''),
+    function () { if ((C.heartDays(board.hearts)[k] !== undefined) === on) toggleHeart(k); });
   }
   function toggleHeart(dateKey) {
     var k = String(dateKey || '').slice(0, 10);
@@ -9220,9 +9308,34 @@
       box.addEventListener(type, function (e) { if (!editState) { e.stopPropagation(); e.preventDefault(); } }, true);
     });
   }
-  function closeEditSheet() {
+  /* v1.9.49: 고친 것이 있는지 — 열었을 때의 값과 지금 값을 견준다 */
+  var EDIT_VALUE_IDS = ['editName', 'editTitle', 'editMemo', 'editWhen', 'editAnnDate', 'editRemind', 'editNoteText'];
+  function editSnapshot() {
+    var s = editState;
+    return JSON.stringify([
+      EDIT_VALUE_IDS.map(val), s.owner, s.remindTo, s.repeatFreq, s.repeatDays, s.repeatDay,
+      s.yearly, s.lunar, s.leap, s.annRemind, s.done, s.place, ui.photos.edit, editPhotos
+    ]);
+  }
+  /* 바깥 누르기·끌어 내리기·Escape·뒤로 가기: 고친 것이 있으면 버릴지 묻는다([취소]는 바로 닫는다). */
+  function askCloseEdit() {
+    var st = editState;
+    if (!st || editSnapshot() === st.before) { closeEditSheet(); return; }
+    if (confirmUI.open) return;
+    showConfirm({
+      danger: true, title: '고친 내용을 버릴까요?', message: '아직 저장하지 않았어요.',
+      confirmText: '버리기', cancelText: '계속 고치기'
+    }).then(function (ok) { if (ok && editState === st) closeEditSheet(); });
+  }
+  function backFromEdit() {
+    if (!confirmUI.open && (!editState || editSnapshot() === editState.before)) { closeEditSheet(true); return; }
+    backOpen('edit', backFromEdit); // 창은 그대로 두므로 걷힌 기록 칸을 다시 쌓는다
+    if (confirmUI.open) closeConfirm(false); else askCloseEdit();
+  }
+  function closeEditSheet(fromBack) {
     var sheet = $id('editSheet'), back = $id('editBackdrop');
     if (!sheet) return;
+    if (fromBack !== true) backClosed('edit');
     if (!sheet.classList.contains('open')) { editState = null; editPhotos = []; return; }
     sheet.classList.remove('open');
     sheet.setAttribute('aria-hidden', 'true');
@@ -9248,7 +9361,9 @@
     editPhotos = (sec === 'notes') ? C.notePhotos(it) : [];
     ui.photos.edit = it.photo || '';
     renderEditBody();
+    editState.before = editSnapshot();
     openEditSheet();
+    backOpen('edit', backFromEdit); // v1.9.49: 뒤로 가기는 수정 창만 닫는다
     return editState;
   }
 
@@ -14496,7 +14611,7 @@
     if (it.done) it.doneAt = Date.now(); else delete it.doneAt;
     it.updatedAt = Date.now();
     commit();
-    if (it.done) { coupleReact('done', cfg.user); toast('했어요! 🎉'); }
+    if (it.done) { coupleReact('done', cfg.user); toast('했어요! 🎉', function () { undoDone('bucket', id, bucketToggle); }); }
   }
   function renderTodayBucket() {
     var items = visible(board.bucket || []);
@@ -15337,18 +15452,21 @@
     });
 
     // 사용자 전환 (설정 > 현재 사용자)
+    function useUser(u) {
+      cfg.user = C.normUser(u);
+      cfg.userManual = true; // 기기 OS 판별보다 직접 고른 값을 우선한다
+      saveCfg();
+      // 이 기기의 알림 구독에도 지금 쓰는 사람을 적어 둔다(개인 알림 대상이 나를 찾을 수 있게).
+      if (push.sub) savePushSubscription(push.sub).then(null, function () { /* 구독이 없으면 그만 */ });
+      // ‘내 담당’ 필터·배지도 지금 사용자를 따라가므로 목록까지 다시 그린다.
+      renderAll();
+      stampMyVersion(); // v1.8.34: 바꾼 역할의 버전도 보드에 남긴다
+    }
     Array.prototype.forEach.call(document.querySelectorAll('[data-user]'), function (btn) {
       btn.addEventListener('click', function () {
-        var u = btn.getAttribute('data-user');
-        cfg.user = C.normUser(u);
-        cfg.userManual = true; // 기기 OS 판별보다 직접 고른 값을 우선한다
-        saveCfg();
-        // 이 기기의 알림 구독에도 지금 쓰는 사람을 적어 둔다(개인 알림 대상이 나를 찾을 수 있게).
-        if (push.sub) savePushSubscription(push.sub).then(null, function () { /* 구독이 없으면 그만 */ });
-        // ‘내 담당’ 필터·배지도 지금 사용자를 따라가므로 목록까지 다시 그린다.
-        renderAll();
-        stampMyVersion(); // v1.8.34: 바꾼 역할의 버전도 보드에 남긴다
-        toast('지금 사용자: ' + cfg.user);
+        var prev = cfg.user;
+        useUser(btn.getAttribute('data-user'));
+        toast('지금 사용자: ' + cfg.user, prev === cfg.user ? null : function () { useUser(prev); });
       });
     });
 
@@ -15398,6 +15516,7 @@
 
     // ↶ 옵션 접기/펴기 (할 일: 담당자·메모·알림·사진)
     bindOptionToggle('shopOptToggle', 'shopOptions', '옵션');
+    if ($id('shopOptToggle')) $id('shopOptToggle').addEventListener('click', paintShopOptHint);
     // 설정 시트 아코디언 (v1.8)
     bindAccordion('syncMoreToggle', 'syncMore', '', '연결 설정 ▴', '연결 설정 ▾');
     bindAccordion('dataMoreToggle', 'dataMore', '', '📦 데이터 백업·초기화 ▴', '📦 데이터 백업·초기화 ▾');
@@ -15485,10 +15604,7 @@
     Array.prototype.forEach.call(document.querySelectorAll('#shopOwner [data-owner]'), function (btn) {
       btn.addEventListener('click', function () {
         if (btn.getAttribute('data-owner') === C.BOTH && !bothAllowed()) return; // v1.8.89
-        ui.shopOwner = btn.getAttribute('data-owner');
-        Array.prototype.forEach.call(document.querySelectorAll('#shopOwner [data-owner]'), function (b) {
-          b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
-        });
+        setShopOwner(btn.getAttribute('data-owner'));
       });
     });
 
@@ -15497,24 +15613,23 @@
       e.preventDefault();
       var nameEl = $id('shopName'), memoEl = $id('shopMemo'), remindEl = $id('shopRemind');
       var name = (nameEl.value || '').trim();
-      if (!name) { nameEl.focus(); return; }
-      // 옵션을 접어 둔 채 추가하면 보이지 않는 담당자에 몰래 지정되지 않도록 ‘아무나’로 담는다.
+      if (!name) { nameEl.focus(); toast('할 일을 적어 주세요'); return; }
       var opts = $id('shopOptions');
       var open = !!(opts && !opts.hidden);
-      var owner = open ? ui.shopOwner : '아무나';
       var data = {
-        name: name, owner: owner, memo: (memoEl.value || '').trim(), done: false,
+        name: name, owner: ui.shopOwner, memo: (memoEl.value || '').trim(), done: false,
         photo: takePendingPhoto('shopping')
       };
       var remindAt = remindFromInput(remindEl && remindEl.value);
       if (remindAt) {
         data.remindAt = remindAt;
-        data.remindTo = open ? ui.shopRemindTo : '모두';
+        data.remindTo = ui.shopRemindTo;
       }
-      // 반복(v1.8.22): 옵션을 접어 두었으면 반복 없음으로 저장한다(보이지 않는 설정이 끼어들지 않게).
-      var repeat = open ? shopRepeatValue() : null;
+      var repeat = shopRepeatValue();
       if (repeat) data.repeat = repeat;
-      addItem('shopping', data);
+      // v1.9.49: 지금 필터에 안 걸리는 것을 넣으면 '전체'로 — 방금 넣은 것이 안 보이지 않게
+      if (!C.filterShopping([data], ui.shopFilter, cfg.user).length) ui.shopFilter = 'all';
+      var added = addItem('shopping', data);
       nameEl.value = '';
       memoEl.value = '';
       if (remindEl) remindEl.value = '';
@@ -15522,9 +15637,13 @@
       if (toRow) toRow.hidden = true;
       if (shopRemindCtl) shopRemindCtl.reset();
       resetShopRepeatDraft();
+      // 담당자는 옵션을 펴 둔 동안만 이어서 쓴다(여러 개를 같은 사람에게). 접어 두었으면 다음 것은 '아무나'부터.
+      if (!open) setShopOwner('아무나');
+      paintShopOptHint();
       nameEl.focus();
       // 예약 알림은 서버가 보낸다: 동기화를 꺼 둔 폰에서는 도착하지 않는다.
       if (remindAt && !syncConfigured()) toast('알림은 ⚙️ 설정의 실시간 동기화를 켜야 도착해요');
+      else toast(C.todoGroup(added, C.todayKey()) === 'later' ? "추가했어요 · 아래 '나중에'에 있어요" : '할 일을 추가했어요');
     });
     $id('shopClearDone').addEventListener('click', clearCompletedShopping);
 
@@ -15558,7 +15677,10 @@
       e.preventDefault();
       var t = $id('planTitle'), when = $id('planWhen'), memo = $id('planMemo');
       var title = (t.value || '').trim();
-      if (!title) { t.focus(); return; }
+      if (!title) { t.focus(); toast('제목을 적어 주세요'); return; }
+      // v1.9.49: '다녀온 곳'에서 추가하면 '전체'로 — 방금 넣은 것이 안 보이지 않게
+      if (ui.planFilter === 'done') ui.planFilter = 'all';
+      var isPast = ui.planFilter === 'all' && !!when.value && when.value < C.todayKey();
       // 지도는 고른 장소(place)로만 연다: 지도 링크를 손으로 적는 칸은 v1.7.1에서 없앴다.
       addItem('plans', { title: title, when: when.value || '', memo: (memo.value || '').trim(), place: mapState.place, done: false, photo: takePendingPhoto('plans') });
       t.value = ''; when.value = ''; memo.value = '';
@@ -15568,7 +15690,7 @@
       $id('planForm').hidden = true;
       $id('planToggle').setAttribute('aria-expanded', 'false');
       $id('planToggle').textContent = '＋ 추가';
-      toast('계획을 추가했어요');
+      toast(isPast ? "추가했어요 · 아래 '지난 데이트'에 있어요" : '계획을 추가했어요');
     });
 
     // 기념일
@@ -15607,8 +15729,8 @@
       e.preventDefault();
       var t = $id('annTitle'), d = $id('annDate');
       var title = (t.value || '').trim();
-      if (!title) { t.focus(); return; }
-      if (!d.value) { d.focus(); return; }
+      if (!title) { t.focus(); toast('기념일 이름을 적어 주세요'); return; }
+      if (!d.value) { d.focus(); toast('날짜를 골라 주세요'); return; }
       var annNew = {
         title: title, date: d.value, yearly: !!ui.annYearly,
         lunar: !!ui.annLunar, leap: !!(ui.annLunar && ui.annLeap)
@@ -15844,7 +15966,7 @@
     // v1.8.99: 시트 머리 [취소] 수정 [저장]
     if ($id('editCancel')) $id('editCancel').addEventListener('click', closeEditSheet);
     if ($id('editSave')) $id('editSave').addEventListener('click', saveEdit);
-    if ($id('editBackdrop')) $id('editBackdrop').addEventListener('click', closeEditSheet);
+    if ($id('editBackdrop')) $id('editBackdrop').addEventListener('click', askCloseEdit);
 
     document.addEventListener('keydown', function (e) {
       // 크게 보기가 떠 있으면 ← → 로 사진을 넘긴다(입력칸에서는 동작하지 않는다).
@@ -15864,7 +15986,7 @@
       // v1.8.31: 미니 수정창이 떠 있으면 Escape는 그것만 닫는다.
       if (noteEditOpen()) { closeNoteEdit(); return; }
       closeLightbox();
-      closeEditSheet();
+      askCloseEdit();
       closeSettings();
       // v1.8.19: 답장 중이면 Escape로 답장만 먼저 그만둔다(입력한 글은 남긴다).
       if (ui.replyTo) cancelReply();

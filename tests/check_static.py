@@ -633,7 +633,7 @@ ok('function showConfirm(' in app, 'v1.8.8: showConfirm 유틸리티')
 ok('function josa(' in app and 'function hasFinalConsonant(' in app, 'v1.8.8: 한국어 조사 자동 판별')
 ok('josa(shown)' in app and 'josa(label)' in app, 'v1.8.8: 삭제 문구에 조사 적용')
 ok('을(를)' not in app and '을(를)' not in html, 'v1.8.8: 을(를) 같은 어색한 표기 없음')
-ok(len(re.findall(r'^\s*showConfirm\(\{$', app, re.M)) == 6, 'v1.8.8: 확인 호출 6곳', len(re.findall(r'^\s*showConfirm\(\{$', app, re.M)))
+ok(len(re.findall(r'^\s*showConfirm\(\{$', app, re.M)) == 7, 'v1.8.8: 확인 호출 7곳(v1.9.49: 고친 내용 버리기)', len(re.findall(r'^\s*showConfirm\(\{$', app, re.M)))
 ok('showConfirm: showConfirm,' in app, 'v1.8.8: 테스트용 _debug 노출')
 ok('root.confirm' not in app and 'window.confirm' not in app and not re.search(r'(?<![\w.])alert\(', app),
    'v1.8.8: 브라우저 기본 confirm/alert 없음')
@@ -1655,7 +1655,7 @@ ok('position: relative;' in _tabbar_css, 'v1.8.18 CSS: 탭바는 흐름 안(posi
 ok('flex: none;' in _tabbar_css, 'v1.8.18 CSS: 탭바는 눌리지 않는 고정 크기 칸')
 ok('position: fixed' not in _tabbar_css, 'v1.8.18 CSS: 탭바에 position: fixed 없음(겹침 원인)')
 ok('padding: 5px 6px calc(5px + var(--sab));' in _tabbar_css, 'v1.8.18 CSS: 탭바 안전 영역 패딩 유지')
-ok('bottom: calc(var(--tabbar-h) + var(--sab) + 16px);' in css, 'v1.8.18 CSS: 토스트는 탭바 위에 그대로')
+ok('bottom: calc(var(--tabbar-h) + var(--sab) + 16px + var(--kb, 0px));' in css, 'v1.8.18 CSS: 토스트는 탭바 위에 그대로')
 # (3) 본문·화면 구조: main이 남은 높이를 다 쓰고, 화면마다 스크롤
 _main_css = css_rule(css, 'main {', 'padding')
 ok('flex: 1 1 auto;' in _main_css and 'min-height: 0;' in _main_css, 'v1.8.18 CSS: main은 남은 높이를 채움')
@@ -2102,7 +2102,7 @@ for _needle, _label in [
     ('function resetShopRepeatDraft() {', '추가 후 초기화'),
     ('function spawnRepeatNext(it, now) {', '다음 회차 만들기(앱)'),
     ('function hasLiveItem(sec, id) {', '이미 있는 회차 확인'),
-    ('if (it.repeat && !wasDone && it.done) repeatOnDone(it, it.updatedAt);', '완료로 바뀔 때만 다음 회차(v1.8.86: repeatOnDone)'),
+    ('if (it.repeat && !wasDone && it.done) next = repeatOnDone(it, it.updatedAt);', '완료로 바뀔 때만 다음 회차(v1.8.86: repeatOnDone)'),
     ('if (hasLiveItem(\'shopping\', child.id)) return null;', '중복 생성 방지'),
     ('function renderEditRepeat() {', '수정 시트 반복 UI'),
     ('function editRepeatValue() {', '수정 시트 반복 값'),
@@ -3654,6 +3654,13 @@ for _name, _blk in zip(('라이트', '다크'), _blocks48):
         _low = min(_cr48(_v[_f], _v[_b]) for _b in _bs)
         ok(_low >= 4.5, f'v1.9.48 글씨 대비 {_name} --{_f}: {_low:.2f} (4.5 이상)')
 ok(not re.search(r'(?<![-\w])color: var\(--(ok|warn|danger)\)', _css48), 'v1.9.48 css: 글자색은 -ink를 쓴다')
+
+# v1.9.49: 사용성 — 되돌리기 · 줄 눌러 수정 · 수정 창 지키기 · 추가 결과 보이기 (동작은 tests/e2e/usability_check.js)
+ok('function toast(msg, undo)' in app and '.toast.show.has-undo { pointer-events: auto; }' in css, 'v1.9.49: 안내 글의 되돌리기')
+ok(app.count('return tapToEdit(h(') == 3, 'v1.9.49 app: 할 일·데이트·기념일 줄을 눌러 수정')
+ok("backOpen('edit', backFromEdit);" in app and "$id('editBackdrop').addEventListener('click', askCloseEdit);" in app, 'v1.9.49 app: 수정 창 뒤로 가기·버릴지 묻기')
+ok(all(f'id="{_f}" novalidate' in html for _f in ('shopForm', 'planForm', 'annForm')), 'v1.9.49 html: 빈 칸 안내는 브라우저 말풍선 대신 앱 안내로')
+ok('var(--kb, 0px)' in css and "setProperty('--kb'" in app, 'v1.9.49: 안내 글이 키보드 뒤에 숨지 않게')
 
 print(f'{len(fails)} failure(s)')
 sys.exit(1 if fails else 0)

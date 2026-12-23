@@ -4884,12 +4884,13 @@ function runPhase33() {
   byId('shopRepeatDay').dispatchEvent({ type: 'change' });
   eq('v1.8.22 반복: 32일 이상은 31일로', app().repeat.draft().day, 31);
 
-  /* 옵션을 접어 두고 추가하면 반복 없음 */
+  /* v1.9.49: 옵션을 접어 두고 추가해도 고른 반복이 그대로 저장된다(접힌 줄에 요약이 보인다). 예전에는 말없이 버렸다. */
   eq('v1.8.22 반복: 옵션 접기', setShopOptions(false), true);
   eq('v1.8.22 반복: 옵션 접힘', byId('shopOptions').hidden, true);
+  has('v1.9.49 반복: 접힌 줄에 요약', byId('shopOptToggle').textContent, '매달 31일');
   byId('shopName').value = '휴지';
   byId('shopForm').dispatchEvent({ type: 'submit' });
-  eq('v1.8.22 반복: 접힌 채 추가하면 반복 없음', repeatJson(shopBy('휴지')[0]), '');
+  eq('v1.9.49 반복: 접힌 채 추가해도 고른 대로', shopBy('휴지')[0].repeat.freq + shopBy('휴지')[0].repeat.day, 'monthly31');
   eq('v1.8.22 반복: 접혀 있어도 초기화', app().repeat.draft().freq, 'none');
   eq('v1.8.22 반복: 옵션 다시 열기', setShopOptions(true), false);
 
@@ -5014,7 +5015,10 @@ function runPhase33() {
   eq('v1.8.22 수정: 배지도 사라짐', cardIn('shopList', '월말 정리').textContent.indexOf('🔁') < 0, true);
 
   /* 반복 없는 항목은 예전처럼 그대로 */
-  var plainCard = cardIn('shopList', '휴지');
+  setShopOptions(false);
+  byId('shopName').value = '치약';
+  byId('shopForm').dispatchEvent({ type: 'submit' });
+  var plainCard = cardIn('shopList', '치약');
   eq('v1.8.22 반복 없음: 배지 없음', plainCard.textContent.indexOf('🔁') < 0, true);
   eq('v1.8.22 반복 없음: 완료해도 다음 회차 없음', (function () {
     var n = app().board().shopping.length;

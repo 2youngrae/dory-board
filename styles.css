@@ -686,6 +686,7 @@ main {
   min-height: 2.125rem;
 }
 .opt-toggle .opt-hint { font-weight: 500; font-size: .6875rem; }
+.opt-toggle .opt-hint.on { color: var(--accent-ink); font-weight: 700; } /* v1.9.49: 접어 둔 채 고른 값 */
 .opt-toggle[aria-expanded="true"] { color: var(--accent-ink); }
 /* 설정 시트 접기 토글(v1.8): 연결 설정 · 데이터 백업·초기화 */
 .acc-toggle {
@@ -1997,7 +1998,7 @@ body.chat-typing.kb-open main { padding-bottom: .5rem; }
 .toast {
   position: fixed;
   left: 50%;
-  bottom: calc(var(--tabbar-h) + var(--sab) + 1rem);
+  bottom: calc(var(--tabbar-h) + var(--sab) + 1rem + var(--kb, 0px)); /* v1.9.49: 키보드가 올라오면 그 위로 */
   transform: translate(-50%, .625rem);
   z-index: 60;
   background: rgba(35, 22, 28, .94);
@@ -2010,10 +2011,27 @@ body.chat-typing.kb-open main { padding-bottom: .5rem; }
   opacity: 0;
   pointer-events: none;
   transition: opacity .18s, transform .18s;
+  width: max-content; /* v1.9.49: 가운데 맞춤 때문에 화면 절반 폭에서 줄이 꺾이던 것 */
   max-width: calc(100vw - 2.5rem);
+  word-break: keep-all;
+  overflow-wrap: anywhere;
   text-align: center;
 }
 .toast.show { opacity: 1; transform: translate(-50%, 0); }
+/* v1.9.49: 안내 글의 '되돌리기' */
+.toast-undo {
+  margin: -.625rem -.625rem -.625rem .25rem;
+  padding: .625rem;
+  min-height: 2.5rem;
+  border: 0;
+  background: transparent;
+  color: #ffb3c0;
+  font: inherit;
+  font-weight: 800;
+  white-space: nowrap;
+}
+.toast.show.has-undo { pointer-events: auto; }
+.tap-edit { cursor: pointer; }
 
 /* ---------- 장소 검색(카카오맵) ---------- */
 .form .row.place-search > input[type="text"],

@@ -54,7 +54,11 @@ const res = []; const ok = (c, n, x) => { res.push(c); console.log((c ? 'ok   ' 
   ok(await pg.evaluate(() => CoupleBoardApp._debug.place.selectedMarker()) === 'p3', '📍로 열면 그 장소');
   await pg.click('[data-map-edit="p3"]'); await sleep(500);
   ok(await pg.isHidden('#planMapWrap') && await pg.evaluate(() => document.getElementById('editSheet').classList.contains('open')), '수정: 지도 닫고 수정 창');
-  await pg.click('#editCancel'); await sleep(300);
+  await pg.goBack(); await sleep(400); // v1.9.49: 지도에서 바로 넘어온 수정 창도 뒤로 가기로 창만 닫힌다
+  ok(pg.url().includes('127.0.0.1') && await pg.evaluate(() => !document.getElementById('editSheet').classList.contains('open') && document.querySelector('.view.active').id === 'view-plans'), '수정 창: 뒤로 가기로 창만 닫힘');
+  await pg.click('#planList [data-item="p3"] .map-link'); await sleep(700); await pg.click('[data-map-edit="p3"]'); await sleep(500);
+  await pg.click('#editCancel'); await sleep(400);
+  ok(pg.url().includes('127.0.0.1') && await pg.isVisible('#planMapToggle'), '수정 창: 취소해도 앱 안에 그대로');
   // 뒤로 가기로 닫기
   await pg.click('#planMapToggle'); await sleep(500);
   await pg.goBack(); await sleep(500);

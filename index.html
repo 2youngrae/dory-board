@@ -15,7 +15,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="도리 보드">
-<link rel="stylesheet" href="styles.css?v=165">
+<link rel="stylesheet" href="styles.css?v=166">
 </head>
 <body>
 <!-- v1.8.76: 아이콘(Lucide, ISC 라이선스 — lucide.dev). 쓰는 것만 넣었다. <svg class="i"><use href="#i-이름"/></svg>로 쓴다. -->
@@ -140,7 +140,7 @@
         <span class="count" id="shopCount"></span>
       </div>
 
-      <form class="form slim" id="shopForm" autocomplete="off">
+      <form class="form slim" id="shopForm" novalidate autocomplete="off">
         <div class="row">
           <textarea id="shopName" class="one-line" rows="1" wrap="off" placeholder="할 일 (예: 분리수거, 택배 부치기)" maxlength="80" aria-label="할 일" required autocomplete="off" enterkeyhint="done"></textarea>
           <button class="btn primary add" type="submit">추가</button>
@@ -237,7 +237,7 @@
         <button type="button" class="btn ghost" id="planMapToggle" aria-expanded="false" aria-controls="planMapWrap"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-map"/></svg>지도</button>
       </div>
 
-      <form class="form" id="planForm" autocomplete="off" hidden>
+      <form class="form" id="planForm" novalidate autocomplete="off" hidden>
         <div class="place-first">
           <div class="row place-search">
             <textarea id="planPlaceQuery" class="one-line" rows="1" wrap="off" placeholder="장소 검색 (예: 성수 카페)" maxlength="60" aria-label="장소 검색어" autocomplete="off" enterkeyhint="search"></textarea>
@@ -292,7 +292,7 @@
 
       <button type="button" class="btn wide ghost" id="annToggle" style="margin-bottom:10px" aria-expanded="false" aria-controls="annForm">＋ 기념일 추가</button>
 
-      <form class="form" id="annForm" autocomplete="off" hidden>
+      <form class="form" id="annForm" novalidate autocomplete="off" hidden>
         <div class="row">
           <textarea id="annTitle" class="one-line" rows="1" wrap="off" placeholder="기념일 이름 (예: 결혼기념일, 생일)" maxlength="80" aria-label="기념일 이름" required autocomplete="off" enterkeyhint="done"></textarea>
         </div>
@@ -678,7 +678,7 @@
             <b>안드로이드(크롬)</b>: ⋮ → <b>앱 설치</b> · <b>홈 화면에 추가</b><br>
             <b>삼성 인터넷</b>: ≡ 메뉴 → <b>현재 페이지 추가</b> → <b>홈 화면</b>
           </p>
-          <p class="note-text">도리 보드 <span id="appVersionNote">v1.9.48</span> · 오프라인에서도 열립니다.</p>
+          <p class="note-text">도리 보드 <span id="appVersionNote">v1.9.49</span> · 오프라인에서도 열립니다.</p>
         </div>
       </div>
 
@@ -688,7 +688,7 @@
         <div class="card">
           <div class="version-line">
             <span class="version-who" id="myVersionLabel">내 버전 (모고도리):</span>
-            <span class="version-val" id="myVersionValue">v1.9.48</span>
+            <span class="version-val" id="myVersionValue">v1.9.49</span>
           </div>
           <div class="version-line">
             <span class="version-who" id="peerVersionLabel">상대 버전 (도리):</span>
@@ -908,11 +908,11 @@
   </div>
 </div>
 
-<script src="core.js?v=165"></script>
-<script src="games.js?v=165"></script>
-<script src="couple.js?v=165"></script>
-<script src="stickers.js?v=165"></script>
-<script src="picker.js?v=165"></script>
-<script src="app.js?v=165"></script>
+<script src="core.js?v=166"></script>
+<script src="games.js?v=166"></script>
+<script src="couple.js?v=166"></script>
+<script src="stickers.js?v=166"></script>
+<script src="picker.js?v=166"></script>
+<script src="app.js?v=166"></script>
 </body>
 </html>
