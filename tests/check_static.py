@@ -3656,11 +3656,19 @@ for _name, _blk in zip(('라이트', '다크'), _blocks48):
 ok(not re.search(r'(?<![-\w])color: var\(--(ok|warn|danger)\)', _css48), 'v1.9.48 css: 글자색은 -ink를 쓴다')
 
 # v1.9.49: 사용성 — 되돌리기 · 줄 눌러 수정 · 수정 창 지키기 · 추가 결과 보이기 (동작은 tests/e2e/usability_check.js)
-ok('function toast(msg, undo)' in app and '.toast.show.has-undo { pointer-events: auto; }' in css, 'v1.9.49: 안내 글의 되돌리기')
+ok('function toast(msg, undo, label)' in app and '.toast.show.has-undo { pointer-events: auto; }' in css, 'v1.9.49: 안내 글의 되돌리기')
 ok(app.count('return tapToEdit(h(') == 3, 'v1.9.49 app: 할 일·데이트·기념일 줄을 눌러 수정')
 ok("backOpen('edit', backFromEdit);" in app and "$id('editBackdrop').addEventListener('click', askCloseEdit);" in app, 'v1.9.49 app: 수정 창 뒤로 가기·버릴지 묻기')
 ok(all(f'id="{_f}" novalidate' in html for _f in ('shopForm', 'planForm', 'annForm')), 'v1.9.49 html: 빈 칸 안내는 브라우저 말풍선 대신 앱 안내로')
 ok('var(--kb, 0px)' in css and "setProperty('--kb'" in app, 'v1.9.49: 안내 글이 키보드 뒤에 숨지 않게')
+
+# v1.9.50: 채팅에서 담기 · 데이트 후기 (동작은 tests/e2e/pick_review_check.js, 문장 규칙은 test_core)
+ok("className: 'msg-act act-todo', text: '할 일로'" in app and "className: 'msg-act act-plan', text: '데이트로'" in app, 'v1.9.50 app: 꾹 누르기 메뉴의 할 일로·데이트로')
+ok("return openEditWith(sec, '', draft, { draft: draft });" in app and 'added = addItem(sec, patch);' in app, 'v1.9.50 app: 담기는 초안 창을 거쳐 저장할 때만')
+_pick = core[core.index('채팅에서 담기 (v1.9.50)'):core.index('/* 완료 안 된 계획을 보기 좋은 순서로')]
+ok('fetch(' not in _pick and 'http://' not in _pick and '(?<' not in _pick, 'v1.9.50 core: 문장 정리는 폰 안에서만 · 예전 사파리가 모르는 정규식 없음')
+ok("openReview(id, true);" in app and 'data-pfilter="again"' in html and 'data-mfilter="again"' in html, 'v1.9.50: 다녀왔어요 → 후기, 또 갈 곳 칩(목록·지도)')
+ok("mergeReview(prev.review, item.review)" in core and 'if (rv) it.review = rv;' in core, 'v1.9.50 core: 후기는 사람별로 합침')
 
 print(f'{len(fails)} failure(s)')
 sys.exit(1 if fails else 0)

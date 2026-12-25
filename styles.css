@@ -3760,3 +3760,27 @@ html { font-size: calc(16px * var(--fs, 1)); }
 .push-log-list { margin: 0; padding-left: 1.125rem; font-size: .6875rem; line-height: 1.5; color: var(--text); word-break: keep-all; overflow-wrap: anywhere; }
 .push-log-list li.empty { list-style: none; margin-left: -1.125rem; color: var(--muted); }
 .push-log-actions { margin-top: .5rem; display: flex; justify-content: flex-end; }
+
+/* ===== v1.9.50: 채팅에서 담기 · 데이트 후기 ===== */
+.edit-row[hidden], .filter-chips button[hidden] { display: none; }
+.edit-place-name.empty { padding: 0; border: 0; background: none; text-align: left; font-size: .875rem; } /* 빈 목록 상자(.empty) 모양이 겹쳐 '장소 없음' 칸이 크게 보이던 것 */
+.map-filter button { padding-inline: .625rem; } /* 칩이 넷이어도 좁은 폰에서 한 줄에 */
+.edit-draft-hint { margin: .25rem 0 0; font-size: .71875rem; color: var(--muted); text-align: center; }
+/* 후기 묻는 창: 다녀온 곳 이름 · 한 줄 소감 · 또 갈래요 */
+.review-title { margin: 0 2px .625rem; font-size: 1.0625rem; font-weight: 800; word-break: keep-all; overflow-wrap: anywhere; }
+.review-undo { border: 0; background: none; color: var(--muted); font: inherit; font-size: .8125rem; font-weight: 600; min-height: 2.75rem; padding: .5rem 1.125rem; cursor: pointer; text-decoration: underline; text-underline-offset: .1875rem; }
+/* 카드의 후기: 이름은 담당 색과 같은 색 */
+.plan-rvs { display: flex; flex-direction: column; gap: .125rem; }
+.plan-rv { margin: 0; font-size: .75rem; font-weight: 400; line-height: 1.4; color: var(--text); word-break: keep-all; overflow-wrap: anywhere; }
+.plan-rv b { font-weight: 800; }
+.plan-rv .rv-again { white-space: nowrap; }
+.plan-rv.own-m b { color: var(--own-m); }
+.plan-rv.own-d b { color: var(--own-d); }
+.review-add { align-self: flex-start; border: 0; background: none; color: var(--accent-ink); font: inherit; font-size: .75rem; font-weight: 700; padding: .25rem 0; min-height: 1.75rem; cursor: pointer; position: relative; }
+.review-add::before { content: ''; position: absolute; inset: -.375rem -.5rem; }
+.memo-line .msg-link, .memo .msg-link { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 2px; }
+/* 담은 뒤 '보기'로 갔을 때 방금 담은 것 */
+.item.flash, .todo-row.flash { animation: item-flash 1.6s ease-out; }
+@keyframes item-flash { 0%, 60% { box-shadow: inset 0 0 0 2px var(--accent-2); } 100% { box-shadow: inset 0 0 0 2px transparent; } }
+@media (prefers-reduced-motion: reduce) { .item.flash, .todo-row.flash { animation: none; } }
+.plan-tile .icon-btn.more::before { right: -.375rem; } /* ⋯의 넓힌 칸이 화면 밖으로 3px 나가 데이트 탭이 옆으로 밀리던 것 */

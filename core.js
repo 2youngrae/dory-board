@@ -1076,6 +1076,8 @@
       var pl = normPlace(raw.place);
       if (pl) it.place = pl;
       it.done = !!raw.done;
+      var rv = normReview(raw.review); // v1.9.50: 사람별 후기(없으면 키를 만들지 않는다)
+      if (rv) it.review = rv;
     } else if (sec === 'anniversaries') {
       it.title = str(raw.title, 80).trim();
       var date = parseDateKey(raw.date);
@@ -1152,6 +1154,7 @@
     if (raw.deleted === true) it.deleted = true;
     // 지운 항목의 사진은 30일 삭제 기록에 남겨 두지 않는다(동기화 용량만 차지).
     if (it.deleted) { delete it.photo; delete it.photos; }
+    if (it.deleted) delete it.review; // v1.9.50
     return it;
   }
 
@@ -1566,6 +1569,11 @@
             var db = mergeDoneBy(prev.doneBy, item.doneBy);
             if (hasDoneBy(db)) { win.doneBy = db; win.done = bothDone(db, win.done); }
           }
+          // v1.9.50: 데이트 후기도 사람별로 합친다(한쪽이 제목을 고치는 사이 적은 후기가 사라지지 않게).
+          if (sec === 'plans' && !win.deleted && (prev.review || item.review)) {
+            var rv = mergeReview(prev.review, item.review);
+            if (rv) win = normItem(sec, Object.assign({}, win, { review: rv }));
+          }
           // v1.9.0: 기념일의 앞으로 날짜 목록은 날짜 칸이 같을 때 더 멀리 적힌 쪽을 남긴다.
           if (sec === 'anniversaries' && sameAnnDate(prev, item) && (prev.annDates || item.annDates)) {
             var lose = win === item ? prev : item;
@@ -1863,15 +1871,268 @@
     });
   }
 
-  /* 데이트 필터: all | todo(갈 곳) | done(다녀온 곳) */
+  /* ---------- 데이트 후기 (v1.9.50) ----------
+     review = { 모고도리: { text: 한 줄 소감, again: 또 갈래요, t: 적은 시각 }, 도리: {…} }
+     - 사람마다 따로 적고 따로 합친다(두 폰에서 거의 동시에 적어도 둘 다 남게). 비운 것도 시각과 함께 남아 되살아나지 않는다.
+     - 아무도 안 적었으면 키를 만들지 않아 예전 저장본·백업과 모양이 같다. */
+  var REVIEW_MAX = 60;
+  function normReview(raw) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+    var out = {}, any = false;
+    USERS.forEach(function (u) {
+      var v = raw[u];
+      if (!v || typeof v !== 'object') return;
+      var t = Math.floor(num(v.t));
+      if (!isFinite(t) || t <= 0 || t > MAX_T) return;
+      out[u] = { text: str(v.text, REVIEW_MAX).trim(), again: v.again === true, t: t };
+      any = true;
+    });
+    return any ? out : null;
+  }
+  function mergeReview(a, b) {
+    var A = normReview(a) || {}, B = normReview(b) || {}, out = {};
+    USERS.forEach(function (u) {
+      var x = A[u], y = B[u];
+      if (!x || !y) { if (x || y) out[u] = x || y; return; }
+      out[u] = y.t > x.t || (y.t === x.t && canonical(y) > canonical(x)) ? y : x;
+    });
+    return normReview(out);
+  }
+  /* 화면에 보일 후기: [{ user, text, again }] — 다녀온 곳에서만, 적은 사람만 */
+  function planReviews(it) {
+    var m = it && it.done ? normReview(it.review) || {} : {};
+    return USERS.filter(function (u) { return m[u] && (m[u].text || m[u].again); })
+      .map(function (u) { return { user: u, text: m[u].text, again: m[u].again }; });
+  }
+  /* 또 갈 곳: 다녀왔고 한 사람이라도 '또 갈래요' */
+  function wantAgain(it) { return planReviews(it).some(function (r) { return r.again; }); }
+
+  /* 데이트 필터: all | todo(갈 곳) | done(다녀온 곳) | again(또 갈 곳, v1.9.50) */
   function filterPlans(list, filter) {
-    var f = (filter === 'todo' || filter === 'done') ? filter : 'all';
+    var f = (filter === 'todo' || filter === 'done' || filter === 'again') ? filter : 'all';
     return (list || []).filter(function (x) {
       if (!x || x.deleted) return false;
       if (f === 'all') return true;
       if (f === 'done') return !!x.done;
+      if (f === 'again') return wantAgain(x);
       return !x.done;
     });
+  }
+
+  /* ================= 채팅에서 담기 (v1.9.50) =================
+     채팅 글에서 할 일·데이트 칸을 미리 채운다. AI나 바깥 서버 없이 폰 안에서 규칙으로만 한다.
+     - 말투는 바꾸지 않는다('~하기'로 고치면 어색하거나 뜻이 빠진다). 날짜·시간·담당만 문장에서 빼내 각자 칸에 넣는다.
+     - 날짜는 채팅을 '보낸 날'이 기준이다('내일' = 보낸 날의 다음 날). '주말'처럼 하루로 정해지지 않으면 비워 둔다.
+     - 결과는 저장 전에 사람이 보고 고치는 초안이다. 그래서 애매하면 건드리지 않는다. */
+  var PICK_DAYS = '일월화수목금토';
+  var PICK_TAIL = '(?:까지는|까지|에는|부터|에|은|는|날)?(?=[\\s,]|$)';
+  var PICK_HEAD = /^(?:자기야|여보야|여보|오빠|도리야|모고도리야|모고야|아 ?맞다|맞다|아|앗|참|근데|그리고|그럼|그러면|혹시|있잖아|저기|우리|내가|나는|난|나)[\s,]+/;
+  var PICK_NOISE = /^(?:아 ?맞다|맞다|아|앗|헐|참|음|오|와|자기야|여보|도리야|모고도리야|고마워|고마웡|땡큐|알겠지|알았지|알았어|오케이|응|엉|네|넵|미안|사랑해|부탁해)$/;
+
+  function pickOneLine(s) { return String(s || '').replace(/\s+/g, ' ').trim(); }
+  /* 끝 글자의 받침이 ㄹ인지(갈·할·볼) */
+  function pickEndsL(s) {
+    var c = s.charCodeAt(s.length - 1) - 0xAC00;
+    return c >= 0 && c <= 11171 && c % 28 === 8;
+  }
+  /* 주소·이모지·ㅋㅋ·~!를 걷어 내고 문장으로 나눈다 */
+  function pickSentences(text) {
+    return String(text || '')
+      .replace(/https?:\/\/\S+/g, '\n')
+      .replace(/(\d)\s*~\s*(\d)/g, '$1-$2') // 7~8시
+      .replace(/[\uD83C-\uDBFF][\uDC00-\uDFFF]|[\u2600-\u27BF\u2B00-\u2BFF\uFE0F\u200D\u20E3\u2661]/g, ' ')
+      .replace(/[\u3131-\u318E]+|[~!^]+|…|\.{2,}|\?+|\.(?=\s|$)/g, '\n') // ㅋㅋ·ㅠㅠ·~·!·?도 문장 끝
+      .split('\n').map(function (x) { return pickOneLine(x).replace(/^[,.\s]+|[,.\s]+$/g, ''); })
+      .filter(function (x) { return !!x && !PICK_NOISE.test(x); });
+  }
+
+  /* 문장 끝을 보고: ask 부탁(~해줘) · me 내가 함(~할게) · we 같이(~하자·~할까) · must 해야 함 */
+  function pickKind(s) {
+    var u = s.replace(/요$/, '');
+    if (/(?:줘|줄래|주라|주셈|주삼|주세|줄 ?수 ?있(?:어|나)|부탁(?:해|할게|드려)?|챙겨|사 ?와|가져 ?와|갖고 ?와|가져 ?가|해 ?놔|(?:하지|잊지|까먹지) ?마)$/.test(u)) return 'ask';
+    if (/줄까$/.test(u)) return 'me';
+    if (/게$/.test(u) && pickEndsL(u.slice(0, -1))) return 'me';
+    if (/[까래]$/.test(u) && pickEndsL(u.slice(0, -1))) return 'we';
+    if (/[가-힣]자$/.test(u) && !/(?:피자|과자|의자|혼자|남자|여자|감자|모자|상자|그림자|각자|액자|탁자|유자|환자|부자)$/.test(u)) return 'we';
+    if (/야 ?(?:돼|되|해|하는데|되는데|지|겠다|겠어|함|됨)$/.test(u)) return 'must';
+    return '';
+  }
+
+  /* 이 문장의 날짜·시간. 빼내도 말이 되는 꼴(끝이 '까지·에' 등)만 글에서 지운다. */
+  function pickWhen(sentence, sentAt) {
+    var base = todayKey(sentAt), bp = parseDateKey(base);
+    var out = { text: sentence, day: '', time: '' };
+    if (!bp || /매주|매달|매월|매일|마다/.test(sentence)) return out; // 되풀이되는 일은 하루로 정하지 않는다
+    var t = ' ' + sentence + ' ';
+    function take(core, use) {
+      var m = new RegExp('(^|[\\s,(])' + core).exec(t);
+      if (!m || /(?:지난|저번) ?(?:주|달)? ?$/.test(t.slice(0, m.index + m[1].length))) return false;
+      if (!use(m.slice(2))) return false;
+      var from = m.index + m[1].length, rest = t.slice(from + m[0].length - m[1].length);
+      var tail = new RegExp('^' + PICK_TAIL).exec(rest);
+      if (tail) t = t.slice(0, from) + ' ' + rest.slice(tail[0].length);
+      return true;
+    }
+    function monthDay(mo, d) {
+      var y = bp.y, k = y + '-' + pad2(mo) + '-' + pad2(d);
+      if (parseDateKey(k) && k < base) k = (y + 1) + '-' + pad2(mo) + '-' + pad2(d);
+      if (!parseDateKey(k)) return false;
+      out.day = k;
+      return true;
+    }
+    var WD = '(?: ?(?:\\([' + PICK_DAYS + ']\\)|[' + PICK_DAYS + '](?:요일|욜)))?';
+    take('(\\d{1,2})일 ?(?:뒤|후)', function (g) { out.day = addDaysKey(base, +g[0]); return true; })
+      || take('(이번|다음|담) ?달 ?(\\d{1,2})일' + WD, function (g) {
+        var next = g[0] !== '이번', k = (next && bp.m === 12 ? bp.y + 1 : bp.y) + '-' + pad2(next ? bp.m % 12 + 1 : bp.m) + '-' + pad2(+g[1]);
+        if (!parseDateKey(k) || k < base) return false;
+        out.day = k;
+        return true;
+      })
+      || take('(\\d{1,2})월 ?(\\d{1,2})일' + WD, function (g) { return monthDay(+g[0], +g[1]); })
+      || take('(\\d{1,2})/(\\d{1,2})(?![\\d/])' + WD, function (g) { return monthDay(+g[0], +g[1]); })
+      || take('(\\d{1,2})일(?=까지|에(?! ?한)|날| ?\\([' + PICK_DAYS + ']\\)| ?[' + PICK_DAYS + ']요일)' + WD, function (g) {
+        var mo = bp.m, d = +g[0];
+        if (d < bp.d) mo = mo === 12 ? 1 : mo + 1;
+        return monthDay(mo, d);
+      })
+      || take('(다다음 ?주|다음 ?주|담 ?주|이번 ?주|다음|이번)? ?([' + PICK_DAYS + '])(?:요일|욜)', function (g) {
+        var q = (g[0] || '').replace(' ', ''), wd = PICK_DAYS.indexOf(g[1]), now = weekdayOfKey(base), k;
+        if (q && q !== '이번') { // 주는 월요일부터
+          var week = q === '이번주' ? 0 : q === '다다음주' ? 14 : 7;
+          k = addDaysKey(base, week - (now + 6) % 7 + (wd + 6) % 7);
+        } else {
+          k = addDaysKey(base, (wd - now + 7) % 7 || (q ? 0 : 7));
+        }
+        if (k < base) return false; // '이번 주 월요일'이 이미 지났다
+        out.day = k;
+        return true;
+      })
+      || take('(오늘(?!의|따라)|내일모레|낼모레|모레|내일|낼(?=[\\s까])|글피)', function (g) {
+        out.day = addDaysKey(base, { '오늘': 0, '내일': 1, '낼': 1, '글피': 3 }[g[0]] === undefined ? 2 : { '오늘': 0, '내일': 1, '낼': 1, '글피': 3 }[g[0]]);
+        return true;
+      });
+
+    var early = /깨워|일어나|기상|출근|아침/.test(sentence);
+    var PART = '(?:(오전|오후|아침|점심|낮|저녁|밤|새벽)(?:에)? ?)?';
+    var said = out.day;
+    function clock(part, hh, mm) {
+      if (hh > 24 || mm > 59) return false;
+      var sent = new Date(sentAt), nowHM = pad2(sent.getHours()) + ':' + pad2(sent.getMinutes());
+      var day = said || base, h = hh;
+      if (part === '밤' && (h === 12 || h < 5)) { h = h % 12; day = addDaysKey(day, 1); } // 밤 12시 = 다음 날 0시
+      else if (part === '저녁' && h === 12) { h = 0; day = addDaysKey(day, 1); }
+      else if (/오후|저녁|밤|낮|점심/.test(part || '') && h < 12 && !(/낮|점심/.test(part) && h > 9)) h += 12;
+      else if ((part === '오전' || part === '새벽') && h === 12) h = 0;
+      else if (!part && h > 0 && h < 9 && !early) h += 12; // 그냥 '7시'는 저녁
+      if (h === 24) { h = 0; day = addDaysKey(day, 1); }
+      var hm = pad2(h) + ':' + pad2(mm);
+      if (day === base && hm <= nowHM) {
+        if (!part && !early && h < 12 && pad2(h + 12) + ':' + pad2(mm) > nowHM) hm = pad2(h + 12) + ':' + pad2(mm);
+        else if (!said) day = addDaysKey(day, 1); // 밤 11시에 '7시에 깨워줘' = 내일
+      }
+      out.day = day; out.time = hm;
+      return true;
+    }
+    take(PART + '(\\d{1,2})(?: ?- ?\\d{1,2})? ?시(?!간)(?: ?(\\d{1,2}) ?분| ?(반)(?=[\\s에쯤까부은]))?(?: ?(?:쯤|정도|경))?', function (g) {
+      return clock(g[0], +g[1], g[3] ? 30 : +(g[2] || 0));
+    }) || take(PART + '(\\d{1,2}):(\\d{2})(?!\\d)(?: ?(?:쯤|정도|경))?', function (g) { return clock(g[0], +g[1], +g[2]); });
+
+    out.text = pickOneLine(t.replace(/\s+,/g, ','));
+    return out;
+  }
+
+  function pickMain(text, sentAt) {
+    var list = pickSentences(text).map(function (s) {
+      var w = pickWhen(s, sentAt), kind = pickKind(w.text) || pickKind(s);
+      return { raw: s, text: w.text, day: w.day, time: w.time, kind: kind, score: (kind ? 2 : 0) + (w.day ? 1 : 0) };
+    });
+    var best = null;
+    list.forEach(function (x) { if (!best || x.score > best.score) best = x; });
+    return { best: best, list: list };
+  }
+  function pickStripHead(s) {
+    for (var i = 0; i < 3 && PICK_HEAD.test(s); i++) s = s.replace(PICK_HEAD, '');
+    return s;
+  }
+
+  /* 할 일 초안: { name, owner, memo, remind: 'YYYY-MM-DDTHH:MM' 또는 '' } */
+  function chatToTodo(text, author, sentAt, now) {
+    var at = num(sentAt) || Date.now(), nowMs = num(now) || Date.now();
+    var picked = pickMain(text, at), b = picked.best, who = normUser(author);
+    var out = { name: '', owner: '아무나', memo: '', remind: '' };
+    if (!b) return out;
+    var full = pickOneLine(text);
+    out.name = (pickStripHead(b.text) || b.raw).slice(0, 80).trim();
+    // 주소가 있거나, 할 말이 더 있던 글('…가야 돼. 보험증도 챙겨줘')이면 잃는 말이 없게 원래 글을 메모로
+    var more = picked.list.some(function (x) { return x !== b && !!x.kind; });
+    if (more || /https?:\/\//.test(full) || b.text.length > 80) out.memo = full.slice(0, 120).trim();
+    if (b.kind === 'ask') out.owner = who === USERS[0] ? USERS[1] : USERS[0];
+    else if (b.kind === 'me' || /(?:^|\s)내가\s|^(?:나|난|나는)\s/.test(b.raw)) out.owner = who;
+    else if (b.kind === 'we' || /(?:^|\s)(?:우리|같이|둘이)(?=\s|$)/.test(b.raw)) out.owner = BOTH;
+    if (b.day) {
+      var today = todayKey(nowMs), hm = new Date(nowMs), nowHM = pad2(hm.getHours()) + ':' + pad2(hm.getMinutes());
+      var time = b.time || (b.day === today && nowHM >= '09:00' ? '18:00' : '09:00'); // 시간이 없으면 아침 9시, 오늘 것인데 지났으면 저녁 6시
+      if (b.day > today || (b.day === today && time > nowHM)) out.remind = b.day + 'T' + time;
+      else if (b.day === today) out.name = (pickStripHead(b.raw) || b.raw).slice(0, 80).trim(); // 오늘 것인데 시각이 지났다: '오늘'을 이름에 남긴다
+    }
+    return out;
+  }
+
+  /* 링크 미리보기 제목에서 사이트 이름을 뗀다('어니언 성수 | 카카오맵' → '어니언 성수'). 사이트 이름뿐이면 '' */
+  function pickLinkTitle(v) {
+    var SITE = '(?:카카오 ?맵|카카오 ?지도|네이버 ?(?:지도|플레이스|블로그|예약|카페)?|Naver Map|NAVER|Instagram|인스타그램|YouTube|Google Maps|망고플레이트|캐치테이블)';
+    var s = pickOneLine(v).replace(new RegExp('\\s*[|:·\\-–—]\\s*' + SITE + '\\s*$', 'i'), '').trim();
+    return new RegExp('^' + SITE + '(?: 동영상)?$', 'i').test(s) ? '' : s.slice(0, 80).trim();
+  }
+
+  /* 데이트 제목: '~에 가자'를 떼고 장소·할 것만 남긴다 */
+  function pickPlanTitle(s) {
+    var u = pickOneLine(s.replace(/요$/, '').replace(/까 ?말까$/, '까').replace(/(^|\s)(?:(?:이번|다음) ?주말(?:에|엔)?|주말(?:에|엔)|(?:다음|이번|담) ?주(?:에|엔)?|나중에|언젠가|조만간|다음에|이번에는?|이번엔)(?=\s)/g, ' '));
+    var ADV = '(?:(?:한 ?번|꼭|같이|또|다시|진짜|제발|좀|언제)\\s+)*';
+    var GO = '가 ?(?:보)?자|가(?=$)|갈까|가 ?볼까|갈래|가 ?볼래|가 ?(?:보)?고 ?싶(?:다|어|은데|네|음)|가야지|가 ?봐야지|가야겠다|가 ?봐야겠다|가면 좋겠다|가 ?보면 좋겠다|가는 ?거 어때|가 ?보는 ?거 어때|어때';
+    var m = new RegExp('^(?:(.*?)\\s)??(?:(\\S+?)러\\s*)?' + ADV + '(?:' + GO + ')$').exec(u);
+    var t = u;
+    if (m) {
+      var eat = m[2] && m[2] !== '놀' && m[2] !== '하'; // '놀러·하러 가자'는 그 앞말만
+      t = pickOneLine((m[1] || '').replace(/(^|\s)같이(?=\s|$)/g, ' ')) + (eat ? ' ' + m[2].replace(/(.)으$/, '$1') + '기' : '');
+      t = pickOneLine(t).replace(new RegExp('(?:\\s+(?:한 ?번|꼭|같이|또|다시|진짜|좀|언제))+$'), '');
+      if (!eat) t = t.replace(/([가-힣A-Za-z0-9])(?:으로|에)$/, '$1');
+    } else if (pickKind(u) === 'we') {
+      if (/자$/.test(u)) t = u.slice(0, -1) + '기';
+      else {
+        var st = u.slice(0, -1); // '까·래' 앞
+        t = /(?:만들|놀)$/.test(st) ? st + '기'
+          : /[가-힣]을$/.test(st) ? st.slice(0, -1) + '기'
+          : st.slice(0, -1) + String.fromCharCode(st.charCodeAt(st.length - 1) - 8) + '기';
+      }
+    } else {
+      t = u.replace(/고 ?싶(?:다|어|은데|네|음)$/, '기').replace(/만나$/, '만나기');
+    }
+    t = pickOneLine(t);
+    if (/^(?:보|만나)기$/.test(t)) return '만나기';
+    return /^(?:여기|거기|저기|이거|요기|이곳)(?:도|에|로|는)?$|^가기$/.test(t) ? '' : t;
+  }
+
+  /* 데이트 초안: { title, when, memo } — linkTitle은 그 채팅 링크의 미리보기 제목(있으면) */
+  function chatToPlan(text, sentAt, now, linkTitle) {
+    var at = num(sentAt) || Date.now(), today = todayKey(num(now) || Date.now());
+    var picked = pickMain(text, at), b = picked.best;
+    var out = { title: '', when: '', memo: '' };
+    var link = pickLinkTitle(linkTitle), full = pickOneLine(text);
+    if (b) {
+      out.title = pickPlanTitle(pickStripHead(b.text) || b.raw).slice(0, 80).trim();
+      var day = b.day;
+      // '내일 시간 돼? 영화 보러 가자' — 고른 문장에 날짜가 없으면 다른 문장의 앞날을 쓴다
+      if (!day) picked.list.forEach(function (x) { if (!day && x.day > todayKey(at)) day = x.day; });
+      if (day >= today) out.when = day;
+    }
+    if (link && (!out.title || /^(?:여기|거기|저기|이거|요기|이곳)/.test(out.title))) out.title = link;
+    if (full !== out.title) {
+      var url = (/https?:\/\/\S+/.exec(full) || [''])[0];
+      // 긴 글이라 잘리면 주소가 깨지지 않게 주소를 남기고 글을 줄인다
+      out.memo = full.length > 200 && url && url.length < 190 ? pickOneLine(full.replace(url, ' ')).slice(0, 199 - url.length) + ' ' + url : full.slice(0, 200).trim();
+    }
+    return out;
   }
 
   /* 완료 안 된 계획을 보기 좋은 순서로: 다가오는 날짜 → 지난 날짜 → 날짜 미정 */
@@ -3070,6 +3331,13 @@
     updateItem: updateItem,
     filterShopping: filterShopping,
     filterPlans: filterPlans,
+    chatToTodo: chatToTodo,
+    chatToPlan: chatToPlan,
+    REVIEW_MAX: REVIEW_MAX,
+    normReview: normReview,
+    mergeReview: mergeReview,
+    planReviews: planReviews,
+    wantAgain: wantAgain,
     upcomingPlans: upcomingPlans,
     nearestPlan: nearestPlan,
     nearestAnniversary: nearestAnniversary,

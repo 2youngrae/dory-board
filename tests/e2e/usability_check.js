@@ -92,7 +92,7 @@ const res = []; const ok = (c, n, x) => { res.push(!!c); console.log((c ? 'ok   
 
     // --- 데이트
     await tab('plans'); await pg.tap('#planList [data-item="p1"] .title'); await sleep(350); ok(await sheet(), T('데이트 카드를 눌러 수정')); await pg.tap('#editCancel'); await sleep(350);
-    await pg.tap('#planList [data-item="p1"] .check'); await sleep(350); ok((await toast()).includes('다녀온 곳'), T('다녀옴 안내'), await toast());
+    await pg.tap('#planList [data-item="p1"] .check'); await sleep(400); await pg.tap('#editCancel'); await sleep(350); ok((await toast()).includes('다녀온 곳'), T('다녀옴 안내(v1.9.50: 후기 창을 건너뛴 뒤)'), await toast());
     await undo(); ok(!(await one('plans', 'p1')).done, T('다녀옴 되돌리기'));
     await pg.tap('#planFilter [data-pfilter="done"]'); await pg.tap('#planToggle'); await sleep(250); await pg.tap('#planForm button[type=submit]'); await sleep(250);
     ok((await toast()).includes('제목'), T('빈 제목: 앱 안내'), await toast());

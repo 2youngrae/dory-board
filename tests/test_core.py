@@ -1339,6 +1339,90 @@ check('프로필: 없으면 빈 프로필', run("JSON.stringify(CoupleBoardCore.
 check('프로필: 지운 것은 없는 것으로', run("CoupleBoardCore.profileOf([{ id: 'prof-d', user: '도리', status: 'x', deleted: true }], '도리').status"), '')
 check('프로필: 사진 모아보기에 안 들어감', run("CoupleBoardCore.photoEntries({ profile: [{ id: 'prof-m', user: '모고도리', photo: %s }] }).length" % json.dumps(URL_OK)), 0)
 
+# ---- v1.9.50: 채팅에서 담기 — 문장 정리 (보낸 때: 2026-12-25 금 10:00, 기기 시간대와 상관없음) ----
+run("var AT = new Date(2026, 11, 25, 10, 0).getTime();"
+    "function todo(who, text, at, now) { var r = CoupleBoardCore.chatToTodo(text, who, at || AT, now || at || AT); return r.name + '|' + r.owner + '|' + r.remind + (r.memo ? '|메모' : ''); }"
+    "function plan(text, link, at, now) { var r = CoupleBoardCore.chatToPlan(text, at || AT, now || at || AT, link || ''); return r.title + '|' + r.when; } 0")
+for _who, _text, _want in (
+    ('도리', '내일 세탁소에서 코트 찾아와줘 ㅠㅠ', '세탁소에서 코트 찾아와줘|모고도리|2026-12-26T09:00'),
+    ('도리', '아 맞다 관리비 월요일까지 내야 돼!!', '관리비 내야 돼|아무나|2026-12-28T09:00'),
+    ('도리', '오늘 너무 추웠지ㅠㅠ 감기약 좀 사와줄래?', '감기약 좀 사와줄래|모고도리|'),
+    ('도리', '우리 여행 가기 전에 숙소 예약하자', '여행 가기 전에 숙소 예약하자|둘 다|'),
+    ('모고도리', '내가 이따 택배 부칠게', '이따 택배 부칠게|모고도리|'),
+    ('도리', '12월 30일 오후 3시에 치과 예약 있어', '치과 예약 있어|아무나|2026-12-30T15:00'),
+    ('모고도리', '올 때 우유 좀 사다줘', '올 때 우유 좀 사다줘|도리|'),
+    ('모고도리', '공기청정기 필터 갈아줘', '공기청정기 필터 갈아줘|도리|'),
+    ('도리', '내일 아침 7시에 깨워줘', '깨워줘|모고도리|2026-12-26T07:00'),
+    ('도리', '7시에 깨워줘', '깨워줘|모고도리|2026-12-26T07:00'),
+    ('도리', '7시에 전화해줘', '전화해줘|모고도리|2026-12-25T19:00'),
+    ('도리', '다음 주 수요일 오전 10시 반에 은행 가야 돼', '은행 가야 돼|아무나|2026-12-30T10:30'),
+    ('모고도리', '오늘 저녁 8시까지 서류 보내야 해', '서류 보내야 해|아무나|2026-12-25T20:00'),
+    ('도리', '오늘 관리비 내야 돼', '관리비 내야 돼|아무나|2026-12-25T18:00'),
+    ('도리', '엄마 생신 선물 12월 29일(화)까지 골라줘', '엄마 생신 선물 골라줘|모고도리|2026-12-29T09:00'),
+    ('도리', '콘서트 티켓팅 1/3 20:00', '콘서트 티켓팅|아무나|2027-01-03T20:00'),
+    ('도리', '밤 12시에 전화할게', '전화할게|도리|2026-12-26T00:00'),
+    ('도리', '매주 화요일 분리수거 해야 돼', '매주 화요일 분리수거 해야 돼|아무나|'),
+    ('도리', '3시간 뒤에 전화해줘', '3시간 뒤에 전화해줘|모고도리|'),
+    ('모고도리', '지난주 토요일에 산 거 환불하자', '지난주 토요일에 산 거 환불하자|둘 다|'),
+    ('모고도리', '오늘의 추천 메뉴 봐줘', '오늘의 추천 메뉴 봐줘|도리|'),
+    ('도리', '피자', '피자|아무나|'),
+    ('도리', '주말에 청소하자', '주말에 청소하자|둘 다|'),
+    ('모고도리', 'https://a.com/x 이거 주문해줘', '이거 주문해줘|도리||메모'),
+    ('도리', '내일 병원 가야 돼. 보험증도 챙겨줘', '병원 가야 돼|아무나|2026-12-26T09:00|메모'),
+    ('도리', '자기 전에 가스 확인해', '자기 전에 가스 확인해|아무나|'),
+    ('도리', '3일 뒤에 반납해야 해', '반납해야 해|아무나|2026-12-28T09:00'),
+    ('도리', '다음달 3일 엄마 생신', '엄마 생신|아무나|2027-01-03T09:00'),
+    ('도리', '일요일에 대청소 하자 우리', '대청소 하자 우리|둘 다|2026-12-27T09:00'),
+    ('도리', 'ㅋㅋㅋㅋ', '|아무나|'),
+    ('도리', '', '|아무나|'),
+):
+    check('할 일로: ' + (_text or '빈 글'), run('todo(%s, %s)' % (json.dumps(_who), json.dumps(_text))), _want)
+check("할 일로: '내일'은 보낸 날 기준 — 지난 날짜면 알림 없음", run("todo('도리', '내일 코트 찾아와줘', AT - 5 * 864e5, AT)"), '코트 찾아와줘|모고도리|')
+check("할 일로: 어제 보낸 '내일' = 오늘", run("todo('도리', '내일 저녁 7시에 코트 찾아와줘', AT - 864e5, AT)"), '코트 찾아와줘|모고도리|2026-12-25T19:00')
+check("할 일로: 오늘 것인데 시각이 지났으면 '오늘'을 이름에 남김", run("todo('도리', '오늘 관리비 내야 돼', new Date(2026, 11, 25, 21, 0).getTime())"), '오늘 관리비 내야 돼|아무나|')
+check('할 일로: 이름은 80자까지, 긴 글은 메모에도', run("(function(){ var r = CoupleBoardCore.chatToTodo(new Array(200).join('가 '), '도리', AT, AT); return (r.name.length <= 80) + '|' + (r.memo.length > 100); })()"), 'true|true')
+for _text, _link, _want in (
+    ('다음 주 토요일에 성수 가자', '', '성수|2027-01-02'),
+    ('연남동 새로 생긴 파스타집 가볼까?', '', '연남동 새로 생긴 파스타집|'),
+    ('토요일 7시에 영화 보러 갈까', '', '영화 보기|2026-12-26'),
+    ('주말에 스키장 갈래?', '', '스키장|'),
+    ('여기 가보고 싶다 https://a.com/x', '', '|'),
+    ('여기 가보고 싶다 https://a.com/x', '어니언 성수 | 카카오맵', '어니언 성수|'),
+    ('여기 가보고 싶다 https://a.com/x', '네이버 지도', '|'),
+    ('https://a.com/x', '성수 핫플 - YouTube', '성수 핫플|'),
+    ('담주 금요일 저녁 6시 반에 고기 먹으러 가자 ㅎㅎ', '', '고기 먹기|2027-01-01'),
+    ('1월 3일에 강릉 가자!', '', '강릉|2027-01-03'),
+    ('한강에 놀러 가자', '', '한강|'),
+    ('우리 다음에 제주도 꼭 가자', '', '제주도|'),
+    ('전시회 같이 보러 갈래?', '', '전시회 보기|'),
+    ('이번 주말에 여의도로 벚꽃 보러 가요', '', '여의도로 벚꽃 보기|'),
+    ('내일 시간 돼? 영화 보러 가자', '', '영화 보기|2026-12-26'),
+    ('케이크 만들자', '', '케이크 만들기|'),
+    ('라멘 먹을까', '', '라멘 먹기|'),
+    ('카페 갈까 말까', '', '카페|'),
+    ('홍대 방탈출 하러 가자', '', '홍대 방탈출|'),
+    ('이번엔 바다 보러 가자', '', '바다 보기|'),
+    ('스키장 언제 가?', '', '스키장|'),
+    ('남산타워', '', '남산타워|'),
+    ('거기 또 가자', '', '|'),
+    ('', '', '|'),
+):
+    check('데이트로: ' + (_text or '빈 글') + (' + ' + _link if _link else ''), run('plan(%s, %s)' % (json.dumps(_text), json.dumps(_link))), _want)
+check('데이트로: 메모는 원래 글, 제목과 같으면 비움', run("CoupleBoardCore.chatToPlan('토요일 7시에 영화 보러 갈까', AT, AT, '').memo + '|' + CoupleBoardCore.chatToPlan('남산타워', AT, AT, '').memo"), '토요일 7시에 영화 보러 갈까|')
+check('데이트로: 긴 글이어도 메모의 주소는 온전히', run("(function(){ var m = CoupleBoardCore.chatToPlan(new Array(150).join('가 ') + 'https://a.com/abcdef', AT, AT, '').memo; return (m.length <= 200) + '|' + /https:\/\/a\.com\/abcdef$/.test(m); })()"), 'true|true')
+
+# ---- v1.9.50: 데이트 후기 ----
+run("var RV = function (r, more) { return Object.assign({ id: 'p', title: 'a', done: true, createdAt: 1, updatedAt: 1, review: r }, more); };"
+    "var N1 = function (p) { return CoupleBoardCore.normalizeBoard({ plans: [p] }).plans[0]; }; 0")
+check('후기: 없으면 키 없음', run("['review' in N1({ id: 'p', title: 'a' }), 'review' in N1(RV({})), 'review' in N1(RV('x')), 'review' in N1(RV({ 남: { text: 'x', t: 1 } }))].join()"), 'false,false,false,false')
+check('후기: 60자·모양 정리', run("N1(RV({ '도리': { text: new Array(100).join('가'), again: 'y', t: 5 } })).review['도리'].text.length + '|' + JSON.stringify(N1(RV({ '도리': { text: ' 좋아 ', again: true, t: 5, x: 1 } })).review)"), '60|{"도리":{"text":"좋아","again":true,"t":5}}')
+check('후기: 두 폰에서 따로 적어도 둘 다 남음', run("(function(){ var a = { plans: [RV({ '도리': { text: '맛있어', again: true, t: 5 } }, { updatedAt: 5 })] }, b = { plans: [RV({ '모고도리': { text: '또 가자', again: false, t: 9 } }, { updatedAt: 9 })] }; var f = function (x, y) { var r = CoupleBoardCore.mergeBoards(x, y, 1000).plans[0]; return r.review['도리'].text + '+' + r.review['모고도리'].text; }; return f(a, b) + '|' + f(b, a) + '|' + (JSON.stringify(CoupleBoardCore.mergeBoards(a, b, 1000)) === JSON.stringify(CoupleBoardCore.mergeBoards(b, a, 1000))); })()"), '맛있어+또 가자|맛있어+또 가자|true')
+check('후기: 상대가 제목을 고쳐도(후기 모르는 예전 앱) 남음', run("CoupleBoardCore.mergeBoards({ plans: [RV({ '도리': { text: '맛있어', t: 5 } }, { updatedAt: 5 })] }, { plans: [{ id: 'p', title: '새 제목', done: true, createdAt: 1, updatedAt: 9 }] }, 1000).plans.map(function (p) { return p.title + '|' + p.review['도리'].text; })[0]"), '새 제목|맛있어')
+check('후기: 고친 것·지운 것은 늦은 쪽', run("(function(){ var r = CoupleBoardCore.mergeReview({ '도리': { text: '맛있어', again: true, t: 5 } }, { '도리': { text: '', again: false, t: 9 } }); return r['도리'].text + '|' + r['도리'].again; })()"), '|false')
+check('후기: 화면에는 다녀온 곳에서 적은 사람만', run("[CoupleBoardCore.planReviews(RV({ '도리': { text: '', again: false, t: 1 }, '모고도리': { text: 'x', t: 1 } })).length, CoupleBoardCore.planReviews(RV({ '도리': { text: 'x', t: 1 } }, { done: false })).length].join()"), '1,0')
+check('후기: 또 갈 곳 필터', run("CoupleBoardCore.filterPlans([RV({ '도리': { again: true, t: 1 } }, { id: 'a' }), RV({ '도리': { text: 'x', t: 1 } }, { id: 'b' }), RV({ '도리': { again: true, t: 1 } }, { id: 'c', done: false })], 'again').map(function (p) { return p.id; }).join()"), 'a')
+check('후기: 지운 데이트에는 남기지 않음', run("'review' in N1(RV({ '도리': { text: 'x', t: 1 } }, { deleted: true }))"), False)
+
 print()
 print(f"{len(fails)} failure(s)")
 sys.exit(1 if fails else 0)

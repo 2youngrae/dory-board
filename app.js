@@ -26,7 +26,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.9.49';
+  var APP_VERSION = 'v1.9.50';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -366,14 +366,15 @@
   var toastTimer = null;
   /* v1.9.49: undo를 주면 오른쪽에 '되돌리기'가 붙고 5초 동안 보인다. 그동안은 안내 글이 누름을 받아,
      살짝 빗나가도 뒤에 있는 체크·버튼이 눌리지 않는다. */
-  function toast(msg, undo) {
+  /* undo: 누르면 할 일(단추 글자는 기본 '되돌리기', v1.9.50: label로 바꿀 수 있다) */
+  function toast(msg, undo, label) {
     var el = $id('toast');
     if (!el) return;
     el.textContent = msg;
     el.classList.toggle('has-undo', !!undo);
     if (undo) {
       el.appendChild(h('button', {
-        className: 'toast-undo', text: '되돌리기', attrs: { type: 'button' },
+        className: 'toast-undo', text: label || '되돌리기', attrs: { type: 'button' },
         on: { click: function () { el.classList.remove('show'); undo(); } }
       }));
     }
@@ -3457,6 +3458,7 @@
     done.sort(function (a, b) { return (b.updatedAt || 0) - (a.updatedAt || 0); });
     if (f === 'todo') return open;
     if (f === 'done') return done;
+    if (f === 'again') return C.filterPlans(done, f);
     return open.concat(done);
   }
 
@@ -3465,7 +3467,8 @@
     var all = planPlaceItems();
     var nOpen = all.filter(function (x) { return !x.done; }).length;
     var nDone = all.length - nOpen;
-    var label = { all: '전체', todo: '갈 곳 ' + nOpen, done: '다녀온 곳 ' + nDone };
+    var nAgain = paintAgainChip('#planMapFilter [data-mfilter="again"]', all);
+    var label = { all: '전체', todo: '갈 곳 ' + nOpen, done: '다녀온 곳 ' + nDone, again: '또 갈 곳 ' + nAgain };
     Array.prototype.forEach.call(document.querySelectorAll('#planMapFilter [data-mfilter]'), function (b) {
       var v = b.getAttribute('data-mfilter');
       b.textContent = label[v] || b.textContent;
@@ -3495,14 +3498,14 @@
         : (dateText ? h('span', { text: '🗓️ ' + dateText }) : h('span', { text: '날짜 미정' })),
       memo ? h('span', { className: 'map-card-memo', text: '📝 ' + memo }) : null,
       it.photo ? h('span', { text: '📷 사진' }) : null
-    ];
+    ].concat(C.planReviews(it).map(function (r) { return h('span', { text: '💬 ' + r.user + ': ' + (r.text || '또 갈래요') }); })); // v1.9.50
     return h('div', {
       className: 'map-card' + (entry.done ? ' done' : ''),
       attrs: { 'data-map-card': entry.id, role: 'group', 'aria-label': entry.title }
     }, [
       h('div', { className: 'map-card-top' }, [
         h('strong', { className: 'map-card-name', text: entry.title }),
-        h('span', { className: 'chip' + (entry.done ? ' gray' : ' ok'), text: entry.done ? '다녀온 곳' : '갈 곳' })
+        h('span', { className: 'chip' + (entry.done ? ' gray' : ' ok'), text: !entry.done ? '갈 곳' : C.wantAgain(it) ? '또 갈 곳' : '다녀온 곳' })
       ]),
       h('div', { className: 'map-card-place' }, [iconSvg('map-pin'), place.name + (place.address && place.address !== place.name ? ' · ' + place.address : '')]),
       h('div', { className: 'map-card-meta' }, meta),
@@ -4676,7 +4679,7 @@
     clear(box);
     box.hidden = false;
     box.appendChild(h('div', { className: 'map-card empty' }, [
-      h('strong', { className: 'map-card-name', text: ui.planFilter === 'done' ? '다녀온 곳이 아직 없어요' : '갈 곳이 아직 없어요' }),
+      h('strong', { className: 'map-card-name', text: planEmptyText() }),
       h('div', { className: 'map-card-place', text: '‘전체’로 바꾸면 모두 볼 수 있어요.' })
     ]));
   }
@@ -4712,7 +4715,7 @@
     if (itemId) {
       // 고른 장소가 지금 필터에 가려지면 '전체'로
       var it = findItem('plans', itemId);
-      if (it && ((ui.planFilter === 'todo' && it.done) || (ui.planFilter === 'done' && !it.done))) {
+      if (it && !C.filterPlans([it], ui.planFilter).length) {
         ui.planFilter = 'all';
         renderPlans();
       }
@@ -5655,7 +5658,7 @@
       it.repeat ? h('span', { className: 'sub-repeat' }, [iconSvg('repeat'), C.formatRepeatLabel(it.repeat)]) : null,
       it.remindAt && !mine && it.remindTo && it.remindTo !== '모두' ? h('span', { className: 'sub-to', text: '🔔 ' + it.remindTo }) : null
     ].concat(bothChips(it), [
-      it.memo ? h('span', { className: 'memo', text: it.memo }) : null
+      it.memo ? h('span', { className: 'memo' }, linkifyText(it.memo)) : null // v1.9.50: 링크는 누를 수 있게
     ]).filter(Boolean);
     var meta = subBits.length ? h('div', { className: 'meta' }, subBits) : null;
     var dueTxt = mine ? null : C.todoDueText(it, C.todayKey());
@@ -5941,7 +5944,7 @@
     var check = h('button', {
       className: 'check', text: '✓',
       attrs: { type: 'button', 'aria-pressed': it.done ? 'true' : 'false', 'aria-label': it.title + ' 완료' },
-      on: { click: function () { togglePlan(it.id); } }
+      on: { click: function () { checkPlan(it.id); } }
     });
     var more = h('button', {
       className: 'icon-btn more',
@@ -5950,15 +5953,32 @@
     }, [iconSvg('ellipsis')]);
     var photo = it.photo ? photoThumb(it.photo, it.title) : null;
     if (photo && photo.className) photo.className += ' tile-photo';
+    // v1.9.50: 다녀온 곳 — 두 사람의 한 줄 후기, 내 것이 아직 없으면 남기기
+    var reviews = C.planReviews(it);
+    var iWrote = reviews.some(function (r) { return r.user === cfg.user; });
     return tapToEdit(h('div', { className: 'item plan-tile' + (it.done ? ' done' : '') + (photo ? ' has-photo' : ''), attrs: { 'data-item': it.id } }, [
       photo,
       h('div', { className: 'tile-top' }, [check, more]),
       h('div', { className: 'title', text: it.title }),
-      memo ? h('div', { className: 'memo-line', text: memo }) : null,
-      meta.childNodes && meta.childNodes.length ? meta : null
+      memo ? h('div', { className: 'memo-line' }, linkifyText(memo)) : null, // v1.9.50: 채팅에서 담은 링크를 바로 열 수 있게
+      reviews.length ? h('div', { className: 'plan-rvs' }, reviews.map(reviewLine)) : null,
+      meta.childNodes && meta.childNodes.length ? meta : null,
+      it.done && !iWrote ? h('button', {
+        className: 'review-add', text: '후기 남기기', attrs: { type: 'button', 'aria-label': it.title + ' 후기 남기기' },
+        on: { click: function () { openReview(it.id); } }
+      }) : null
     ]), 'plans', it.id);
   }
 
+  function planEmptyText() {
+    return ui.planFilter === 'done' ? '다녀온 곳이 아직 없어요' : ui.planFilter === 'again' ? '또 갈 곳이 아직 없어요' : '갈 곳이 아직 없어요';
+  }
+  /* v1.9.50: '또 갈 곳' 칩은 '또 갈래요'가 하나라도 있을 때만(고르고 있는 동안은 그대로) */
+  function paintAgainChip(sel, items) {
+    var b = document.querySelector(sel), n = C.filterPlans(items, 'again').length;
+    if (b) b.hidden = !n && ui.planFilter !== 'again';
+    return n;
+  }
   function renderPlans() {
     var box = $id('planList');
     if (!box) return;
@@ -5984,6 +6004,7 @@
     pastOpen.sort(function (a, b) { return key(a) < key(b) ? 1 : (key(a) > key(b) ? -1 : 0); }); // 최근에 지난 것부터
     var count = $id('planCount');
     if (count) count.textContent = upcoming.length ? upcoming.length + '개 예정' : (items.length ? '예정 없음' : '');
+    paintAgainChip('#planFilter [data-pfilter="again"]', items);
     setPressed('#planFilter [data-pfilter]', 'data-pfilter', ui.planFilter);
 
     if (!items.length) {
@@ -5993,12 +6014,12 @@
     }
 
     var later = ui.planFilter === 'all' ? pastOpen.concat(done) : []; // 접힌 묶음(전체에서만)
-    var shown = ui.planFilter === 'done' ? C.filterPlans(done, 'done')
+    var shown = ui.planFilter === 'done' || ui.planFilter === 'again' ? C.filterPlans(done, ui.planFilter)
       : ui.planFilter === 'todo' ? C.filterPlans(upcoming.concat(pastOpen), 'todo')
       : upcoming.slice();
 
     if (!shown.length && !later.length) {
-      box.appendChild(emptyBox(ui.planFilter === 'done' ? '다녀온 곳이 아직 없어요' : '갈 곳이 아직 없어요', '‘전체’로 바꾸면 모두 볼 수 있어요.'));
+      box.appendChild(emptyBox(planEmptyText(), '‘전체’로 바꾸면 모두 볼 수 있어요.'));
       refreshPlanMap();
       return;
     }
@@ -6024,7 +6045,16 @@
     var it = findItem(sec, id);
     if (it && !it.deleted && it.done) toggle(id);
   }
-  function togglePlan(id) {
+  /* v1.9.50: 카드의 체크 — 다녀왔으면 바로 후기를 묻는다(잘못 눌렀으면 그 창의 '아직 안 다녀왔어요') */
+  function checkPlan(id) {
+    togglePlan(id, true);
+    if ($id('toast')) $id('toast').classList.remove('show'); // 떠 있던 안내 글이 후기 칸을 가리지 않게
+    openReview(id, true); // 후기 없이 닫으면 그때 '옮겼어요 · 되돌리기'(closeEditSheet)
+  }
+  function planDoneToast(id) {
+    toast('💕 다녀온 곳으로 옮겼어요', function () { undoDone('plans', id, togglePlan); });
+  }
+  function togglePlan(id, quiet) {
     var it = findItem('plans', id);
     if (!it) return;
     it.done = !it.done;
@@ -6032,7 +6062,7 @@
     markToggled(id); // v1.8.76
     if (it.done) popBurst(itemCheckEl(id)); // v1.8.85
     if (it.done) coupleReact('done', cfg.user); // v1.9.6
-    if (it.done) toast('💕 다녀온 곳으로 옮겼어요', function () { undoDone('plans', id, togglePlan); });
+    if (it.done && quiet !== true) planDoneToast(id);
     commit();
   }
 
@@ -8015,6 +8045,17 @@
             attrs: { type: 'button', 'data-act': 'notice', 'aria-label': noticeIsNote(it.id) ? '공지 내리기' : '채팅방 공지로 올리기' },
             on: { click: function () { noticeFromMenu(it.id); } }
           }),
+          // v1.9.50: 이 채팅을 할 일·데이트로 담기(그림 퀴즈·이모티콘 빼고, 위치는 데이트로만)
+          canPickNote(it, 'shopping') ? h('button', {
+            className: 'msg-act act-todo', text: '할 일로',
+            attrs: { type: 'button', 'data-act': 'todo', 'aria-label': '할 일로 담기' },
+            on: { click: function () { pickFromMenu(it, 'shopping'); } }
+          }) : null,
+          canPickNote(it, 'plans') ? h('button', {
+            className: 'msg-act act-plan', text: '데이트로',
+            attrs: { type: 'button', 'data-act': 'plan', 'aria-label': '데이트로 담기' },
+            on: { click: function () { pickFromMenu(it, 'plans'); } }
+          }) : null,
           (isMyNote(it) && !it.loc && !it.quiz && !it.stk) ? h('button', { // v1.8.94: 위치 쪽지는 글을 고치지 않는다(v1.9.22 그림 퀴즈도)
             className: 'msg-act act-edit', text: '수정', // v1.8.70: 이모지 없이
             attrs: { type: 'button', 'data-act': 'edit', 'aria-label': '수정' },
@@ -8734,9 +8775,13 @@
   /* v1.8.89: '둘 다'는 상대 폰도 이 버전 이상이어야 고를 수 있다.
      예전 앱은 '둘 다'를 몰라 '아무나'로 바꾸고 사람별 완료 기록을 지워 버린다. */
   var BOTH_MIN_VERSION = 'v1.8.89';
-  function bothAllowed() {
+  function peerKnowsBoth() {
     var v = peerVersionNow().text;
-    if (v && C.versionScore(v) >= C.versionScore(BOTH_MIN_VERSION)) return true;
+    return !!v && C.versionScore(v) >= C.versionScore(BOTH_MIN_VERSION);
+  }
+  function bothAllowed() {
+    if (peerKnowsBoth()) return true;
+    var v = peerVersionNow().text;
     toast("'둘 다'는 " + (OTHER[cfg.user] || '상대') + '님 폰도 ' + BOTH_MIN_VERSION + ' 이상이어야 쓸 수 있어요' + (v ? ' (지금 ' + v + ')' : ''));
     return false;
   }
@@ -9053,10 +9098,15 @@
     if (!body || !editState) return;
     clear(body);
     var sec = editState.sec;
-    var it = findItem(sec, editState.id);
+    var it = editState.draft || findItem(sec, editState.id); // v1.9.50: 채팅에서 담는 중이면 아직 보드에 없는 초안
     if (!it) return;
-    var head = $id('h-edit');
-    if (head) head.textContent = '수정'; // v1.8.98: 항목 이름 없이 '수정'만(v1.8.70부터 이모지 없음)
+    var head = $id('h-edit'), cancel = $id('editCancel');
+    // v1.8.98: 항목 이름 없이 '수정'만(v1.8.70부터 이모지 없음)
+    if (head) head.textContent = '수정';
+    if (head && editState.draft) head.textContent = sec === 'shopping' ? '할 일로 담기' : '데이트로 담기';
+    if (head && editState.review) head.textContent = '어땠어요?';
+    if (cancel) cancel.textContent = editState.review ? '건너뛰기' : '취소';
+    if (editState.review) { renderReviewBody(body, it); return; }
 
     if (sec === 'shopping') {
       editState.owner = it.owner;
@@ -9078,7 +9128,7 @@
         editRow('pencil', '', editInput('editMemo', { value: it.memo, maxlength: 120, placeholder: '메모', aria: '메모', cls: 'edit-plain' })),
         editRow('camera', '', editPhotoField())
       ]));
-      body.appendChild(editDeleteBlock());
+      body.appendChild(editState.draft ? draftHint() : editDeleteBlock());
       paintEditShopSums();
     } else if (sec === 'plans') {
       editState.done = !!it.done;
@@ -9122,10 +9172,15 @@
         editRow('pencil', '', editInput('editMemo', { value: it.memo, maxlength: 200, placeholder: '메모', aria: '메모', cls: 'edit-plain' })),
         editRow('camera', '', editPhotoField())
       ]));
-      body.appendChild(editCard([
-        editRow('check', '', h('span', { text: '다녀왔어요' }), { tail: editSwitch('editPlanDone', editState.done, '다녀왔어요', function (on) { editState.done = on; }) })
-      ]));
-      body.appendChild(editDeleteBlock());
+      if (!editState.draft) {
+        var rvRows = reviewRows(it);
+        var showReview = function (on) { rvRows.forEach(function (x) { x.hidden = !on; }); }; // v1.9.50: 다녀온 곳만 후기를 적는다
+        body.appendChild(editCard([
+          editRow('check', '', h('span', { text: '다녀왔어요' }), { tail: editSwitch('editPlanDone', editState.done, '다녀왔어요', function (on) { editState.done = on; showReview(on); }) })
+        ].concat(rvRows)));
+        showReview(editState.done);
+      }
+      body.appendChild(editState.draft ? draftHint() : editDeleteBlock());
     } else if (sec === 'anniversaries') {
       editState.yearly = !!it.yearly;
       editState.lunar = !!it.lunar;
@@ -9309,12 +9364,12 @@
     });
   }
   /* v1.9.49: 고친 것이 있는지 — 열었을 때의 값과 지금 값을 견준다 */
-  var EDIT_VALUE_IDS = ['editName', 'editTitle', 'editMemo', 'editWhen', 'editAnnDate', 'editRemind', 'editNoteText'];
+  var EDIT_VALUE_IDS = ['editName', 'editTitle', 'editMemo', 'editWhen', 'editAnnDate', 'editRemind', 'editNoteText', 'editReviewText'];
   function editSnapshot() {
     var s = editState;
     return JSON.stringify([
       EDIT_VALUE_IDS.map(val), s.owner, s.remindTo, s.repeatFreq, s.repeatDays, s.repeatDay,
-      s.yearly, s.lunar, s.leap, s.annRemind, s.done, s.place, ui.photos.edit, editPhotos
+      s.yearly, s.lunar, s.leap, s.annRemind, s.done, s.again, s.place, ui.photos.edit, editPhotos
     ]);
   }
   /* 바깥 누르기·끌어 내리기·Escape·뒤로 가기: 고친 것이 있으면 버릴지 묻는다([취소]는 바로 닫는다). */
@@ -9337,6 +9392,7 @@
     if (!sheet) return;
     if (fromBack !== true) backClosed('edit');
     if (!sheet.classList.contains('open')) { editState = null; editPhotos = []; return; }
+    if (editState && editState.checked) planDoneToast(editState.id); // v1.9.50: 후기는 건너뛰었다
     sheet.classList.remove('open');
     sheet.setAttribute('aria-hidden', 'true');
     if (back) back.classList.remove('open');
@@ -9350,10 +9406,110 @@
     maybeApplyPendingUpdate();
   }
 
+  /* ---- v1.9.50: 채팅에서 할 일·데이트로 담기 ----
+     꾹 누르기 메뉴의 '할 일로·데이트로' → 내용을 미리 채운 수정 창(초안) → 저장해야 담긴다.
+     문장 정리는 core.js의 chatToTodo·chatToPlan(폰 안에서만). 초안은 보드에 없으니 저장 전에는 상대에게 아무것도 가지 않는다. */
+  function canPickNote(it, sec) {
+    if (!it || it.deleted || it.quiz || it.stk) return false;
+    if (it.loc) return sec === 'plans';
+    return !!String(it.text || '').trim() || C.notePhotos(it).length > 0;
+  }
+  function draftHint() {
+    return h('p', { className: 'edit-meta edit-draft-hint', text: '저장을 눌러야 담겨요. 채팅은 그대로 있어요.' });
+  }
+  function pickFromMenu(it, sec) {
+    if (ui.reactOpen) closeReactPicker();
+    if (!canPickNote(it, sec)) return false;
+    var text = it.loc ? '' : String(it.text || ''), draft;
+    if (sec === 'shopping') {
+      var t = C.chatToTodo(text, it.author, it.createdAt, Date.now());
+      draft = { name: t.name, owner: t.owner === C.BOTH && !peerKnowsBoth() ? '아무나' : t.owner, memo: t.memo, remindAt: remindFromInput(t.remind), remindTo: '모두' };
+    } else {
+      var link = firstLinkOf(text), le = link ? linkEntry(link) : null;
+      var p = C.chatToPlan(text, it.createdAt, Date.now(), le && le.ok ? le.title : '');
+      draft = { title: p.title, when: p.when, memo: p.memo };
+      if (it.loc) {
+        // 이름 없이 보낸 위치('보낸 위치')면 제목은 비워 두고 주소만 장소로
+        var named = it.loc.name && it.loc.name !== '보낸 위치' ? it.loc.name : '';
+        draft.title = named;
+        draft.place = C.normPlace({ name: named || it.loc.addr || '보낸 위치', address: it.loc.addr || '', lat: it.loc.lat, lng: it.loc.lng });
+      }
+    }
+    draft.photo = C.notePhotos(it)[0] || '';
+    return openEditWith(sec, '', draft, { draft: draft });
+  }
+
+  /* 담은 뒤 안내 글의 '보기' — 그 탭으로 가서 방금 담은 것을 잠깐 밝힌다(접힌 묶음에 있으면 펴서) */
+  function showAdded(sec, item) {
+    switchTab(sec);
+    if (sec === 'shopping' && C.todoGroup(item, C.todayKey()) === 'later' && !ui.todoLaterOpen) { ui.todoLaterOpen = true; renderShop(); }
+    var el = document.querySelector('#view-' + sec + ' [data-item="' + item.id + '"]');
+    if (!el) return false;
+    if (el.scrollIntoView) { try { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) { /* 무시 */ } }
+    el.classList.add('flash');
+    setTimeout(function () { el.classList.remove('flash'); }, 1600);
+    return true;
+  }
+
+  /* ---- v1.9.50: 데이트 후기 ----
+     '다녀왔어요'를 체크하면 한 줄 소감과 '또 갈래요'를 묻는다(건너뛰어도 된다). 사람마다 자기 것만 적고 고친다. */
+  function myReview(it) {
+    return (it && it.review && it.review[cfg.user]) || { text: '', again: false, t: 0 };
+  }
+  function reviewRows(it) {
+    var mine = myReview(it), other = OTHER[cfg.user], theirs = (it.review && it.review[other]) || null;
+    editState.again = mine.again;
+    return [
+      editRow('pencil', '', editInput('editReviewText', { value: mine.text, maxlength: C.REVIEW_MAX, placeholder: '한 줄 소감 (안 적어도 돼요)', aria: '한 줄 소감', cls: 'edit-plain' })),
+      editRow('repeat', '', h('span', { text: '또 갈래요' }), { tail: editSwitch('editReviewAgain', mine.again, '또 갈래요', function (on) { editState.again = on; }) }),
+      theirs && (theirs.text || theirs.again) ? editRow('user', '', reviewLine({ user: other, text: theirs.text, again: theirs.again })) : null
+    ].filter(Boolean);
+  }
+  /* '도리 맛있었어 · 또 갈래요' 한 줄 */
+  function reviewLine(r) {
+    return h('p', { className: 'plan-rv ' + ownerClass(r.user), attrs: { 'data-review': r.user } }, [
+      h('b', { text: r.user }), ' ' + r.text + (r.text && r.again ? ' ' : ''),
+      r.again ? h('span', { className: 'rv-again', text: (r.text ? '· ' : '') + '또 갈래요' }) : null
+    ]);
+  }
+  function renderReviewBody(body, it) {
+    body.appendChild(h('p', { className: 'review-title', text: it.title }));
+    body.appendChild(editCard(reviewRows(it)));
+    if (editState.checked) body.appendChild(h('div', { className: 'edit-del-wrap' }, [
+      h('button', {
+        className: 'review-undo', text: '아직 안 다녀왔어요', attrs: { type: 'button', id: 'reviewUndo' },
+        on: { click: function () { var id = editState.id; editState.checked = false; closeEditSheet(); undoDone('plans', id, togglePlan); } }
+      })
+    ]));
+  }
+  /* checked: 방금 체크해서 연 것 — 그때만 '아직 안 다녀왔어요'(되돌리기)를 보인다 */
+  function openReview(id, checked) {
+    var it = findItem('plans', id);
+    return it && it.done ? openEditWith('plans', id, it, { review: true, checked: !!checked }) : null;
+  }
+  /* 내 후기가 바뀌었으면 새 review, 그대로면 null(시각만 바뀌어 상대 폰에 헛소식이 가지 않게) */
+  function reviewPatch(it) {
+    var mine = myReview(it), text = val('editReviewText').trim(), again = !!editState.again;
+    if (text === mine.text && again === mine.again) return null;
+    var out = {};
+    Object.keys(it.review || {}).forEach(function (u) { out[u] = it.review[u]; });
+    out[cfg.user] = { text: text, again: again, t: Date.now() };
+    return out;
+  }
+  function saveReview() {
+    var it = findItem('plans', editState.id), rv = it ? reviewPatch(it) : null;
+    if (rv) { board = C.updateItem(board, 'plans', it.id, { review: rv }, Date.now()); commit(); editState.checked = false; }
+    closeEditSheet();
+    if (rv) toast('후기를 남겼어요');
+  }
+
   function openEdit(sec, id) {
     var it = findItem(sec, id);
-    if (!it) return;
+    return it ? openEditWith(sec, id, it) : undefined;
+  }
+  function openEditWith(sec, id, it, mode) {
     editState = {
+      draft: (mode && mode.draft) || null, review: !!(mode && mode.review), checked: !!(mode && mode.checked), // v1.9.50
       sec: sec, id: id, owner: it.owner || '아무나', remindTo: it.remindTo || '모두',
       yearly: !!it.yearly, lunar: !!it.lunar, leap: !!it.leap,
       place: it.place || null, results: [], seq: 0
@@ -9369,8 +9525,9 @@
 
   function saveEdit() {
     if (!editState) return;
-    var sec = editState.sec, id = editState.id;
-    var it = findItem(sec, id);
+    if (editState.review) { saveReview(); return; }
+    var sec = editState.sec, id = editState.id, draft = editState.draft;
+    var it = draft || findItem(sec, id);
     if (!it) { closeEditSheet(); return; }
     var patch = null;
     if (sec === 'shopping') {
@@ -9390,6 +9547,8 @@
       if (!title) { toast('제목을 적어 주세요'); return; }
       // link는 patch에 넣지 않는다: 예전에 적어 둔 링크는 그대로 남고(데이터 호환), 새 링크는 받지 않는다.
       patch = { title: title, when: val('editWhen'), memo: val('editMemo').trim(), place: editState.place || null, done: !!editState.done }; // v1.8.99: 다녀왔어요
+      var rv = !draft && patch.done ? reviewPatch(it) : null; // v1.9.50
+      if (rv) patch.review = rv;
     } else if (sec === 'anniversaries') {
       var at = val('editTitle').trim();
       var ad = val('editAnnDate');
@@ -9415,12 +9574,21 @@
     } else if (sec === 'shopping' || sec === 'plans') {
       patch.photo = C.safePhoto(ui.photos.edit);
     }
-    board = C.updateItem(board, sec, id, patch, Date.now());
+    var added = null;
+    if (draft) {
+      // v1.9.50: 채팅에서 담기 — 추가 폼과 같은 길(addItem)로 넣어 상대에게도 알림이 간다. 지금 필터에 가려지면 '전체'로.
+      patch.done = false;
+      if (!patch.remindAt) delete patch.remindTo;
+      if (sec === 'shopping' && !C.filterShopping([patch], ui.shopFilter, cfg.user).length) ui.shopFilter = 'all';
+      if (sec === 'plans' && !C.filterPlans([patch], ui.planFilter).length) ui.planFilter = 'all';
+      added = addItem(sec, patch);
+    } else board = C.updateItem(board, sec, id, patch, Date.now());
     ui.photos.edit = '';
     editPhotos = [];
-    commit();
+    if (!added) commit();
     closeEditSheet();
-    toast('수정했어요');
+    if (added) toast(sec === 'shopping' ? '할 일에 담았어요' : '데이트에 담았어요', function () { showAdded(sec, added); }, '보기');
+    else toast('수정했어요');
     if (sec === 'shopping' && patch.remindAt && !syncConfigured()) toast('알림은 ⚙️ 설정의 실시간 동기화를 켜야 도착해요');
     if (sec === 'anniversaries' && patch.remind.days.length && !syncConfigured()) toast('기념일 알림은 ⚙️ 설정의 실시간 동기화를 켜야 도착해요');
   }
@@ -15679,7 +15847,7 @@
       var title = (t.value || '').trim();
       if (!title) { t.focus(); toast('제목을 적어 주세요'); return; }
       // v1.9.49: '다녀온 곳'에서 추가하면 '전체'로 — 방금 넣은 것이 안 보이지 않게
-      if (ui.planFilter === 'done') ui.planFilter = 'all';
+      if (ui.planFilter === 'done' || ui.planFilter === 'again') ui.planFilter = 'all';
       var isPast = ui.planFilter === 'all' && !!when.value && when.value < C.todayKey();
       // 지도는 고른 장소(place)로만 연다: 지도 링크를 손으로 적는 칸은 v1.7.1에서 없앴다.
       addItem('plans', { title: title, when: when.value || '', memo: (memo.value || '').trim(), place: mapState.place, done: false, photo: takePendingPhoto('plans') });
