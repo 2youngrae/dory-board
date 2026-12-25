@@ -224,6 +224,26 @@ grant select, insert, delete on public.push_photos to service_role;
 --
 --  확인: select jobname, schedule, active from cron.job;
 --       select status, return_message, start_time from cron.job_run_details order by start_time desc limit 5;
+--
+-- 7-e) 예약 작업 실행 기록 정리 -------------------------
+--  pg_cron 은 작업이 돌 때마다 cron.job_run_details 에 한 줄씩 남기고 스스로 지우지 않습니다.
+--  매분 도는 dory-todo-reminders 하나로 하루 1,440줄(30일에 약 38MB) → 1년쯤이면 무료 DB 500MB가 찹니다.
+--  매일 한 번 7일 지난 기록만 지웁니다. 보드·채팅·사진과는 상관없는, 언제 돌았는지 적은 기록뿐입니다.
+--  이름이 같은 작업이 있으면 바뀌기만 하므로 두 번 실행해도 됩니다.
+--
+--  지금 크기(읽기만):
+--    select pg_size_pretty(pg_database_size(current_database())) as db_all,
+--           pg_size_pretty(pg_total_relation_size('cron.job_run_details')) as run_log,
+--           (select count(*) from cron.job_run_details) as run_rows,
+--           (select min(start_time) from cron.job_run_details) as oldest;
+--
+-- select cron.schedule('dory-cron-log-cleanup', '23 18 * * *', $cron$   -- 매일 03:23 KST(18:23 UTC)
+--   delete from cron.job_run_details where coalesce(end_time, start_time) < now() - interval '7 days'
+-- $cron$);
+--
+--  확인: select jobname, schedule, active from cron.job;   -- dory-cron-log-cleanup 이 보이면 됨
+--  지운 자리는 새 기록이 다시 쓰므로 표가 더 커지지 않습니다(이미 커진 파일 크기는 그대로일 수 있음).
+
 -- 9) 앱이 쓰는 함수(RPC) — v1.8.14 보안 잠금 ----------------
 --  anon 키는 이제 표에 직접 접근하지 못합니다. 앱의 모든 읽기·쓰기는 아래
 --  SECURITY DEFINER 함수를 지나갑니다(표 소유자 권한으로 실행되어 RLS를 통과).
