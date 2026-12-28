@@ -26,7 +26,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.9.50';
+  var APP_VERSION = 'v1.9.51';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -2878,7 +2878,7 @@
        바로 쌓으면 새 칸이 걷혀서, 이 창을 닫을 때 앱 밖으로 나가 버린다. */
     var wait = backSkip > 0;
     if (!wait) { try { root.history.pushState({ doryBack: name }, ''); } catch (e) { return false; } }
-    backStack.push({ name: name, close: close, wait: wait });
+    backStack.push({ name: name, close: close, wait: wait, len: wait ? 0 : root.history.length });
     return true;
   }
 
@@ -2903,13 +2903,15 @@
       if (!backSkip) backStack.forEach(function (x) {
         if (!x.wait) return;
         x.wait = false;
-        try { root.history.pushState({ doryBack: x.name }, ''); } catch (e) { /* 무시 */ }
+        try { root.history.pushState({ doryBack: x.name }, ''); x.len = root.history.length; } catch (e) { /* 무시 */ }
       });
       return false;
     }
     var top = backStack.pop();
     if (!top) return false;
-    setUrlTab(ui.tab);
+    /* v1.9.51: 창을 연 채 알림을 누르면(주소가 #tab=notes로 바뀜) 그때도 popstate가 온다. 기록이 더 길어졌으면 뒤로 간 것이 아니라
+       새 주소로 들어온 것이므로, 주소를 되돌리지 않고 뒤이어 오는 hashchange가 그 탭을 열게 한다. */
+    if (!(top.len && root.history.length > top.len)) setUrlTab(ui.tab);
     try { top.close(true); } catch (e) { /* 무시 */ }
     return true;
   }
@@ -10115,6 +10117,7 @@
     setAccordion('dataMoreToggle', 'dataMore', false, '📦 데이터 백업·초기화 ▾', '📦 데이터 백업·초기화 ▴');
     renderSettingsVersions();
     renderBackupAge(); // v1.8.93: 마지막 백업
+    renderRecapEntry(); // v1.9.51: 올해 돌아보기 다시 보기
     var inst = $id('installSection'); // v1.8.93: 홈 화면 앱으로 열었으면 설치 안내는 숨긴다
     if (inst) inst.hidden = isStandalone();
     renderStatusCard();
@@ -14528,6 +14531,7 @@
     var t = C.todayKey();
     var hr = new Date().getHours();
     setEditText('todayEmoji', hr >= 6 && hr < 18 ? '☀️' : '🌙');
+    renderTodayRecap(t); // v1.9.51: 올해 돌아보기(12월 20일~1월 7일)
     renderTodayHero(t);
     renderTodayWx();
     renderTodayTwo(t);
@@ -15162,6 +15166,433 @@
     try { cp.today = root.DoryCouple.mount(el, { scale: 3, me: cfg.user, bleed: { l: 0, r: 0, t: 0 } }); } catch (e) { cp.today = null; }
   }
 
+  /* ================= 올해 돌아보기 (v1.9.51) =================
+     쌓인 기록을 전체 화면 카드로 한 장씩 넘겨 본다: 표지 · 채팅 · 데이트 · 사진 · 오늘의 질문 · 같이 해낸 것 · 마지막 장(이미지).
+     - 12월 20일~1월 7일에 오늘 탭 맨 위에 카드가 뜬다(✕로 숨김). 그 뒤에는 설정에서 다시 본다.
+     - 세는 규칙은 core.js(recapStats 등). 기록이 없는 카드는 넣지 않는다.
+     - 폰에는 최근 채팅만 있어서, 그보다 오래된 채팅은 처음 열 때 서버에서 한 번 훑어 '숫자와 사진 주소'만 폰에 남긴다(LS_RECAP).
+       다음에 열면 그 뒤에 늘어난 만큼만 받는다(전송량). 채팅 글은 화면에도, 폰 기록에도 남기지 않는다.
+     - 누가 더 많이 보냈는지 같은 비교는 하지 않는다. 마지막 장 이미지에는 숫자와 도트만 넣는다. */
+  var LS_RECAP = 'couple-board:recap:v1';
+  var LS_RECAP_OFF = 'couple-board:recap-off:v1'; // 숨긴 해
+  var RECAP_PAGE = 200, RECAP_PAGES_MAX = 300;
+  var RECAP_W = 1080, RECAP_H = 1350;
+  var rcp = { open: false, year: 0, i: 0, cards: [], st: null, mem: null, count: { state: '', n: 0 }, run: null, mount: null, blob: null, canvas: null, sent: false, x: 0, y: 0, swipedAt: 0 };
+
+  function recapRoom() { return syncConfigured() ? roomCode() : ''; }
+  function recapSaved(year) {
+    var o = rcp.mem;
+    if (!o) { try { o = JSON.parse(readLS(LS_RECAP) || 'null'); } catch (e) { o = null; } }
+    if (!o || typeof o !== 'object' || o.room !== recapRoom() || o.year !== year) return { room: recapRoom(), year: year, before: 0, tally: null, todos: 0 };
+    return { room: o.room, year: o.year, before: Number(o.before) || 0, tally: o.tally || null, todos: Number(o.todos) || 0 };
+  }
+  /* 폰 저장 공간이 꽉 차 적지 못하면, 앱을 닫을 때까지는 들고 있는다(다 세고도 줄어 보이지 않게) */
+  function recapKeep(o) { rcp.mem = writeLS(LS_RECAP, JSON.stringify(o)) ? null : o; }
+  /* 그 해에 적은 것이 하나라도 있나(없으면 카드도 설정 줄도 없다) */
+  function recapHasAny(year) {
+    var r = C.recapRange(year);
+    return ['notes', 'plans', 'shopping'].some(function (sec) {
+      return (board[sec] || []).some(function (it) { return !it.deleted && it.createdAt >= r.from && it.createdAt < r.to; });
+    });
+  }
+
+  function renderTodayRecap(t) {
+    var box = $id('todayRecap');
+    if (!box) return;
+    var w = C.recapWhen(t);
+    var show = w.season && readLS(LS_RECAP_OFF) !== String(w.year) && recapHasAny(w.year);
+    if (!show) { box.hidden = true; clear(box); return; }
+    if (!box.hidden && box.getAttribute('data-year') === String(w.year)) return;
+    box.setAttribute('data-year', String(w.year));
+    fillBox('todayRecap', [
+      h('button', { className: 'trc-open', attrs: { type: 'button', id: 'todayRecapOpen', 'aria-haspopup': 'dialog' }, on: { click: function () { openRecap(w.year); } } }, [
+        h('span', { className: 'trc-ic', text: '🎞️', attrs: { 'aria-hidden': 'true' } }),
+        h('span', { className: 'trc-t' }, [h('b', { text: '우리의 ' + w.year }), h('small', { text: '한 해 기록을 한 장씩 넘겨 봐요 ›' })])
+      ]),
+      h('button', { className: 'trc-x', text: '✕', attrs: { type: 'button', id: 'todayRecapHide', 'aria-label': '올해 돌아보기 숨기기' }, on: { click: function () {
+        writeLS(LS_RECAP_OFF, String(w.year));
+        renderTodayRecap(C.todayKey());
+        toast('설정에서 다시 볼 수 있어요', function () { writeLS(LS_RECAP_OFF, ''); renderTodayRecap(C.todayKey()); });
+      } } })
+    ]);
+    box.hidden = false;
+  }
+  function renderRecapEntry() {
+    var sec = $id('recapSection');
+    if (!sec) return;
+    var w = C.recapWhen(C.todayKey());
+    sec.hidden = !recapHasAny(w.year);
+    setEditText('recapEntryTitle', '우리의 ' + w.year);
+  }
+
+  /* ---- 세기 ---- */
+  function recapRefresh() {
+    var sv = recapSaved(rcp.year), r = C.recapRange(rcp.year);
+    var t = C.recapTally(sv.tally);
+    C.recapAdd(t, visible(board.notes), Math.max(r.from, sv.before), r.to, {});
+    // 그 뒤에 지운 채팅의 사진은 빼고 보여 준다
+    var gone = {};
+    (board.notes || []).forEach(function (n) { if (n.deleted) gone[n.id] = 1; });
+    t.photos = t.photos.filter(function (p) { return p && !gone[p.id]; });
+    var st = C.recapStats(board, { year: rcp.year, today: C.todayKey(), tally: t, qa: qa.rows });
+    // 비운 할 일은 30일 뒤 기록에서 사라지므로, 세어 둔 수보다 줄지 않게 한다
+    if (st.did.todos > sv.todos) { sv.todos = st.did.todos; recapKeep(sv); }
+    st.did.todos = sv.todos;
+    rcp.st = st;
+    var d = st.did;
+    rcp.cards = ['cover', st.chat.n && 'chat', st.dates.n && 'dates', st.photos.list.length && 'photos', st.qa.n && 'qa',
+      (d.todos || d.bucket.length || d.hearts || d.quiz) && 'did', 'end'].filter(Boolean);
+    return st;
+  }
+  /* 폰에 없는 예전 채팅을 끝까지 훑어 센다. 이미 센 데까지는 다시 받지 않는다. */
+  function recapCount() {
+    if (rcp.run) return rcp.run;
+    var year = rcp.year, room = recapRoom(), sv = recapSaved(year), r = C.recapRange(year);
+    var start = Math.min(C.archiveBefore(board) || 0, r.to), low = Math.max(r.from, sv.before);
+    if (!room || !start || start <= low) { rcp.count = { state: 'ok', n: 0 }; return Promise.resolve(true); }
+    if (isOffline()) { rcp.count = { state: 'fail', n: 0 }; return Promise.resolve(false); }
+    var t = C.recapTally(sv.tally), seen = {}, pages = 0;
+    rcp.count = { state: 'busy', n: 0 };
+    function page(before) {
+      if (++pages > RECAP_PAGES_MAX) throw new Error('too many');
+      return rpcCall(chatOn() ? 'dory_get_notes_before' : 'dory_get_archived_notes', { p_room: room, p_before: before, p_limit: RECAP_PAGE }, 20000).then(function (res) {
+        if (room !== recapRoom() || year !== rcp.year) throw new Error('stale');
+        if (!res || !res.ok || !Array.isArray(res.data)) throw new Error('failed');
+        var raws = [], oldest = before;
+        res.data.forEach(function (x) {
+          if (!x || !x.data || typeof x.data !== 'object') return;
+          raws.push(x.data);
+          var c = Number(x.data.createdAt) || 0;
+          if (c && c < oldest) oldest = c;
+        });
+        C.recapAdd(t, C.normalizeBoard({ notes: raws }).notes, low, start, seen);
+        rcp.count.n = Object.keys(seen).length;
+        setEditText('recapCountN', rcp.count.n.toLocaleString('ko-KR') + '개째');
+        if (res.data.length < RECAP_PAGE || oldest < low || oldest >= before) return true;
+        // 같은 시각에 쓴 채팅이 쪽 사이에서 빠지지 않게 1ms 겹쳐 받는다(같은 id는 한 번만 센다)
+        return page(oldest + 1 < before ? oldest + 1 : oldest);
+      });
+    }
+    var run = Promise.resolve().then(function () { return page(start); }).then(function () {
+      t.photos = t.photos.filter(function (p) { return C.isPhotoUrl(p.u); });
+      sv = recapSaved(year);
+      sv.before = start; sv.tally = t;
+      recapKeep(sv);
+      return true;
+    }).then(null, function () { return false; }).then(function (ok) {
+      if (rcp.run === run) rcp.run = null;
+      if (room !== recapRoom() || year !== rcp.year) return false;
+      rcp.count.state = ok ? 'ok' : 'fail';
+      recapRepaint();
+      return ok;
+    });
+    rcp.run = run;
+    return run;
+  }
+  /* 숫자가 바뀌었을 때: 보던 카드는 그대로 두고 값만 새로 그린다 */
+  function recapRepaint() {
+    if (!rcp.open) return;
+    var key = rcp.cards[rcp.i];
+    recapRefresh();
+    var at = rcp.cards.indexOf(key);
+    rcp.i = at >= 0 ? at : Math.min(rcp.i, rcp.cards.length - 1);
+    paintRecap(true);
+  }
+
+  /* ---- 카드 ---- */
+  function rcNum(n) { return Number(n || 0).toLocaleString('ko-KR'); }
+  function rcBig(n, unit, id) { return h('p', { className: 'rc-big', attrs: { id: id } }, [h('b', { text: rcNum(n) }), unit]); }
+  function rcHead(text) { return h('h3', { className: 'rc-h', text: text }); }
+  function rcText(text, cls) { return h('p', { className: cls || 'rc-p', text: text }); }
+  function rcTogether(st) {
+    if (!st.together) return '';
+    var n = rcNum(st.together.days);
+    return st.asof === C.todayKey() ? '함께한 지 ' + n + '일째' : '이날까지 ' + n + '일을 함께했어요';
+  }
+  var RECAP_CARDS = {
+    cover: function (st) {
+      var c = h('canvas', { className: 'rc-art', attrs: { 'aria-hidden': 'true' } });
+      recapArtFit(c, 'hold', 6);
+      return [
+        rcText(st.span ? '도리보드에 담은 ' + rcNum(st.span) + '일' : '도리보드', 'rc-eyebrow'),
+        h('h3', { className: 'rc-title' }, ['우리의', h('b', { text: String(st.year) })]),
+        c,
+        st.together ? rcText(rcTogether(st), 'rc-lead') : null,
+        rcText('눌러서 넘겨 보세요', 'rc-hint')
+      ];
+    },
+    chat: function (st) {
+      var ch = st.chat, busy = rcp.count.state === 'busy', fail = rcp.count.state === 'fail';
+      if (busy) return [rcHead('주고받은 채팅'), h('p', { className: 'rc-big wait' }, [h('b', { text: '세는 중…' })]),
+        h('p', { className: 'rc-p' }, ['지난 채팅을 훑고 있어요 · ', h('span', { text: rcNum(rcp.count.n) + '개째', attrs: { id: 'recapCountN' } })])];
+      var top = ch.stickers.filter(function (s) { return stickersReady() && root.DoryStickers.has(s.id); })[0];
+      var cv = null;
+      if (top) { cv = h('canvas', { className: 'rc-stk', attrs: { 'aria-hidden': 'true' } }); rcp.mount = root.DoryStickers.mount(cv, top.id); }
+      return [
+        rcHead('주고받은 채팅'), rcBig(ch.n, '개'),
+        fail ? h('p', { className: 'rc-p' }, ['최근 채팅만 센 숫자예요 ', h('button', { className: 'rc-retry', text: '다시 세기', attrs: { type: 'button', id: 'recapRetry' }, on: { click: function () { recapCount(); recapRepaint(); } } })]) : null,
+        ch.day ? h('div', { className: 'rc-box' }, [h('small', { text: '가장 수다스러웠던 날' }), h('b', { text: qaDayLabel(ch.day) }), h('span', { text: rcNum(ch.dayN) + '개' })]) : null,
+        top ? h('div', { className: 'rc-box rc-box-stk' }, [cv, h('div', {}, [h('small', { text: '가장 많이 쓴 이모티콘' }), h('b', { text: stkText(top.id) }), h('span', { text: rcNum(top.n) + '번' })])]) : null
+      ];
+    },
+    dates: function (st) {
+      var d = st.dates, show = d.titles.slice(-8).reverse(), more = d.n - show.length;
+      return [
+        rcHead('함께 다녀온 데이트'), rcBig(d.n, '곳'),
+        h('ul', { className: 'rc-chips' }, show.map(function (x) { return h('li', { text: x }); }).concat(more > 0 ? [h('li', { className: 'more', text: '외 ' + more + '곳' })] : [])),
+        d.best ? h('div', { className: 'rc-box rc-quote' }, [h('small', { text: d.best.title })].concat(d.best.reviews.filter(function (r) { return r.text; }).map(reviewLine))) : null,
+        d.again ? rcText('또 가고 싶은 곳 ' + d.again + '곳', 'rc-lead') : null
+      ];
+    },
+    photos: function (st) {
+      var n = st.photos.list.length, want = n >= 9 ? 9 : n >= 6 ? 6 : n >= 4 ? 4 : n;
+      var grid = h('div', { className: 'rc-photos n' + want, attrs: { role: 'img', 'aria-label': '사진 ' + want + '장' } });
+      C.recapPick(st.photos.list, want).forEach(function (p) {
+        var img = thumbImg(p.u, { alt: '', draggable: 'false' }), left = img.getAttribute('src') === p.u ? 1 : 2;
+        var tile = h('span', {}, [img]);
+        img.addEventListener('error', function () { if (--left <= 0 && tile.parentNode) tile.parentNode.removeChild(tile); }); // 지워진 사진은 칸째 뺀다
+        grid.appendChild(tile);
+      });
+      return [rcHead('함께 남긴 사진'), rcp.count.state === 'busy' ? null : rcBig(st.photos.n, '장'), grid];
+    },
+    qa: function (st) {
+      var l = st.qa.loved;
+      return [
+        rcHead('둘 다 오늘의 질문에 답한 날'), rcBig(st.qa.n, '일'),
+        l ? h('div', { className: 'rc-box rc-qa' }, [
+          h('small', { text: '❤️ 하트를 받은 답 · ' + qaDayLabel(l.day) }),
+          l.q ? h('b', { text: l.q }) : null,
+          h('p', { className: 'plan-rv ' + ownerClass(l.user) }, [h('b', { text: l.user }), ' ' + (l.text.length > 140 ? l.text.slice(0, 140).trim() + '…' : l.text)])
+        ]) : null
+      ];
+    },
+    did: function (st) {
+      var d = st.did;
+      function row(ic, label, n, unit, sub) {
+        return n ? h('li', {}, [h('i', { text: ic, attrs: { 'aria-hidden': 'true' } }), h('span', {}, [label, sub ? h('small', { text: sub }) : null]), h('b', { text: rcNum(n) + unit })]) : null;
+      }
+      var bs = d.bucket.slice(-3).join(' · ') + (d.bucket.length > 3 ? ' 외 ' + (d.bucket.length - 3) + '개' : '');
+      return [rcHead('같이 해낸 것'), h('ul', { className: 'rc-did' }, [
+        row('✅', '끝낸 할 일', d.todos, '개'),
+        row('⭐', '이룬 버킷리스트', d.bucket.length, '개', bs),
+        row('❤️', '달력에 붙인 하트', d.hearts, '개'),
+        row('🎨', '맞힌 그림 퀴즈', d.quiz, '개')
+      ])];
+    },
+    end: function (st) {
+      var busy = rcp.count.state === 'busy';
+      var nums = recapNumbers(st);
+      rcp.canvas = recapDrawImage(st, nums);
+      rcp.blob = null;
+      var cv = rcp.canvas;
+      if (cv && !busy && cv.toBlob) cv.toBlob(function (b) { if (rcp.canvas === cv) rcp.blob = b; }, 'image/png'); // 누르자마자 공유 창이 뜨게 미리 만든다
+      if (cv) { cv.className = 'rc-image'; cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', '우리의 ' + st.year + '. ' + nums.map(function (x) { return x.label + ' ' + x.n + x.unit; }).join(', ')); }
+      return [
+        cv,
+        h('div', { className: 'rc-actions' }, [
+          h('button', { className: 'btn rc-btn', text: busy ? '채팅을 세는 중…' : '이미지로 저장', attrs: { type: 'button', id: 'recapSave', disabled: busy || !cv }, on: { click: recapSave } }),
+          h('button', { className: 'btn primary rc-btn', text: rcp.sent ? '보냈어요 ✓' : '채팅에 보내기', attrs: { type: 'button', id: 'recapSend', disabled: busy || !cv || rcp.sent }, on: { click: recapSend } })
+        ])
+      ];
+    }
+  };
+  /* 마지막 장의 대표 숫자(최대 4개). 채팅을 다 세지 못했으면 채팅·사진 수는 넣지 않는다. */
+  function recapNumbers(st) {
+    var whole = rcp.count.state === 'ok';
+    return [
+      { label: '함께한 날', n: st.together ? st.together.days : 0, unit: '일' },
+      { label: '주고받은 채팅', n: whole ? st.chat.n : 0, unit: '개' },
+      { label: '다녀온 데이트', n: st.dates.n, unit: '곳' },
+      { label: '남긴 사진', n: whole ? st.photos.n : 0, unit: '장' },
+      { label: '함께 답한 질문', n: st.qa.n, unit: '일' },
+      { label: '끝낸 할 일', n: st.did.todos, unit: '개' },
+      { label: '달력에 붙인 하트', n: st.did.hearts, unit: '개' }
+    ].filter(function (x) { return x.n > 0; }).slice(0, 4).map(function (x) { return { label: x.label, n: rcNum(x.n), unit: x.unit }; });
+  }
+
+  /* ---- 그림 ---- */
+  /* 두 사람과 고슴도치를 가운데(cx)·바닥(bottom)에 맞춰 그린다. s = 한 칸 크기 */
+  function recapArtSize(s) { var D = root.DoryCouple, p = Math.max(1, Math.round(s * 0.7)); return { p: p, w: D.GW * 2 * s + s * 2 + 24 * p, h: D.GH * s + s * 2 }; }
+  function recapArt(x, cx, bottom, s, pose) {
+    var D = root.DoryCouple;
+    if (!D) return;
+    var z = recapArtSize(s), left = Math.round(cx - z.w / 2);
+    function put(g, ox, oy, q) {
+      for (var j = 0; j < g.length; j++) for (var i = 0; i < g[j].length; i++) if (g[j][i]) { x.fillStyle = g[j][i]; x.fillRect(ox + i * q, oy + j * q, q, q); }
+    }
+    put(D.paint('모고도리', { pose: pose, holdSide: 1, frame: 0, look: 1 }), left, bottom - D.GH * s, s);
+    put(D.paint('도리', { pose: pose, holdSide: -1, frame: 0, look: -1 }), left + D.GW * s, bottom - D.GH * s, s);
+    var pet = D.paintPet({ pose: 'happy', frame: 0 });
+    put(pet, left + D.GW * 2 * s + s * 2, bottom - pet.length * z.p, z.p);
+  }
+  function recapArtFit(c, pose, s) {
+    if (!root.DoryCouple || !c.getContext) return;
+    var z = recapArtSize(s), x;
+    c.width = z.w; c.height = z.h;
+    x = c.getContext('2d');
+    if (x) recapArt(x, z.w / 2, z.h, s, pose);
+  }
+  function recapRound(x, l, t, w, hh, r) {
+    x.beginPath();
+    x.moveTo(l + r, t); x.arcTo(l + w, t, l + w, t + hh, r); x.arcTo(l + w, t + hh, l, t + hh, r); x.arcTo(l, t + hh, l, t, r); x.arcTo(l, t, l + w, t, r);
+    x.closePath();
+  }
+  function recapDrawImage(st, nums) {
+    var c = h('canvas'), x = c.getContext && c.getContext('2d');
+    if (!x || !x.createLinearGradient) return null;
+    c.width = RECAP_W; c.height = RECAP_H;
+    var F = '-apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Noto Sans CJK KR", sans-serif';
+    var bg = x.createLinearGradient(0, 0, RECAP_W * 0.4, RECAP_H);
+    bg.addColorStop(0, '#ffe3e8'); bg.addColorStop(0.55, '#fff1e2'); bg.addColorStop(1, '#ffe9c9');
+    x.fillStyle = bg; x.fillRect(0, 0, RECAP_W, RECAP_H);
+    x.textAlign = 'center'; x.textBaseline = 'alphabetic';
+    function text(s, cx, y, size, weight, color, max) {
+      do { x.font = weight + ' ' + size + 'px ' + F; size -= 2; } while (max && size > 20 && x.measureText(s).width > max);
+      x.fillStyle = color; x.fillText(s, cx, y);
+    }
+    text('모고도리 ♥ 도리', RECAP_W / 2, 118, 38, '700', '#bf2f49');
+    text('우리의 ' + st.year, RECAP_W / 2, 236, 112, '800', '#2c2226');
+    var tiles = Math.ceil(nums.length / 2), tileH = 220, gap = 28, side = 70;
+    var tilesTop = RECAP_H - 120 - (tiles * tileH + Math.max(0, tiles - 1) * gap);
+    var floor = tilesTop - 44, s = Math.min(12, Math.floor((floor - 290) / 36));
+    x.fillStyle = 'rgba(191, 47, 73, .1)';
+    x.beginPath(); if (x.ellipse) x.ellipse(RECAP_W / 2, floor, 400, 20, 0, 0, Math.PI * 2); x.fill();
+    recapArt(x, RECAP_W / 2, floor, s, 'cheer');
+    nums.forEach(function (n, i) {
+      var alone = i === nums.length - 1 && nums.length % 2 === 1;
+      var w = alone ? RECAP_W - side * 2 : (RECAP_W - side * 2 - gap) / 2;
+      var l = side + (i % 2) * (w + gap), t = tilesTop + Math.floor(i / 2) * (tileH + gap);
+      x.fillStyle = 'rgba(255, 255, 255, .82)'; recapRound(x, l, t, w, tileH, 40); x.fill();
+      text(n.label, l + w / 2, t + 74, 36, '600', '#73666b', w - 40);
+      text(n.n + n.unit, l + w / 2, t + 164, 80, '800', '#bf2f49', w - 40);
+    });
+    text('도리보드' + (st.span ? '에 담은 ' + rcNum(st.span) + '일' : ''), RECAP_W / 2, RECAP_H - 48, 32, '600', '#73666b');
+    return c;
+  }
+  function recapDownload(blob) {
+    var url = URL.createObjectURL(blob), a = h('a', { attrs: { href: url, download: 'dory-' + rcp.year + '.png', rel: 'noopener' } });
+    document.body.appendChild(a);
+    try { a.click(); } catch (e) { /* 아래 정리로 */ }
+    setTimeout(function () { if (a.parentNode) a.parentNode.removeChild(a); URL.revokeObjectURL(url); }, 4000);
+    toast('이미지를 저장했어요');
+  }
+  /* 아이폰은 공유 창의 '이미지 저장'이 사진 앱으로 가는 길이라 그 창을 띄우고, 나머지는 바로 내려받는다 */
+  function recapSave() {
+    var b = rcp.blob, nav = root.navigator || {};
+    if (!b) { toast('이미지를 만드는 중이에요. 잠시 뒤 다시 눌러 주세요'); return false; }
+    var file = null;
+    try { file = new root.File([b], 'dory-' + rcp.year + '.png', { type: 'image/png' }); } catch (e) { file = null; }
+    if (isIos() && file && nav.share && nav.canShare && nav.canShare({ files: [file] })) {
+      nav.share({ files: [file] }).then(null, function (err) { if (!err || err.name !== 'AbortError') recapDownload(b); });
+      return true;
+    }
+    recapDownload(b);
+    return true;
+  }
+  function recapSend() {
+    if (rcp.sent || !rcp.canvas) return false;
+    var url = '';
+    [0.9, 0.75, 0.6].some(function (q) {
+      try { url = C.safePhoto(rcp.canvas.toDataURL('image/jpeg', q)); } catch (e) { url = ''; }
+      return !!url;
+    });
+    if (!url) { toast('이미지를 만들지 못했어요'); return false; }
+    rcp.sent = true;
+    var item = addNoteOptimistic({ author: cfg.user, text: '우리의 ' + rcp.year, photo: url, photos: [url] });
+    if (!noteHasPendingPhoto(item)) rtSendNote(item);
+    outboxQueue(item);
+    var b = $id('recapSend');
+    if (b) { b.textContent = '보냈어요 ✓'; b.disabled = true; }
+    toast('채팅에 보냈어요', function () { closeRecap(); switchTab('notes'); }, '보기');
+    return item;
+  }
+
+  /* ---- 화면 ---- */
+  function paintRecap(still) {
+    var stage = $id('recapStage'), box = $id('recap'), key = rcp.cards[rcp.i];
+    if (!stage || !box || !rcp.st) return;
+    if (rcp.mount) { try { rcp.mount.destroy(); } catch (e) { /* 무시 */ } rcp.mount = null; }
+    box.setAttribute('data-card', key);
+    setEditText('h-recap', '우리의 ' + rcp.year);
+    fillBox('recapBars', rcp.cards.map(function (k, i) { return h('i', { className: i <= rcp.i ? 'on' : '' }); }));
+    setEditText('recapPos', (rcp.i + 1) + ' / ' + rcp.cards.length);
+    var kids = RECAP_CARDS[key](rcp.st).filter(Boolean);
+    clear(stage);
+    stage.appendChild(h('div', { className: 'rc-card rc-c-' + key + (still ? '' : ' in') }, kids));
+    stage.scrollTop = 0;
+    if ($id('recapPrev')) $id('recapPrev').disabled = rcp.i === 0;
+    if ($id('recapNext')) $id('recapNext').disabled = rcp.i === rcp.cards.length - 1;
+  }
+  function recapGo(d) {
+    var to = Math.max(0, Math.min(rcp.cards.length - 1, rcp.i + d));
+    if (!rcp.open || to === rcp.i) return false;
+    rcp.i = to;
+    paintRecap();
+    return true;
+  }
+  function openRecap(year) {
+    var box = $id('recap');
+    if (!box || rcp.open) return false;
+    rcp.open = true;
+    rcp.year = year || C.recapWhen(C.todayKey()).year;
+    rcp.i = 0; rcp.sent = false;
+    recapCount();
+    recapRefresh();
+    paintRecap();
+    box.hidden = false;
+    box.setAttribute('aria-hidden', 'false');
+    document.body.style.overflow = 'hidden';
+    backOpen('recap', closeRecap);
+    qaFetch(true).then(function (ok) { if (ok) recapRepaint(); });
+    var x = $id('recapClose');
+    if (x && x.focus) { try { x.focus({ preventScroll: true }); } catch (e) { /* 무시 */ } }
+    return true;
+  }
+  function closeRecap(fromBack) {
+    var box = $id('recap');
+    if (!rcp.open) return false;
+    if (fromBack !== true) backClosed('recap');
+    rcp.open = false;
+    if (rcp.mount) { try { rcp.mount.destroy(); } catch (e) { /* 무시 */ } rcp.mount = null; }
+    rcp.blob = rcp.canvas = null;
+    if (box) { box.hidden = true; box.setAttribute('aria-hidden', 'true'); clear($id('recapStage')); }
+    document.body.style.overflow = '';
+    maybeApplyPendingUpdate();
+    return true;
+  }
+  function bindRecap() {
+    var box = $id('recap');
+    if (!box) return;
+    if ($id('recapOpen')) $id('recapOpen').addEventListener('click', function () { openRecap(); });
+    $id('recapClose').addEventListener('click', function () { closeRecap(); });
+    $id('recapPrev').addEventListener('click', function () { recapGo(-1); });
+    $id('recapNext').addEventListener('click', function () { recapGo(1); });
+    // 화면 누르기: 왼쪽 3분의 1은 앞 장, 나머지는 다음 장
+    box.addEventListener('click', function (e) {
+      if (e.target && e.target.closest && e.target.closest('button, a, .rc-nav, .rc-top')) return;
+      if (Date.now() - rcp.swipedAt < 400) return;
+      recapGo(e.clientX < box.clientWidth / 3 ? -1 : 1);
+    });
+    box.addEventListener('touchstart', function (e) {
+      var p = e.touches && e.touches.length === 1 ? e.touches[0] : null;
+      rcp.x = p ? p.clientX : null; rcp.y = p ? p.clientY : 0;
+    }, { passive: true });
+    box.addEventListener('touchend', function (e) {
+      var p = e.changedTouches && e.changedTouches[0];
+      if (!p || rcp.x === null) return;
+      var dx = p.clientX - rcp.x, dy = p.clientY - rcp.y;
+      if (Math.abs(dx) < 45 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
+      rcp.swipedAt = Date.now();
+      recapGo(dx < 0 ? 1 : -1);
+    }, { passive: true });
+    document.addEventListener('keydown', function (e) {
+      if (!rcp.open || !e || e.doryConfirmClosed) return;
+      if (e.key === 'ArrowRight') recapGo(1);
+      else if (e.key === 'ArrowLeft') recapGo(-1);
+      else if (e.key === 'Escape') closeRecap();
+    });
+  }
+
   /* ================= 우리 둘 도트 캐릭터 (v1.9.6) =================
      couple.js(window.DoryCouple)의 작은 무대를 두 군데 띄운다.
        · 맨 위 머리줄 오른쪽(#coupleTop) — 늘 걸어 다니다 가끔 손잡기
@@ -15588,6 +16019,7 @@
 
   /* ================= 이벤트 연결 ================= */
   function bind() {
+    bindRecap(); // v1.9.51: 올해 돌아보기
     // v1.9.47: 알림 기록 — 펼칠 때 그리고, 복사 단추
     if ($id('pushLog')) $id('pushLog').addEventListener('toggle', function () { renderPushLog(false); });
     if ($id('pushLogCopy')) $id('pushLogCopy').addEventListener('click', function () { copyPushLog(); });
@@ -16678,6 +17110,7 @@
     if (notePicker.length > 0 || pendingSends.length > 0) return true;
     if (isPanelOpen('editSheet') || isPanelOpen('editDialog')
       || isPanelOpen('lightbox') || isPanelOpen('gallerySheet')) return true;
+    if (rcp.open) return true; // v1.9.51: 올해 돌아보기를 보는 중
     if (gm.eng && gm.eng.state() === 'play') return true; // v1.9.4: 게임 중에는 새로 고치지 않는다
     /* v1.8.34: 설정 탭(연결 설정·방 코드 입력 중일 수 있음)에서는 자동 새로 고침을 미뤘다.
        v1.8.74: 그런데 버전을 확인하려고 설정 탭을 열어 두면 새 버전이 영영 적용되지 않았다.
@@ -17639,6 +18072,8 @@
       word: { check: wordCheck, now: function () { return wordNow(); }, ready: wordsReady, next: wordNext, // v1.9.45: 영어 한 문장
         state: function () { return { busy: wd.busy, err: wd.err, res: wd.res, off: wd.off, day: wd.day }; }, day: function (d) { return wordDay(d || C.todayKey()); },
         okCount: function (d) { return wordOkCount(d || C.todayKey()); }, gap: function (ms) { if (ms !== undefined) WORD_GAP_MS = ms; return WORD_GAP_MS; }, josa: josaRo },
+      recap: { open: openRecap, close: closeRecap, go: recapGo, count: recapCount, isOpen: function () { return rcp.open; }, // v1.9.51: 올해 돌아보기
+        state: function () { return { year: rcp.year, i: rcp.i, cards: rcp.cards.slice(), st: rcp.st, count: rcp.count, blob: rcp.blob ? rcp.blob.size : 0 }; } },
       pushAsk: { show: maybeAskPush, wanted: pushAskWanted }, // v1.9.39
       avcrop: { open: function () { return avc.open; }, state: function () { return { z: avc.z, x: avc.x, y: avc.y, S: avc.S, w: avc.w, h: avc.hh, base: avc.base }; }, rect: avcRect, zoom: avcZoomAt, pan: function (dx, dy) { avc.x += dx; avc.y += dy; avcPaint(); } }, // v1.9.42
       hearts: { toggle: toggleHeart, days: function () { return C.heartDays(board.hearts); }, cal: function () { return annCal; } }, // v1.9.43: 하트 달력

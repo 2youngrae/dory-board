@@ -15,7 +15,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="도리 보드">
-<link rel="stylesheet" href="styles.css?v=167">
+<link rel="stylesheet" href="styles.css?v=168">
 </head>
 <body>
 <!-- v1.8.76: 아이콘(Lucide, ISC 라이선스 — lucide.dev). 쓰는 것만 넣었다. <svg class="i"><use href="#i-이름"/></svg>로 쓴다. -->
@@ -111,6 +111,8 @@
         <h2 id="h-today"><span class="h-emoji" id="todayEmoji" aria-hidden="true">☀️</span>오늘</h2>
         <button type="button" class="icon-btn today-gear" id="todaySettings" data-tab="settings" aria-selected="false" aria-label="설정"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-settings"/></svg></button>
       </div>
+      <!-- v1.9.51: 올해 돌아보기(12월 20일~1월 7일에만) -->
+      <div class="today-recap" id="todayRecap" hidden></div>
       <!-- v1.9.32: 캐릭터는 왼쪽, 글은 오른쪽 — 무대 높이를 글에 맞춰 줄임 -->
       <div class="today-hero card" id="todayHero">
         <div class="couple-stage couple-stage-today" id="coupleToday" aria-hidden="true"></div>
@@ -569,6 +571,14 @@
         </div>
       </div>
 
+      <!-- v1.9.51: 올해 돌아보기 다시 보기 -->
+      <div class="section" id="recapSection" hidden>
+        <button type="button" class="prof-row recap-row" id="recapOpen" aria-haspopup="dialog" aria-controls="recap">
+          <span class="recap-row-ic" aria-hidden="true">🎞️</span>
+          <span class="prof-row-t"><b id="recapEntryTitle">우리의 한 해</b><small>한 해 기록을 한 장씩 넘겨 봐요</small></span>
+        </button>
+      </div>
+
       <!-- v1.9.41: 글자 크기 — 글자와 버튼·여백·말풍선이 같이 커지고 작아진다(이 폰에만) -->
       <div class="section settings-font">
         <h3><span class="fs-ic" aria-hidden="true">가</span>글자 크기</h3>
@@ -679,7 +689,7 @@
             <b>안드로이드(크롬)</b>: ⋮ → <b>앱 설치</b> · <b>홈 화면에 추가</b><br>
             <b>삼성 인터넷</b>: ≡ 메뉴 → <b>현재 페이지 추가</b> → <b>홈 화면</b>
           </p>
-          <p class="note-text">도리 보드 <span id="appVersionNote">v1.9.50</span> · 오프라인에서도 열립니다.</p>
+          <p class="note-text">도리 보드 <span id="appVersionNote">v1.9.51</span> · 오프라인에서도 열립니다.</p>
         </div>
       </div>
 
@@ -689,7 +699,7 @@
         <div class="card">
           <div class="version-line">
             <span class="version-who" id="myVersionLabel">내 버전 (모고도리):</span>
-            <span class="version-val" id="myVersionValue">v1.9.50</span>
+            <span class="version-val" id="myVersionValue">v1.9.51</span>
           </div>
           <div class="version-line">
             <span class="version-who" id="peerVersionLabel">상대 버전 (도리):</span>
@@ -771,6 +781,21 @@
   </div>
   <button type="button" class="map-locate" id="planMapLocate" aria-label="내 위치로">◎</button>
   <div class="map-cards" id="planMapCard" hidden></div>
+</div>
+
+<!-- ============ 올해 돌아보기 (v1.9.51: 전체 화면 카드) ============ -->
+<div class="recap" id="recap" role="dialog" aria-modal="true" aria-labelledby="h-recap" aria-hidden="true" hidden>
+  <div class="rc-bars" id="recapBars" aria-hidden="true"></div>
+  <div class="rc-top">
+    <h2 id="h-recap">우리의 한 해</h2>
+    <button type="button" class="rc-close" id="recapClose" aria-label="닫기">✕</button>
+  </div>
+  <div class="rc-stage" id="recapStage" aria-live="polite"></div>
+  <div class="rc-nav">
+    <button type="button" id="recapPrev" aria-label="이전 장">‹</button>
+    <span id="recapPos">1 / 7</span>
+    <button type="button" id="recapNext" aria-label="다음 장">›</button>
+  </div>
 </div>
 
 <!-- ============ 항목 수정 시트 ============ -->
@@ -910,11 +935,11 @@
   </div>
 </div>
 
-<script src="core.js?v=167"></script>
-<script src="games.js?v=167"></script>
-<script src="couple.js?v=167"></script>
-<script src="stickers.js?v=167"></script>
-<script src="picker.js?v=167"></script>
-<script src="app.js?v=167"></script>
+<script src="core.js?v=168"></script>
+<script src="games.js?v=168"></script>
+<script src="couple.js?v=168"></script>
+<script src="stickers.js?v=168"></script>
+<script src="picker.js?v=168"></script>
+<script src="app.js?v=168"></script>
 </body>
 </html>

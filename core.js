@@ -3125,6 +3125,130 @@
     return best;
   }
 
+  /* ---------- 올해 돌아보기 (v1.9.51) ----------
+     채팅은 '숫자'만 센다(tally). 글 내용은 담지 않는다 — 폰에 남겨 두는 것도 이 숫자와 사진 주소뿐이다.
+     tally = { n, days: { 날짜: 개수 }, stk: { 이모티콘: 개수 }, photoN, photos: [{ u, t, id }], quiz, first } */
+  var RECAP_PHOTOS_A_DAY = 2;
+  /* 카드를 띄우는 때: 12월 20일 ~ 1월 7일. 그 밖에는 지난해 것을 설정에서 다시 본다. */
+  function recapWhen(todayStr) {
+    var t = parseDateKey(todayStr) ? todayStr : todayKey();
+    var y = Number(t.slice(0, 4)), md = t.slice(5);
+    if (md >= '12-20') return { year: y, season: true };
+    return { year: y - 1, season: md <= '01-07' };
+  }
+  function recapRange(year) { return { from: new Date(year, 0, 1).getTime(), to: new Date(year + 1, 0, 1).getTime() }; }
+  function recapTally(from) {
+    var f = from && typeof from === 'object' ? from : {};
+    var o = { n: num(f.n), days: {}, stk: {}, photoN: num(f.photoN), photos: Array.isArray(f.photos) ? f.photos.slice() : [], quiz: num(f.quiz), first: num(f.first) };
+    ['days', 'stk'].forEach(function (k) { Object.keys(f[k] || {}).forEach(function (x) { o[k][x] = num(f[k][x]); }); });
+    return o;
+  }
+  /* 채팅 목록을 더해 센다. low 이상 high 미만에 쓴 것만, seen에 있는 id는 건너뛴다. 새로 센 수를 돌려준다. */
+  function recapAdd(tally, notes, low, high, seen) {
+    var got = 0;
+    (Array.isArray(notes) ? notes : []).forEach(function (it) {
+      var at = it && num(it.createdAt);
+      if (!it || it.deleted || !it.id || at < low || at >= high || seen[it.id]) return;
+      seen[it.id] = 1;
+      got++;
+      tally.n++;
+      var day = todayKey(at);
+      tally.days[day] = (tally.days[day] || 0) + 1;
+      if (!tally.first || at < tally.first) tally.first = at;
+      if (it.stk) tally.stk[it.stk] = (tally.stk[it.stk] || 0) + 1;
+      if (it.quiz) { if (it.quiz.res && !it.quiz.res.gave) tally.quiz++; return; } // 퀴즈 그림은 사진으로 세지 않는다
+      notePhotos(it).forEach(function (u) {
+        tally.photoN++;
+        var same = tally.photos.filter(function (p) { return todayKey(p.t) === day; }).length;
+        if (same < RECAP_PHOTOS_A_DAY) tally.photos.push({ u: u, t: at, id: it.id });
+      });
+    });
+    return got;
+  }
+  /* 사진 n장을 한 해에 고루 — 시간순으로 늘어놓고 같은 간격으로 고른다(처음과 끝은 꼭 들어간다) */
+  function recapPick(list, n) {
+    var a = (list || []).slice().sort(function (x, y) { return x.t - y.t || (x.u < y.u ? -1 : 1); });
+    if (a.length <= n) return a;
+    if (n < 2) return a.slice(-1);
+    var out = [];
+    for (var i = 0; i < n; i++) out.push(a[Math.round(i * (a.length - 1) / (n - 1))]);
+    return out;
+  }
+  /* 보드·질문 답·채팅 숫자 → 카드에 쓸 값. 기록이 없는 것은 0이나 빈 목록이다(화면에서 카드를 뺀다). */
+  function recapStats(rawBoard, opt) {
+    var o = opt || {}, b = rawBoard || {}, year = Number(o.year), Y = String(year);
+    var t = parseDateKey(o.today) ? o.today : todayKey();
+    var end = Y + '-12-31', asof = t < end ? t : end;
+    var tl = recapTally(o.tally), r = recapRange(year);
+    var firstDay = '';
+    function live(sec) { return (Array.isArray(b[sec]) ? b[sec] : []).filter(function (x) { return x && !x.deleted; }); }
+    function inYear(key) { return String(key || '').slice(0, 4) === Y; }
+    function seenDay(key) { if (inYear(key) && key <= asof && (!firstDay || key < firstDay)) firstDay = key; }
+    function madeIn(it) { var at = num(it.createdAt); return at >= r.from && at < r.to; }
+    ['shopping', 'plans', 'anniversaries', 'bucket'].forEach(function (sec) { live(sec).forEach(function (it) { if (madeIn(it)) seenDay(todayKey(num(it.createdAt))); }); });
+    if (tl.first) seenDay(todayKey(tl.first));
+
+    // 채팅: 가장 수다스러웠던 날(같으면 늦은 날), 이모티콘은 많이 쓴 순서
+    var top = { day: '', n: 0 };
+    Object.keys(tl.days).sort().forEach(function (d) { if (tl.days[d] >= top.n) top = { day: d, n: tl.days[d] }; });
+    var stickers = Object.keys(tl.stk).map(function (k) { return { id: k, n: tl.stk[k] }; })
+      .sort(function (x, y) { return y.n - x.n || (x.id < y.id ? -1 : 1); });
+
+    // 데이트: 다녀온 것만. 날짜가 없으면 적은 해로 본다
+    var dates = live('plans').filter(function (p) { return p.done && (p.when ? inYear(p.when) : madeIn(p)); })
+      .map(function (p) { return { id: p.id, title: p.title, when: p.when || '', key: p.when || todayKey(num(p.createdAt)), reviews: planReviews(p), again: wantAgain(p), photo: p.photo || '' }; })
+      .sort(function (x, y) { return x.key < y.key ? -1 : x.key > y.key ? 1 : 0; });
+    // 보여 줄 후기: 두 사람 다 글을 남긴 곳 → 한 사람이라도 남긴 곳, 같으면 최근
+    var best = null, bestN = 0;
+    dates.forEach(function (p) {
+      var n = p.reviews.filter(function (x) { return x.text; }).length;
+      if (n && n >= bestN) { best = p; bestN = n; }
+    });
+
+    // 사진: 채팅 + 할 일 + 데이트
+    var photos = tl.photos.slice(), photoN = tl.photoN;
+    ['shopping', 'plans'].forEach(function (sec) {
+      live(sec).forEach(function (it) {
+        var u = safePhoto(it.photo);
+        if (!u || !madeIn(it)) return;
+        photoN++;
+        photos.push({ u: u, t: num(it.createdAt), id: it.id });
+      });
+    });
+    var used = {};
+    photos = photos.filter(function (p) { if (!p || !safePhoto(p.u) || used[p.u]) return false; used[p.u] = 1; return true; });
+
+    // 오늘의 질문: 둘 다 답한 날. 하트를 받은 답은 가장 최근 것 하나
+    var both = 0, loved = null, rows = o.qa || {};
+    Object.keys(rows).sort().forEach(function (d) {
+      if (!inYear(d) || d > asof || !rows[d]) return;
+      var m = rows[d][USERS[0]], w = rows[d][USERS[1]];
+      if (m || w) seenDay(d);
+      if (!m || !w) return;
+      both++;
+      USERS.forEach(function (u) {
+        var a = rows[d][u];
+        if (a.h && a.a) loved = { day: d, user: u, text: String(a.a), q: qaQuestionText(a.q) };
+      });
+    });
+
+    // 같이 해낸 것
+    // 끝낸 할 일은 '완료한 것 비우기'로 지웠어도 센다(지운 표시는 30일 남는다)
+    var todos = (Array.isArray(b.shopping) ? b.shopping : []).filter(function (x) { if (!x) return false; var at = num(x.updatedAt) || num(x.createdAt); return x.done && at >= r.from && at < r.to; }).length;
+    var bucket = live('bucket').filter(function (x) { var at = num(x.doneAt) || num(x.updatedAt); return x.done && at >= r.from && at < r.to; }).map(function (x) { return x.title; });
+    var hearts = Object.keys(heartDays(live('hearts'))).filter(inYear).length;
+
+    return {
+      year: year, asof: asof, first: firstDay, span: firstDay ? qaDiffDays(firstDay, asof) + 1 : 0,
+      together: togetherSince(live('anniversaries'), asof),
+      chat: { n: tl.n, day: top.day, dayN: top.n, stickers: stickers },
+      dates: { n: dates.length, titles: dates.map(function (p) { return p.title; }), again: dates.filter(function (p) { return p.again; }).length, best: best },
+      photos: { n: photoN, list: photos },
+      qa: { n: both, loved: loved },
+      did: { todos: todos, bucket: bucket, hearts: hearts, quiz: tl.quiz }
+    };
+  }
+
   /* ---------- v1.8.93: 설정 '상태 한눈에' 도움 함수 ---------- */
   /* 동기화 오류를 사람 말로. 브라우저마다 다른 네트워크 오류 글자(Failed to fetch · Load failed ·
      NetworkError …)는 '연결하지 못했어요'로 모은다. 이미 한국어면 그대로. */
@@ -3489,7 +3613,13 @@
     balanceText: balanceText,
     balancePicks: balancePicks,
     balanceId: balanceId,
-    togetherSince: togetherSince
+    togetherSince: togetherSince,
+    recapWhen: recapWhen,
+    recapRange: recapRange,
+    recapTally: recapTally,
+    recapAdd: recapAdd,
+    recapPick: recapPick,
+    recapStats: recapStats
   };
 
   root.CoupleBoardCore = Core;

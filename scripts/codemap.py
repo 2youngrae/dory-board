@@ -29,6 +29,7 @@ QUICK = [
     ('설정 화면', 'app.js', '설정 화면 / 상태 배지', 'showSettings, renderSyncStatus, renderSettingsVersions'),
     ('보드 데이터 형식·병합 규칙', 'core.js', '(DOM 없음)', 'normalizeBoard, normItem, mergeBoards, archiveBefore, safePhoto'),
     ('서버 함수(사진 업로드·알림·예약 알림·정리)', 'supabase/functions/*/index.ts', '함수별 파일 하나', 'upload-photo, notify-room, send-due-reminders, cleanup-photos, push-photo'),
+    ('올해 돌아보기 카드', 'app.js', '올해 돌아보기 (세는 규칙은 core.js recapStats)', 'openRecap, recapCount, recapRefresh, RECAP_CARDS'),
     ('DB 표·RPC 함수·예약', 'schema.sql', '번호 붙은 절', 'dory_upsert_board_if, dory_archive_notes, dory_due_reminders'),
     ('테스트 실행', 'tests/', '(1) core 로직 / (2) 앱 동작 / (3) 정적 점검 / (4) 스모크', 'test_core.py, test_app.py, check_static.py, smoke.py'),
 ]

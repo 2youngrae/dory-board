@@ -227,7 +227,7 @@ grant select, insert, delete on public.push_photos to service_role;
 --
 -- 7-e) 예약 작업 실행 기록 정리 -------------------------
 --  pg_cron 은 작업이 돌 때마다 cron.job_run_details 에 한 줄씩 남기고 스스로 지우지 않습니다.
---  매분 도는 dory-todo-reminders 하나로 하루 1,440줄(30일에 약 38MB) → 1년쯤이면 무료 DB 500MB가 찹니다.
+--  매분 도는 dory-todo-reminders 하나로 하루 1,440줄(실제 서버에서 한 달에 약 80MB) → 다섯 달쯤이면 무료 DB 500MB가 찹니다.
 --  매일 한 번 7일 지난 기록만 지웁니다. 보드·채팅·사진과는 상관없는, 언제 돌았는지 적은 기록뿐입니다.
 --  이름이 같은 작업이 있으면 바뀌기만 하므로 두 번 실행해도 됩니다.
 --

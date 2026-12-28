@@ -77,6 +77,7 @@ DYNAMIC_IDS = {
     'gameTopScore',  # v1.9.4: 미니게임 플레이 화면 위 점수 칩(그때 만듦)
     'qaInput',  # v1.9.1: 오늘의 질문 답 칸
     'wdCard', 'wdCheck', 'wdCount', 'wdHist', 'wdInput', 'wdResult',  # v1.9.45: 영어 한 문장 화면(그때 만듦)
+    'recapSend',  # v1.9.51: 돌아보기 마지막 장의 단추(그때 만듦)
     'pushAsk',  # v1.9.39: 채팅 보낸 뒤 알림 켜기 묻기 띠(그때 만듦)
     'profileStatusInput', 'profileStatusSave', 'profilePhotoBtn', 'profileFaceBtn', 'profileStatusText',  # v1.9.40: 프로필 시트 안(그때 만듦)
 }
@@ -3047,7 +3048,7 @@ ok(_pair39.count('aria-pressed=') == 5, 'v1.8.39 index: aria-pressed 5개 유지
 ok('id="userHint"' in _pair39[_pair39.index('id="userSwitch"'):_pair39.index('id="themeSwitch"')] and
    _pair39.index('id="themeHint"') > _pair39.index('id="themeSwitch"'),
    'v1.8.39 index: 안내 문구는 각 카드 안')
-ok(_settings39.count('class="section') - _settings39.count('id="adminSection"') == 10, 'v1.8.39 → v1.9.41 index: 설정 섹션 10개(상태 한눈에 + 2열 묶음 2 + 글자 크기 + 앱을 열면 + 푸시·동기화·데이터·설치·버전, 숨은 관리자 칸 제외)',
+ok(_settings39.count('class="section') - _settings39.count('id="adminSection"') - _settings39.count('id="recapSection"') == 10, 'v1.8.39 → v1.9.41 index: 설정 섹션 10개(상태 한눈에 + 2열 묶음 2 + 글자 크기 + 앱을 열면 + 푸시·동기화·데이터·설치·버전, 숨은 관리자 칸·올해 돌아보기 제외)',
    _settings39.count('class="section'))
 
 # CSS: 2열 그리드 · 컴팩트 여백
@@ -3671,6 +3672,12 @@ _pick = core[core.index('채팅에서 담기 (v1.9.50)'):core.index('/* 완료 �
 ok('fetch(' not in _pick and 'http://' not in _pick and '(?<' not in _pick, 'v1.9.50 core: 문장 정리는 폰 안에서만 · 예전 사파리가 모르는 정규식 없음')
 ok("openReview(id, true);" in app and 'data-pfilter="again"' in html and 'data-mfilter="again"' in html, 'v1.9.50: 다녀왔어요 → 후기, 또 갈 곳 칩(목록·지도)')
 ok("mergeReview(prev.review, item.review)" in core and 'if (rv) it.review = rv;' in core, 'v1.9.50 core: 후기는 사람별로 합침')
+
+# v1.9.51: 올해 돌아보기 (동작은 tests/e2e/recap_check.js, 세는 규칙은 test_core)
+ok('id="todayRecap" hidden' in html and 'id="recapSection" hidden' in html and 'id="recap" role="dialog" aria-modal="true"' in html, 'v1.9.51 html: 오늘 탭 카드·설정 줄·전체 화면')
+_rc = app[app.index('올해 돌아보기 (v1.9.51) ===='):app.index('우리 둘 도트 캐릭터 (v1.9.6) ====')]
+ok("backOpen('recap', closeRecap);" in _rc and 'if (rcp.open) return true;' in app, 'v1.9.51 app: 뒤로 가기로 닫힘 · 보는 중에는 새로 고치지 않음')
+ok(not re.search(r'\b(n|it|x|note|item|p)\.text\b', _rc) and "low, start, seen" in _rc, 'v1.9.51 app: 채팅 글은 읽지 않고, 센 데까지는 다시 받지 않음')
 
 print(f'{len(fails)} failure(s)')
 sys.exit(1 if fails else 0)
