@@ -5,6 +5,7 @@
 HTML 태그 균형·id 중복, app.js가 찾는 id/선택자, manifest·아이콘, 캐시 목록,
 버전 표기(app.js·sw.js·index.html·README) 일치, 서버 함수·schema.sql의 핵심 문자열을 봅니다.
 """
+import subprocess
 import os as _os, time as _time
 # 점검은 한국 시간 기준이다(알림 시각·다음 회차 계산). 실행 환경이 UTC여도 같은 결과가 나오게 맞춘다.
 _os.environ['TZ'] = 'Asia/Seoul'
@@ -110,6 +111,8 @@ def _derem(t):
         return m.group(1) + s + 'px'
     return re.sub(r'(?<![\w.#-])(-?)(\d*\.?\d+)rem\b', _r, t)
 css = _derem(css_raw)
+for _n, _v in re.findall(r'(--r-(?:s|m|l|xl|full)): ([\d.]+px);', css):  # v1.9.53: 모서리 이름을 실제 값으로 풀어 읽는다
+    css = css.replace('var(%s)' % _n, _v)
 ok(css.count('{') == css.count('}'), 'CSS 중괄호 균형', (css.count('{'), css.count('}')))
 ok('@media (prefers-color-scheme: dark)' in css, 'CSS 다크 모드')
 ok('env(safe-area-inset-bottom' in css, 'CSS 안전 영역 하단 패딩')
@@ -2655,7 +2658,7 @@ for _sel in ('.bubble-wrap', '.msg-swipe-hint', '.msg-swipe-hint.left', '.msg-sw
              '.msg-menu', '.msg-actions', '.msg-act', '.msg-act.act-delete'):
     ok(_sel in css, f'v1.8.30 CSS: {_sel}')
 ok('touch-action: pan-y;' in css, 'v1.8.30 CSS: 세로 스크롤은 그대로, 가로만 받음')
-ok('transition: transform .18s ease;' in css, 'v1.8.30 CSS: 손을 떼면 부드럽게 제자리로')
+ok('transition: transform var(--mo-open);' in css[css.index('\n.bubble {'):css.index('\n.bubble {') + 600], 'v1.8.30 CSS: 손을 떼면 부드럽게 제자리로')
 _hint = css[css.index('.msg-swipe-hint {'):css.index('.msg-swipe-hint {') + 500]
 ok('pointer-events: none;' in _hint, 'v1.8.30 CSS: 힌트는 누름을 가로채지 않음')
 _act = css[css.index('.msg-act {'):css.index('.msg-act {') + 500]
@@ -3072,7 +3075,7 @@ _card39 = _rule('#view-settings .card')
 _acc39 = _rule('#view-settings .acc-toggle')
 _ver39 = _rule('#view-settings .version-line')
 ok('margin-top: 8px' in _sect39, 'v1.8.39 CSS: 설정 섹션 위 여백 18px → 8px', _sect39)
-ok('margin: 0 0 4px 2px' in _h339 and 'font-size: 11.5px' in _h339,
+ok('margin: 0 0 4px 2px' in _h339 and 'font-size: 11px' in _h339,
    'v1.8.39 CSS: 설정 제목 크기·아래 여백 축소', _h339)
 ok('padding: 8px 10px' in _card39, 'v1.8.39 CSS: 설정 카드 안쪽 여백 축소', _card39)
 ok('min-height: 28px' in _acc39, 'v1.8.39 CSS: 아코디언 높이 축소', _acc39)
@@ -3678,6 +3681,16 @@ ok('id="todayRecap" hidden' in html and 'id="recapSection" hidden' in html and '
 _rc = app[app.index('올해 돌아보기 (v1.9.51) ===='):app.index('우리 둘 도트 캐릭터 (v1.9.6) ====')]
 ok("backOpen('recap', closeRecap);" in _rc and 'if (rcp.open) return true;' in app, 'v1.9.51 app: 뒤로 가기로 닫힘 · 보는 중에는 새로 고치지 않음')
 ok(not re.search(r'\b(n|it|x|note|item|p)\.text\b', _rc) and "low, start, seen" in _rc, 'v1.9.51 app: 채팅 글은 읽지 않고, 센 데까지는 다시 받지 않음')
+
+# v1.9.52: 쓰던 칸은 떼지 않기 · 손가락을 따라오는 넘기기 (동작은 tests/e2e/typing_keep_check.js · swipe_follow_check.js)
+ok(app.count('fillAround(') >= 4 and "'data-day': day, name: 'search_qa_answer'" in app and 'inp._quizSig = ' in app, 'v1.9.52 app: 오늘의 질문·버킷리스트·그림 퀴즈는 쓰던 칸을 두고 둘레만 다시 그림')
+ok('id="locHandle"' in html and 'id="drawHandle"' in html and '.loc-handle, .dp-grab, .dp-hd { touch-action: none;' in css, 'v1.9.52: 위치·그림 퀴즈·날짜 고르기 손잡이가 끌림')
+ok('var SWIPE = {' in app and 'recapRelease(s)' in app and 'lbRelease(st.s)' in app, 'v1.9.52 app: 사진·돌아보기 넘기기 판정은 한곳(SWIPE)')
+
+# v1.9.53: 글자·모서리·움직임은 정한 값만(예외는 그 줄에 '예외:' 주석)
+_scale = subprocess.run([sys.executable, str(ROOT/'scripts/css_scale.py'), '--check'], capture_output=True, text=True)
+ok(_scale.returncode == 0, 'v1.9.53 css: 글자 6가지·모서리 5가지·움직임 3가지 밖의 값 없음', _scale.stdout[-400:])
+ok("ms: 280, ease: 'cubic-bezier(.2, .8, .2, 1)'" in app and '--mo-open: .28s cubic-bezier(.2, .8, .2, 1);' in css_raw, 'v1.9.53: 손가락 넘기기 움직임 = CSS --mo-open')
 
 print(f'{len(fails)} failure(s)')
 sys.exit(1 if fails else 0)

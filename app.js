@@ -26,7 +26,7 @@
   var POLL_MS = 5000;
   /* v1.8.34: 이 앱의 버전. 설정 탭 맨 아래 '내 버전'과 상대에게 보내는 presence 값,
      보드의 board.versions[내 역할]에 그대로 적힌다(인덱스·sw.js의 VERSION과 함께 올린다). */
-  var APP_VERSION = 'v1.9.51';
+  var APP_VERSION = 'v1.9.53';
   var THEMES = ['system', 'light', 'dark']; // 화면 테마 선택값(기본 system=기기 설정)
   var OTHER = { '모고도리': '도리', '도리': '모고도리' };
   var DEFAULT_ROOM = 'mogo-dori';
@@ -2971,6 +2971,7 @@
     if (!wasOpen) backOpen('lightbox', closeLightbox); // v1.8.67: 뒤로 가기는 사진만 닫는다
   }
 
+  function paintLightboxCount() { setEditText('lightboxCount', (lbIndex + 1) + ' / ' + lbPhotos.length); }
   function showLightboxPhoto() {
     var img = $id('lightboxImg');
     var count = $id('lightboxCount');
@@ -2981,7 +2982,8 @@
     var many = total > 1;
     img.setAttribute('src', lbPhotos[lbIndex]);
     img.setAttribute('alt', lbAlt + (many ? ' (' + (lbIndex + 1) + '/' + total + ')' : ''));
-    if (count) { count.textContent = (lbIndex + 1) + ' / ' + total; count.hidden = !many; }
+    lbMoveClear(); // v1.9.52: 끌던 자리·넘어가던 움직임을 걷고
+    if (count) { paintLightboxCount(); count.hidden = !many; }
     if (prev) prev.hidden = !many;
     if (next) next.hidden = !many;
     var box = $id('lightbox');
@@ -3106,6 +3108,115 @@
     return true;
   }
 
+  /* ---- 손가락을 따라오는 넘기기 (v1.9.52) — 사진 크게 보기·올해 돌아보기가 같이 쓴다 ----
+     · 8px 움직이면 가로인지 세로인지 정한다.  · 폭의 1/4을 넘기거나 빠르게 튕기면 넘어가고, 아니면 제자리로.
+     · 더 넘길 것이 없는 쪽은 살짝만 끌리다 돌아온다. */
+  var SWIPE = { lock: 8, part: 0.25, flick: 0.4, flickMin: 24, ms: 280, ease: 'cubic-bezier(.2, .8, .2, 1)' }; // flick: px/ms · ms와 ease는 CSS --mo-open과 같게
+  function swipeStart(x, y) { return { x0: x, y0: y, dx: 0, dy: 0, axis: '', lt: Date.now(), vx: 0, vy: 0, pts: [{ x: x, y: y, t: Date.now() }] }; }
+  function swipeMove(s, x, y) {
+    var now = Date.now(), p, dt;
+    s.dx = x - s.x0; s.dy = y - s.y0;
+    // 빠르기는 최근 0.1초의 평균(마지막 한 점만 보면 들쭉날쭉하다)
+    s.pts.push({ x: x, y: y, t: now });
+    while (s.pts.length > 2 && now - s.pts[0].t > 100) s.pts.shift();
+    p = s.pts[0]; dt = now - p.t;
+    if (dt > 0) { s.vx = (x - p.x) / dt; s.vy = (y - p.y) / dt; }
+    s.lt = now;
+    if (!s.axis && Math.max(Math.abs(s.dx), Math.abs(s.dy)) >= SWIPE.lock) s.axis = Math.abs(s.dx) > Math.abs(s.dy) ? 'x' : 'y';
+    return s;
+  }
+  /* 손을 뗐을 때 넘어가나. 멈췄다 떼면(0.1초) 튕긴 것이 아니다. */
+  function swipePasses(d, v, size, s) {
+    if (Math.abs(d) > size * SWIPE.part) return true;
+    return Date.now() - s.lt < 100 && Math.abs(v) > SWIPE.flick && Math.abs(d) > SWIPE.flickMin && (v > 0) === (d > 0);
+  }
+  function swipeResist(d, size) { var a = Math.abs(d) / size; return (d < 0 ? -1 : 1) * size * 0.2 * (1 - 1 / (a * 3 + 1)); }
+  function calmMotion() { try { return !!(root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches); } catch (e) { return false; } }
+
+  var lbGhost = null; // 옆에서 따라 들어오는 사진 { side, el }
+  var lbMove = 0;     // 넘어가는·돌아오는 움직임이 끝나기를 기다리는 타이머
+  function lbWide() { var b = $id('lightbox'); return ((b && Number(b.clientWidth)) || 0) + 24; }
+  function lbNeighbor(side) { return lbPhotos[lbIndex + side] || ''; }
+  /* 손가락·움직임이 남긴 것을 모두 걷는다(사진은 그대로) */
+  function lbMoveClear() {
+    if (lbMove) { clearTimeout(lbMove); lbMove = 0; }
+    if (lbGhost && lbGhost.el.parentNode) lbGhost.el.parentNode.removeChild(lbGhost.el);
+    lbGhost = null;
+    var box = $id('lightbox'), img = $id('lightboxImg');
+    if (box && box.style) { box.style.background = ''; box.style.opacity = ''; box.style.transition = ''; }
+    if (img && img.style) img.style.transition = '';
+  }
+  function lbShift(dx, ms) {
+    var img = $id('lightboxImg'), t = ms ? 'transform ' + ms + 'ms ' + SWIPE.ease : 'none';
+    img.style.transition = t;
+    img.style.transform = 'translateX(' + dx + 'px)';
+    if (lbGhost) { lbGhost.el.style.transition = t; lbGhost.el.style.transform = 'translateX(' + (dx + lbGhost.side * lbWide()) + 'px)'; }
+  }
+  function lbFollow(s) {
+    var box = $id('lightbox'), img = $id('lightboxImg');
+    if (!box || !img || !s.axis) return;
+    if (s.axis === 'y') { // 아래로 끌면 닫기 — 사진이 따라 내려가며 배경이 옅어진다
+      var dy = Math.max(0, s.dy), k = Math.min(1, dy / 400);
+      img.style.transition = 'none';
+      img.style.transform = dy ? 'translate(' + s.dx * 0.4 + 'px, ' + dy + 'px) scale(' + (1 - k * 0.2) + ')' : '';
+      box.style.background = 'rgba(12, 8, 10, ' + (0.92 - k * 0.6).toFixed(3) + ')';
+      return;
+    }
+    var side = s.dx < 0 ? 1 : -1, src = lbNeighbor(side);
+    if (lbGhost && lbGhost.side !== side) { box.removeChild(lbGhost.el); lbGhost = null; }
+    if (!lbGhost && src) {
+      lbGhost = { side: side, el: h('div', { className: 'lb-ghost', attrs: { 'aria-hidden': 'true' } }, [h('img', { attrs: { src: src, alt: '' } })]) };
+      box.insertBefore(lbGhost.el, box.firstChild);
+      lbShift(0); // 옆자리에 놓고 시작
+    }
+    lbShift(src ? s.dx : swipeResist(s.dx, lbWide()));
+  }
+  /* 제자리로 */
+  function lbBack() {
+    var img = $id('lightboxImg'), box = $id('lightbox'), ms = calmMotion() ? 1 : SWIPE.ms;
+    if (!img || !box) return;
+    lbShift(0, ms);
+    box.style.background = '';
+    if (lbMove) clearTimeout(lbMove);
+    lbMove = setTimeout(function () { lbMoveClear(); applyLightboxZoom(); }, ms);
+  }
+  /* 손을 뗐다: 넘기기·닫기·제자리 */
+  function lbRelease(s) {
+    var img = $id('lightboxImg'), box = $id('lightbox'), calm = calmMotion();
+    if (s.axis === 'y') {
+      if (s.dy <= 0 || !swipePasses(s.dy, s.vy, (Number(box.clientHeight) || 600) * 0.7, s)) { lbBack(); return false; }
+      if (calm) { lbMoveClear(); closeLightbox(); return true; }
+      img.style.transition = 'transform .18s ease-in'; img.style.transform = 'translateY(' + (Number(box.clientHeight) || 600) + 'px)';
+      box.style.transition = 'opacity .18s'; box.style.opacity = '0';
+      lbMove = setTimeout(closeLightbox, 180);
+      return true;
+    }
+    var side = s.dx < 0 ? 1 : -1;
+    if (!lbNeighbor(side) || !swipePasses(s.dx, s.vx, lbWide(), s)) { lbBack(); return false; }
+    if (calm || !lbGhost) return lbStep(side);
+    lbIndex += side;
+    paintLightboxCount();
+    lbShift(-side * lbWide(), SWIPE.ms);
+    lbMove = setTimeout(lbLand, SWIPE.ms);
+    return true;
+  }
+  /* 자리를 옮길 때 CSS 전환(.16s)이 끼어들어 다시 미끄러지지 않게 */
+  function lbSnap(fn) {
+    var box = $id('lightbox'), img = $id('lightboxImg');
+    box.classList.add('lb-dragging');
+    fn();
+    void img.offsetWidth;
+    box.classList.remove('lb-dragging');
+  }
+  /* 넘어간 사진을 제자리에 앉힌다. 새 사진이 그려질 때까지 옆에서 들어온 사진을 뒤에 깔아 둔다(깜빡임 방지). */
+  function lbLand() {
+    var ghost = lbGhost, img = $id('lightboxImg');
+    lbGhost = null;
+    lbSnap(showLightboxPhoto);
+    var drop = function () { if (ghost && ghost.el.parentNode) ghost.el.parentNode.removeChild(ghost.el); };
+    if (ghost && img.decode) img.decode().then(drop, drop); else drop();
+  }
+
   /* 손가락 넘김: 가로로 40px 넘게, 세로 움직임보다 더 움직였을 때만 넘긴다.
      (세로 스크롤·위아래 제스처와 헷갈리지 않게) 왼쪽으로 밀면 다음, 오른쪽으로 밀면 이전. */
   function lightboxSwipe(dx, dy) {
@@ -3140,6 +3251,7 @@
     box.setAttribute('aria-hidden', 'true');
     var img = $id('lightboxImg');
     if (img) img.removeAttribute('src');
+    lbMoveClear(); // v1.9.52
     resetLightboxZoom(); // 다음에 열 때는 원래 크기로
     lbPhotos = [];
     lbIndex = 0;
@@ -4357,7 +4469,7 @@
     on('drawReroll', drawReroll);
     on('drawOwn', drawToggleOwn);
     on('drawClose', function () { closeDrawSheet(); });
-    on('drawDim', function () { closeDrawSheet(); });
+    on('drawDim', function () { askCloseDraw(closeDrawSheet); }); // v1.9.52: 바깥을 잘못 눌러 그림이 날아가지 않게
     on('drawSend', function () { sendDrawQuiz(); });
     var inp = $id('drawWordInput');
     if (inp) inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); inp.blur(); } });
@@ -4464,6 +4576,7 @@
       else body.push(h('div', { className: 'msg-quiz-wait', text: '맞히기를 기다리는 중…' }));
     } else if (!it._archived) {
       var inp = h('input', { attrs: { type: 'text', maxlength: '20', autocomplete: 'off', enterkeyhint: 'send', 'aria-label': '정답 쓰기', placeholder: '정답은?' } });
+      inp._quizSig = it.id + '/' + tries.length; // v1.9.52: 틀린 답을 보내면 새 칸으로
       inp.value = quizDraft[it.id] || '';
       inp.addEventListener('input', function () { quizDraft[it.id] = inp.value; });
       var form = h('form', { className: 'msg-quiz-guess', on: { submit: function (e) { e.preventDefault(); quizSubmit(it.id, inp); } } }, [
@@ -6185,7 +6298,11 @@
       };
     }
     var p = root.DoryPicker.open(opts);
-    if (p) backOpen('picker', function () { fromBack = true; p.close(); });
+    if (!p) return;
+    backOpen('picker', function () { fromBack = true; p.close(); });
+    // v1.9.52: 손잡이·제목 줄을 끌어 내리면 '취소'와 같다(날짜는 그대로)
+    bindSheetDrag(p.sheet, null, { handle: p.sheet, isOpen: function () { return p.sheet.classList.contains('in'); },
+      hit: function (t) { return !!(t && t.closest && t.closest('.dp-grab, .dp-hd')); }, shut: function (reset) { reset(); p.close(); } });
   }
 
   function pickerEnhance(input) {
@@ -7265,7 +7382,11 @@
     }
     // v1.8.24: 검색창이 열려 있으면 검색어에 맞는 쪽지만 그린다(닫으면 전체로 돌아온다).
     var list = C.searchNotes(all, q);
-    clear(box);
+    /* v1.9.52: 그림 퀴즈의 정답을 쓰는 중이면 그 칸은 떼지 않고 둘레만 새로 그린다(키보드가 내려가지 않게) */
+    var typing = document.activeElement;
+    if (!list.length || !typing || !typing._quizSig || !box.contains || !box.contains(typing)) typing = null;
+    var out = typing ? h('div') : box, top = box.scrollTop;
+    if (!typing) clear(box);
     // v1.8.21: 고르개가 열려 있으면 목록 아래에 여유를 둬, 맨 아래 쪽지의 고르개도
     // 입력줄 위로 끝까지 올라와 온전히 보이게 한다(아래 .chat.has-picker 규칙).
     box.className = 'chat' + (list.length ? ' filled' : '') + (ui.reactOpen ? ' has-picker' : '');
@@ -7290,14 +7411,23 @@
       var key = chatDayKey(it.createdAt);
       if (key !== lastDay) {
         lastDay = key;
-        box.appendChild(chatDayNode(it));
+        out.appendChild(chatDayNode(it));
       }
-      box.appendChild(noteItemNode(it));
+      out.appendChild(noteItemNode(it));
     });
+    if (typing) {
+      var mark = Array.prototype.filter.call(out.querySelectorAll('.msg-quiz-guess input'), function (x) { return x._quizSig === typing._quizSig; })[0];
+      if (!mark || !fillAround(box, out, typing, mark)) {
+        typing = null;
+        clear(box);
+        while (out.firstChild) box.appendChild(out.firstChild);
+      }
+    }
     regroupChat(); // v1.9.39
     // v1.8.23: 상대가 입력 중이면 말풍선 흐름의 맨 끝에 '...' 말풍선을 붙인다(새 쪽지가 오면 자동 해제).
     renderTypingBubble();
-    if (!chatKeepScroll) scrollChatToEnd();
+    if (typing) box.scrollTop = top; // 정답을 쓰던 자리 그대로
+    else if (!chatKeepScroll) scrollChatToEnd();
     if (!q && hasArchive) archiveFillIfShort(box); // v1.8.52
   }
 
@@ -9296,9 +9426,12 @@
      ✕ 같은 버튼을 누르는 것은 움직임이 6px 안이라 끌기로 치지 않는다. */
   var SHEET_DRAG = { start: 6, close: 90, flick: 0.4 }; // flick: px/ms(천천히 끌기 0.1~0.3 · 튕기기 0.5 이상)
   var SHEET_DRAG_PAIRS = [['editSheet', 'editBackdrop'], ['gameSheet', 'gameBackdrop'], ['qaSheet', 'qaBackdrop'], ['gallerySheet', 'galleryBackdrop'], ['profileSheet', 'profileBackdrop']]; // v1.9.40: 프로필
-  function bindSheetDrag(sheet, backdrop) {
-    var handle = sheet && sheet.querySelector ? sheet.querySelector('.handle') : null;
-    if (!handle || !backdrop || handle._dragBound) return false;
+  /* v1.9.52: 손잡이가 그려져 있는데 끌리지 않던 창(위치 보내기·그림 퀴즈·날짜 고르기)도 같은 끌기를 쓴다.
+     o.handle: 끄는 자리, o.hit: 그 안에서도 끌기가 되는 곳인지, o.isOpen, o.shut: 닫기(제자리로 되돌리는 함수를 받는다) */
+  function bindSheetDrag(sheet, backdrop, o) {
+    var opt = o || {};
+    var handle = opt.handle || (sheet && sheet.querySelector ? sheet.querySelector('.handle') : null);
+    if (!handle || !(backdrop || opt.shut) || handle._dragBound) return false;
     handle._dragBound = true;
     var d = null;
     function reset() {
@@ -9307,7 +9440,8 @@
       sheet.classList.remove('dragging');
     }
     handle.addEventListener('pointerdown', function (e) {
-      if (!sheet.classList.contains('open')) return;
+      if (opt.isOpen ? !opt.isOpen() : !sheet.classList.contains('open')) return;
+      if (opt.hit && !opt.hit(e.target)) return;
       if (e.pointerType === 'mouse' && e.button !== 0) return;
       d = { id: e.pointerId, y: e.clientY, x: e.clientX, t: Date.now(), dy: 0, on: false, last: e.clientY, lastT: Date.now(), v: 0 };
     });
@@ -9338,7 +9472,8 @@
       handle.addEventListener('click', stop, true);
       setTimeout(function () { handle.removeEventListener('click', stop, true); }, 400);
       sheet.style.transition = '';
-      if (shut) {
+      if (shut && opt.shut) opt.shut(reset);
+      else if (shut) {
         sheet.style.transform = '';
         sheet.classList.remove('dragging');
         backdrop.click();
@@ -9350,9 +9485,26 @@
     handle.addEventListener('pointercancel', end);
     return true;
   }
+  /* hidden으로 여닫는 창: 끌던 자리에서 아래로 마저 내려간 뒤 닫는다 */
+  function slideShut(sheet, reset, close) {
+    sheet.style.transition = 'transform .18s ease-in';
+    sheet.style.transform = 'translateY(105%)';
+    setTimeout(function () { close(); reset(); }, 180);
+  }
+  /* 그리던 그림이 있으면 닫기 전에 묻는다(다시 열면 새 종이라 그림이 사라진다) */
+  function askCloseDraw(go) {
+    if (!draw.strokes.length) { go(); return; }
+    showConfirm({ title: '그리던 그림을 지울까요?', message: '닫으면 지금 그린 그림이 사라져요.', confirmText: '지우고 닫기', cancelText: '계속 그리기' }).then(function (yes) { if (yes && draw.open) go(); });
+  }
   function bindSheetDrags() {
     var n = 0;
     SHEET_DRAG_PAIRS.forEach(function (p) { if (bindSheetDrag($id(p[0]), $id(p[1]))) n++; });
+    var loc = $id('locSheet'), dr = $id('drawSheet');
+    if (loc && bindSheetDrag(loc, null, { handle: $id('locHandle'), isOpen: locSheetOpen, shut: function (reset) { slideShut(loc, reset, closeLocSheet); } })) n++;
+    if (dr && bindSheetDrag(dr, null, { handle: $id('drawHandle'), isOpen: function () { return !dr.hidden; }, shut: function (reset) {
+      if (draw.strokes.length) { reset(); askCloseDraw(function () { slideShut(dr, reset, closeDrawSheet); }); }
+      else slideShut(dr, reset, closeDrawSheet);
+    } })) n++;
     return n;
   }
 
@@ -13672,10 +13824,21 @@
     }
     return h('div', { className: 'qa-ans' + (isMe ? ' mine' : '') }, kids);
   }
+  /* v1.9.52: 답을 쓰는 중이면(같은 날) 입력칸은 그대로 두고 둘레만 바꾼다 — 창을 열 때 부른 서버 답이 늦게 오거나
+     상대가 답하면 다시 그려지는데, 그때마다 입력칸을 새로 만들어 키보드가 내려갔다. */
   function renderQaSheet() {
-    var body = $id('qaBody');
+    var body = $id('qaBody'), ta = $id('qaInput');
     if (!body) return;
+    if (typingIn(ta) && ta.getAttribute('data-day') === (qa.view || C.todayKey())) {
+      var next = h('div'), sc = body.scrollTop !== undefined && body.closest ? body.closest('.sheet') : null, top = sc ? sc.scrollTop : 0;
+      drawQaSheet(next);
+      var mark = next.querySelector('#qaInput');
+      if (mark && fillAround(body, next, ta, mark)) { if (sc) sc.scrollTop = top; return; }
+    }
     clear(body);
+    drawQaSheet(body);
+  }
+  function drawQaSheet(body) {
     var today = C.todayKey();
     var day = qa.view || today;
     var q = qaQuestionFor(day), st = qaState(day);
@@ -13709,7 +13872,7 @@
         if (st.you && st.you.a === null) card.appendChild(h('p', { className: 'qa-hint', text: '내 답을 쓰면 ' + partner + '의 답이 열려요' }));
         var ta = h('textarea', {
           className: 'qa-input',
-          attrs: { id: 'qaInput', name: 'search_qa_answer', autocomplete: 'off', rows: 3, maxlength: 500, placeholder: '내 답 쓰기…', 'aria-label': '내 답', value: qa.drafts[day] || '' },
+          attrs: { id: 'qaInput', 'data-day': day, name: 'search_qa_answer', autocomplete: 'off', rows: 3, maxlength: 500, placeholder: '내 답 쓰기…', 'aria-label': '내 답', value: qa.drafts[day] || '' },
           on: { input: function () { qa.drafts[day] = this.value; } }
         });
         var row = h('div', { className: 'qa-actions' }, [
@@ -14526,6 +14689,23 @@
     return box;
   }
 
+  /* ---- 쓰던 칸은 떼지 않고 둘레만 새로 그리기 (v1.9.52) ----
+     폰은 글을 쓰던 칸이 화면에서 떼어지는 순간 키보드를 내린다(바로 다시 붙이고 focus()해도 아이폰은 다시 올리지 않는다).
+     그래서 oldBox 안의 쓰던 칸(keep)은 그대로 두고, 그 칸의 앞뒤만 newBox의 것으로 바꾼다. mark = newBox에서 같은 자리에 있는 칸. */
+  function fillAround(oldBox, newBox, keep, mark) {
+    function toward(box, el) { while (el && el.parentNode !== box) el = el.parentNode; return el; }
+    var o = toward(oldBox, keep), n = toward(newBox, mark), k;
+    if (!o || !n) return false;
+    while ((k = oldBox.firstChild) && k !== o) oldBox.removeChild(k);
+    while ((k = oldBox.lastChild) && k !== o) oldBox.removeChild(k);
+    while ((k = newBox.firstChild) && k !== n) oldBox.insertBefore(k, o);
+    while ((k = n.nextSibling)) oldBox.appendChild(k);
+    if (o === keep) return true;
+    if (o.className !== n.className) o.className = n.className;
+    return fillAround(o, n, keep, mark);
+  }
+  function typingIn(el) { return !!el && document.activeElement === el; }
+
   function renderToday() {
     if (!$id('view-today')) return;
     var t = C.todayKey();
@@ -14809,7 +14989,11 @@
       if (open.length) kids.push(h('button', { className: 'today-more', attrs: { type: 'button', id: 'bucketDoneToggle' }, text: tdy.bucketShowDone ? '한 것 접기' : '한 것 ' + done.length + '개 보기', on: { click: function () { tdy.bucketShowDone = !tdy.bucketShowDone; renderTodayBucket(); } } }));
     }
     if (!items.length) kids.push(h('p', { className: 'today-empty', text: '둘이 언젠가 꼭 해 보고 싶은 것을 담아 두세요.' }));
-    kids.push(h('div', { className: 'today-bk-add' }, [tdy.bucketInput, h('button', { className: 'btn primary small', attrs: { type: 'button', id: 'bucketAdd' }, text: '담기', on: { click: bucketAdd } })]));
+    var typing = typingIn(tdy.bucketInput) && $id('todayBucket'); // v1.9.52: 쓰는 중이면 칸을 떼지 않는다(키보드가 내려가지 않게)
+    var spot = typing ? h('span') : tdy.bucketInput;
+    kids.push(h('div', { className: 'today-bk-add' }, [spot, h('button', { className: 'btn primary small', attrs: { type: 'button', id: 'bucketAdd' }, text: '담기', on: { click: bucketAdd } })]));
+    if (typing && fillAround(typing, h('div', {}, kids), tdy.bucketInput, spot)) return;
+    if (typing) kids[kids.length - 1].replaceChild(tdy.bucketInput, spot);
     fillBox('todayBucket', kids);
   }
 
@@ -15177,7 +15361,7 @@
   var LS_RECAP_OFF = 'couple-board:recap-off:v1'; // 숨긴 해
   var RECAP_PAGE = 200, RECAP_PAGES_MAX = 300;
   var RECAP_W = 1080, RECAP_H = 1350;
-  var rcp = { open: false, year: 0, i: 0, cards: [], st: null, mem: null, count: { state: '', n: 0 }, run: null, mount: null, blob: null, canvas: null, sent: false, x: 0, y: 0, swipedAt: 0 };
+  var rcp = { open: false, year: 0, i: 0, cards: [], st: null, mem: null, count: { state: '', n: 0 }, run: null, card: null, peek: null, land: 0, blob: null, canvas: null, sent: false, swipedAt: 0 };
 
   function recapRoom() { return syncConfigured() ? roomCode() : ''; }
   function recapSaved(year) {
@@ -15321,13 +15505,13 @@
         rcText('눌러서 넘겨 보세요', 'rc-hint')
       ];
     },
-    chat: function (st) {
+    chat: function (st, o) {
       var ch = st.chat, busy = rcp.count.state === 'busy', fail = rcp.count.state === 'fail';
       if (busy) return [rcHead('주고받은 채팅'), h('p', { className: 'rc-big wait' }, [h('b', { text: '세는 중…' })]),
         h('p', { className: 'rc-p' }, ['지난 채팅을 훑고 있어요 · ', h('span', { text: rcNum(rcp.count.n) + '개째', attrs: { id: 'recapCountN' } })])];
       var top = ch.stickers.filter(function (s) { return stickersReady() && root.DoryStickers.has(s.id); })[0];
       var cv = null;
-      if (top) { cv = h('canvas', { className: 'rc-stk', attrs: { 'aria-hidden': 'true' } }); rcp.mount = root.DoryStickers.mount(cv, top.id); }
+      if (top) { cv = h('canvas', { className: 'rc-stk', attrs: { 'aria-hidden': 'true' } }); o.mount = root.DoryStickers.mount(cv, top.id); }
       return [
         rcHead('주고받은 채팅'), rcBig(ch.n, '개'),
         fail ? h('p', { className: 'rc-p' }, ['최근 채팅만 센 숫자예요 ', h('button', { className: 'rc-retry', text: '다시 세기', attrs: { type: 'button', id: 'recapRetry' }, on: { click: function () { recapCount(); recapRepaint(); } } })]) : null,
@@ -15379,13 +15563,10 @@
         row('🎨', '맞힌 그림 퀴즈', d.quiz, '개')
       ])];
     },
-    end: function (st) {
+    end: function (st, o) {
       var busy = rcp.count.state === 'busy';
       var nums = recapNumbers(st);
-      rcp.canvas = recapDrawImage(st, nums);
-      rcp.blob = null;
-      var cv = rcp.canvas;
-      if (cv && !busy && cv.toBlob) cv.toBlob(function (b) { if (rcp.canvas === cv) rcp.blob = b; }, 'image/png'); // 누르자마자 공유 창이 뜨게 미리 만든다
+      var cv = o.canvas = recapDrawImage(st, nums);
       if (cv) { cv.className = 'rc-image'; cv.setAttribute('role', 'img'); cv.setAttribute('aria-label', '우리의 ' + st.year + '. ' + nums.map(function (x) { return x.label + ' ' + x.n + x.unit; }).join(', ')); }
       return [
         cv,
@@ -15508,27 +15689,94 @@
   }
 
   /* ---- 화면 ---- */
-  function paintRecap(still) {
-    var stage = $id('recapStage'), box = $id('recap'), key = rcp.cards[rcp.i];
-    if (!stage || !box || !rcp.st) return;
-    if (rcp.mount) { try { rcp.mount.destroy(); } catch (e) { /* 무시 */ } rcp.mount = null; }
-    box.setAttribute('data-card', key);
+  /* 카드 한 장을 만든다. 화면에 앉히기 전(옆에서 끌려 들어오는 중)일 수도 있어, 이모티콘·이미지는 카드에 달아 둔다. */
+  function recapCard(key, moving) {
+    var o = { mount: null, canvas: null };
+    o.el = h('div', { className: 'rc-card rc-c-' + key + (moving ? ' in' : '') }, RECAP_CARDS[key](rcp.st, o).filter(Boolean));
+    return o;
+  }
+  function recapUnmount(o) { if (o && o.mount) { try { o.mount.destroy(); } catch (e) { /* 무시 */ } o.mount = null; } }
+  function recapSeat(c) {
+    var stage = $id('recapStage'), cv = c.canvas;
+    recapUnmount(rcp.card);
+    rcp.card = c;
+    rcp.canvas = cv; rcp.blob = null;
+    clear(stage);
+    stage.appendChild(c.el);
+    stage.scrollTop = 0;
+    if (cv && rcp.count.state !== 'busy' && cv.toBlob) cv.toBlob(function (b) { if (rcp.canvas === cv) rcp.blob = b; }, 'image/png'); // 누르자마자 공유 창이 뜨게 미리 만든다
+  }
+  function paintRecapHead() {
+    $id('recap').setAttribute('data-card', rcp.cards[rcp.i]);
     setEditText('h-recap', '우리의 ' + rcp.year);
     fillBox('recapBars', rcp.cards.map(function (k, i) { return h('i', { className: i <= rcp.i ? 'on' : '' }); }));
     setEditText('recapPos', (rcp.i + 1) + ' / ' + rcp.cards.length);
-    var kids = RECAP_CARDS[key](rcp.st).filter(Boolean);
-    clear(stage);
-    stage.appendChild(h('div', { className: 'rc-card rc-c-' + key + (still ? '' : ' in') }, kids));
-    stage.scrollTop = 0;
     if ($id('recapPrev')) $id('recapPrev').disabled = rcp.i === 0;
     if ($id('recapNext')) $id('recapNext').disabled = rcp.i === rcp.cards.length - 1;
   }
+  function paintRecap(still) {
+    if (!$id('recapStage') || !$id('recap') || !rcp.st) return;
+    recapDragClear();
+    paintRecapHead();
+    recapSeat(recapCard(rcp.cards[rcp.i], !still));
+  }
   function recapGo(d) {
+    if (rcp.land) recapLand(); // 넘어가는 중이면 먼저 앉히고
     var to = Math.max(0, Math.min(rcp.cards.length - 1, rcp.i + d));
     if (!rcp.open || to === rcp.i) return false;
     rcp.i = to;
     paintRecap();
     return true;
+  }
+
+  /* ---- 손가락을 따라 넘기기 (v1.9.52, 판정은 사진 크게 보기와 같은 SWIPE) ---- */
+  function recapWide() { return ($id('recapStage').clientWidth || 0) + 16; }
+  function recapDragClear() {
+    if (rcp.land) { clearTimeout(rcp.land); rcp.land = 0; }
+    if (rcp.peek) { recapUnmount(rcp.peek.card); if (rcp.peek.box.parentNode) rcp.peek.box.parentNode.removeChild(rcp.peek.box); rcp.peek = null; }
+    if (rcp.card) { rcp.card.el.style.transition = ''; rcp.card.el.style.transform = ''; }
+  }
+  function recapShift(dx, ms) {
+    var t = ms ? 'transform ' + ms + 'ms ' + SWIPE.ease : 'none';
+    rcp.card.el.style.transition = t;
+    rcp.card.el.style.transform = 'translateX(' + dx + 'px)';
+    if (rcp.peek) { rcp.peek.box.style.transition = t; rcp.peek.box.style.transform = 'translateX(' + (dx + rcp.peek.side * recapWide()) + 'px)'; }
+  }
+  function recapFollow(s) {
+    if (s.axis !== 'x' || !rcp.card) return;
+    var side = s.dx < 0 ? 1 : -1, key = rcp.cards[rcp.i + side], stage = $id('recapStage');
+    if (rcp.peek && rcp.peek.side !== side) recapDragClear();
+    if (!rcp.peek && key) {
+      var card = recapCard(key);
+      rcp.peek = { side: side, card: card, box: h('div', { className: 'rc-peek', attrs: { 'aria-hidden': 'true' } }, [card.el]) };
+      rcp.peek.box.style.top = stage.scrollTop + 'px';
+      stage.appendChild(rcp.peek.box);
+      recapShift(0);
+    }
+    recapShift(key ? s.dx : swipeResist(s.dx, recapWide()));
+  }
+  function recapRelease(s) {
+    var side = s.dx < 0 ? 1 : -1, ms = calmMotion() ? 1 : SWIPE.ms;
+    if (s.axis !== 'x' || !rcp.card) return false;
+    if (!rcp.peek || !swipePasses(s.dx, s.vx, recapWide(), s)) {
+      recapShift(0, ms);
+      rcp.land = setTimeout(recapDragClear, ms);
+      return false;
+    }
+    rcp.i += side;
+    rcp.peek.go = true;
+    paintRecapHead();
+    recapShift(-side * recapWide(), ms);
+    rcp.land = setTimeout(recapLand, ms);
+    return true;
+  }
+  /* 옆에서 들어온 카드를 그대로 앉힌다(다시 만들면 사진이 깜빡인다) */
+  function recapLand() {
+    var p = rcp.peek;
+    clearTimeout(rcp.land); rcp.land = 0;
+    if (!p || !p.go) { recapDragClear(); return; }
+    rcp.peek = null;
+    recapSeat(p.card);
   }
   function openRecap(year) {
     var box = $id('recap');
@@ -15553,7 +15801,9 @@
     if (!rcp.open) return false;
     if (fromBack !== true) backClosed('recap');
     rcp.open = false;
-    if (rcp.mount) { try { rcp.mount.destroy(); } catch (e) { /* 무시 */ } rcp.mount = null; }
+    recapDragClear();
+    recapUnmount(rcp.card);
+    rcp.card = null;
     rcp.blob = rcp.canvas = null;
     if (box) { box.hidden = true; box.setAttribute('aria-hidden', 'true'); clear($id('recapStage')); }
     document.body.style.overflow = '';
@@ -15573,17 +15823,39 @@
       if (Date.now() - rcp.swipedAt < 400) return;
       recapGo(e.clientX < box.clientWidth / 3 ? -1 : 1);
     });
+    /* v1.9.52: 손가락을 따라 넘어간다. 위아래 스크롤은 브라우저가 한다(touch-action: pan-y).
+       움직임은 손가락이 처음 닿은 것(tg)에서 직접 듣는다 — 넘어가는 중에 또 밀면 그 카드가 화면에서 빠지는데,
+       빠진 것에 온 신호는 바깥(box)까지 올라오지 않는다. */
+    var drag = null, tg = null;
+    function settle() { if (rcp.card) { recapShift(0, SWIPE.ms); rcp.land = setTimeout(recapDragClear, SWIPE.ms); } }
+    function hear(on) {
+      if (!tg) return;
+      var fn = on ? 'addEventListener' : 'removeEventListener';
+      tg[fn]('touchmove', onMove, { passive: true }); tg[fn]('touchend', onEnd, { passive: true }); tg[fn]('touchcancel', onCancel, { passive: true });
+      if (!on) tg = null;
+    }
+    function onMove(e) {
+      var p = drag && e.touches && e.touches[0];
+      if (p && rcp.open) recapFollow(swipeMove(drag, p.clientX, p.clientY));
+    }
+    function onEnd(e) {
+      var p = e.changedTouches && e.changedTouches[0], s = drag;
+      drag = null; hear(false);
+      if (!s || !p || !rcp.open) return;
+      if (!s.axis) swipeMove(s, p.clientX, p.clientY);
+      if (s.axis !== 'x') return;
+      rcp.swipedAt = Date.now();
+      if (!rcp.peek) recapFollow(s);
+      recapRelease(s);
+    }
+    function onCancel() { if (drag && drag.axis === 'x') settle(); drag = null; hear(false); }
     box.addEventListener('touchstart', function (e) {
       var p = e.touches && e.touches.length === 1 ? e.touches[0] : null;
-      rcp.x = p ? p.clientX : null; rcp.y = p ? p.clientY : 0;
-    }, { passive: true });
-    box.addEventListener('touchend', function (e) {
-      var p = e.changedTouches && e.changedTouches[0];
-      if (!p || rcp.x === null) return;
-      var dx = p.clientX - rcp.x, dy = p.clientY - rcp.y;
-      if (Math.abs(dx) < 45 || Math.abs(dx) < Math.abs(dy) * 1.4) return;
-      rcp.swipedAt = Date.now();
-      recapGo(dx < 0 ? 1 : -1);
+      if (rcp.land) recapLand();
+      if (drag && drag.axis === 'x') settle(); // 밀다가 두 번째 손가락이 닿음
+      hear(false);
+      drag = p ? swipeStart(p.clientX, p.clientY) : null;
+      if (p) { tg = e.target; hear(true); }
     }, { passive: true });
     document.addEventListener('keydown', function (e) {
       if (!rcp.open || !e || e.doryConfirmClosed) return;
@@ -16657,6 +16929,9 @@
 
       lightbox.addEventListener('touchstart', function (e) {
         var touches = (e && e.touches) || [];
+        // v1.9.52: 넘어가는 중에 다시 짚으면 그 자리에서 마무리하고, 두 번째 손가락이 닿으면 끌던 사진을 제자리로
+        if (lbMove) { if (lbGhost && lbTouch === null) { clearTimeout(lbMove); lbSnap(showLightboxPhoto); } else lbSnap(function () { lbMoveClear(); applyLightboxZoom(); }); }
+        else if (touches.length >= 2 && lbTouch && lbTouch.mode === 'swipe') { lbMoveClear(); applyLightboxZoom(); }
         /* v1.8.67: ✕ ‹ › 버튼 위에서 시작한 터치는 사진 제스처로 다루지 않는다.
            (확대 중에는 '옮기기'로 처리하며 클릭을 막아, 확대한 채로는 ✕가 눌리지 않았다) */
         var tg = e && e.target;
@@ -16683,7 +16958,7 @@
         if (lightboxZoomed()) {
           lbTouch = { mode: 'pan', x: Number(t.clientX) || 0, y: Number(t.clientY) || 0, panX: lbPanX, panY: lbPanY };
         } else {
-          lbTouch = { mode: 'swipe', x: Number(t.clientX) || 0, y: Number(t.clientY) || 0 };
+          lbTouch = { mode: 'swipe', x: Number(t.clientX) || 0, y: Number(t.clientY) || 0, s: swipeStart(Number(t.clientX) || 0, Number(t.clientY) || 0) };
         }
       }, { passive: false });
 
@@ -16706,8 +16981,9 @@
           if (e.preventDefault) e.preventDefault();
           return;
         }
-        if (st.mode === 'swipe' && touches.length === 1 && e.preventDefault) {
-          e.preventDefault(); // touch-action: none과 함께 브라우저 확대·스크롤을 막는다
+        if (st.mode === 'swipe' && touches.length === 1) {
+          if (st.s) lbFollow(swipeMove(st.s, Number(touches[0].clientX) || 0, Number(touches[0].clientY) || 0)); // v1.9.52: 손가락을 따라온다
+          if (e.preventDefault) e.preventDefault(); // touch-action: none과 함께 브라우저 확대·스크롤을 막는다
         }
       }, { passive: false });
 
@@ -16749,6 +17025,13 @@
           return;
         }
 
+        if (st.s && st.s.axis) { // v1.9.52: 끌고 있었으면 넘기기·닫기·제자리 중 하나로
+          lbSwipedAt = Date.now();
+          lbLastTap = null;
+          if (e.preventDefault) e.preventDefault();
+          lbRelease(st.s);
+          return;
+        }
         if (moved) {
           lbSwipedAt = Date.now(); // 따라오는 클릭으로 닫히지 않게
           if (Math.abs(dx) >= 40 && Math.abs(dx) > Math.abs(dy)) {
@@ -16778,7 +17061,7 @@
       lightbox.addEventListener('touchcancel', function () {
         lbTouch = null;
         if (lightbox.classList.remove) lightbox.classList.remove('lb-dragging');
-        if (lbScale <= 1.05) setLightboxZoom(LB_MIN_SCALE, 0, 0);
+        if (lbScale <= 1.05) { if (lbGhost || lightbox.style.background) lbBack(); else setLightboxZoom(LB_MIN_SCALE, 0, 0); }
         lbSwipedAt = Date.now();
       }, { passive: true });
 
@@ -17111,6 +17394,7 @@
     if (isPanelOpen('editSheet') || isPanelOpen('editDialog')
       || isPanelOpen('lightbox') || isPanelOpen('gallerySheet')) return true;
     if (rcp.open) return true; // v1.9.51: 올해 돌아보기를 보는 중
+    if (qa.open && $id('qaInput') && String($id('qaInput').value || '').trim()) return true; // v1.9.52: 쓰던 답이 날아가지 않게
     if (gm.eng && gm.eng.state() === 'play') return true; // v1.9.4: 게임 중에는 새로 고치지 않는다
     /* v1.8.34: 설정 탭(연결 설정·방 코드 입력 중일 수 있음)에서는 자동 새로 고침을 미뤘다.
        v1.8.74: 그런데 버전을 확인하려고 설정 탭을 열어 두면 새 버전이 영영 적용되지 않았다.

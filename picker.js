@@ -118,7 +118,7 @@
       if (closed) return;
       closed = true;
       sheet.classList.remove('in'); dim.classList.remove('in');
-      root.setTimeout(function () { if (sheet.parentNode) sheet.parentNode.removeChild(sheet); if (dim.parentNode) dim.parentNode.removeChild(dim); }, 220);
+      root.setTimeout(function () { if (sheet.parentNode) sheet.parentNode.removeChild(sheet); if (dim.parentNode) dim.parentNode.removeChild(dim); }, 300); // CSS --mo-open(.28s)이 끝난 뒤
       doc.removeEventListener('keydown', onKey);
       if (current && current.sheet === sheet) current = null;
       if (opts.onClose) { try { opts.onClose(); } catch (e) { /* 무시 */ } }

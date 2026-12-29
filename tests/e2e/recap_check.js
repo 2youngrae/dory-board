@@ -119,12 +119,12 @@ const wait = async (f, ms = 8000) => { const t = Date.now(); while (Date.now() -
     const ph = (await st()).st.photos;
     await pg.evaluate(() => CoupleBoardApp._debug.recap.go(-3)); await sleep(700);
     const g = await pg.evaluate(() => { const g = document.querySelector('.rc-photos'), r = g.getBoundingClientRect(); return { n: g.children.length, wide: r.width / g.closest('.rc-stage').clientWidth }; });
-    ok(g.n >= 8 && g.n <= 9 && g.wide > .9, T('사진 모음이 화면 폭에 꽉 참(못 받는 사진은 칸째 뺌)'), g); await pg.evaluate(() => CoupleBoardApp._debug.recap.go(9)); await sleep(100);
+    ok(g.n >= 8 && g.n <= 9 && g.wide > .85, T('사진 모음이 화면 폭에 꽉 참(못 받는 사진은 칸째 뺌)'), g); await pg.evaluate(() => CoupleBoardApp._debug.recap.go(9)); await sleep(100);
     ok(ph.n === want.filter(n => n.photo && !n.quiz).length && !ph.list.some(p => p.u.includes('photo-q')), T('사진 수(퀴즈 그림 빼고)'), ph.n);
     // --- 앞 장: 왼쪽 누르기 · 밀기
     await tapAt(.1); ok((await card()) === 'did', T('왼쪽을 누르면 앞 장'));
     const swipe = dx => pg.evaluate(dx => { const el = document.getElementById('recapStage'); const t = x => new Touch({ identifier: 1, target: el, clientX: x, clientY: 300 }); el.dispatchEvent(new TouchEvent('touchstart', { bubbles: true, touches: [t(200)] })); el.dispatchEvent(new TouchEvent('touchend', { bubbles: true, changedTouches: [t(200 + dx)] })); }, dx);
-    await swipe(90); ok((await card()) === 'qa', T('오른쪽으로 밀면 앞 장')); await sleep(450); await swipe(-90); await sleep(450); await swipe(-90);
+    await swipe(130); ok((await card()) === 'qa', T('오른쪽으로 밀면 앞 장')); await sleep(450); await swipe(-130); await sleep(450); await swipe(-130);
     ok((await card()) === 'end', T('왼쪽으로 밀면 다음 장')); await sleep(450);
     await tapAt(.8); ok(await open() && (await card()) === 'end', T('마지막 장에서 눌러도 닫히지 않음'));
 

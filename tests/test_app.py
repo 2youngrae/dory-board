@@ -759,6 +759,8 @@ collect('JSON.stringify(runPhase194())', c194)
 # v1.9.46: 서버 보안·전송량(알림 함수 응답에서 방 코드 빼기·할 일 알림 12시간·보드 2MB) · 누르는 칸 넓히기 · 탭 이름 11px · scripts/run_tests.sh.
 # v1.9.47: 아이폰 알림이 가끔 안 오던 것 — 멈춘 창 때문에 알림을 닫지 않기 · 알림 기록 · 못 보낸 알림 다시 보내기(e2e push_ios_check·push_log_check).
 # v1.9.48: 지운 채팅이 되살아나던 것(아래 realtime 점검) · 알림 저절로 다시 보내기 · 같은 알림 하나로 · 약한 신호 · 글씨 대비(e2e push_log_check·push_ios_check·edit_sheet_check).
+# v1.9.53: 글자·모서리·움직임 통일(scripts/css_scale.py --check, check_static).
+# v1.9.52: 쓰던 칸은 떼지 않기 · 손가락을 따라오는 넘기기 (tests/e2e/typing_keep_check.js · swipe_follow_check.js).
 # v1.9.51: 올해 돌아보기 (tests/e2e/recap_check.js, 세는 규칙은 test_core).
 # v1.9.50: 채팅에서 할 일·데이트로 담기 · 데이트 후기 (tests/e2e/pick_review_check.js, 문장 규칙은 test_core).
 # v1.9.49: 사용성 — 되돌리기·줄 눌러 수정·수정 창 지키기·추가 결과 보이기 (tests/e2e/usability_check.js).

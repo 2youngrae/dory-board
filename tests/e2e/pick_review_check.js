@@ -16,6 +16,7 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
     await ctx.route(u => !/^(127\.0\.0\.1|localhost)$/.test(u.hostname), r => { asked.push(r.request().postData() || r.request().url()); r.abort(); });
     const pg = await ctx.newPage(); pg.setDefaultTimeout(5000); const errs = []; pg.on('pageerror', e => errs.push(String(e)));
     const day = n => new Date(Date.now() + n * 86400000 + 9 * 3600000).toISOString().slice(0, 10);
+    const sentNext = new Date(Date.now() - 30 * 60000 + 86400000 + 9 * 3600000).toISOString().slice(0, 10); // '내일'은 그 말을 보낸 날(30분 전) 기준 — 자정 직후에 돌려도 맞게
     await pg.addInitScript(([png, peer, d3]) => { if (localStorage.getItem('couple-board:data:v1')) return;
       const now = Date.now(), D = '도리', M = '모고도리'; let i = 0;
       const n = (id, author, text, more) => Object.assign({ id, author, text, createdAt: now - 60000 * (30 - i), updatedAt: now - 60000 * (30 - i++) }, more);
@@ -61,7 +62,7 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
     await pick('n1', 'todo');
     ok(await sheet() && (await txt('#h-edit')) === '할 일로 담기' && !(await pg.$('.msg-menu')), T('메뉴가 닫히고 담기 창이 뜬다'), await txt('#h-edit'));
     ok((await V('editName')) === '세탁소에서 코트 찾아와줘' && (await pg.getAttribute('#editBody [data-eowner="모고도리"]', 'aria-pressed')) === 'true', T('이름은 말투 그대로, 부탁받은 사람이 담당'), await V('editName'));
-    ok((await V('editRemind')) === day(1) + 'T09:00', T('내일 → 알림 다음 날 오전 9시'), [await V('editRemind'), await txt('#editRemindFoldSum')]);
+    ok((await V('editRemind')) === sentNext + 'T09:00', T('내일 → 알림 다음 날 오전 9시'), [await V('editRemind'), await txt('#editRemindFoldSum')]);
     ok(!(await pg.$('#editDelete')) && (await txt('#editBody')).includes('저장을 눌러야'), T('지우기 대신 안내'));
     await shot('todo');
     await pg.tap('#editCancel'); await sleep(350);
@@ -74,7 +75,7 @@ const PNG = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJA
     ok(await sheet() && (await dialog()).includes('버릴까요'), T('고쳤으면 뒤로 가기도 먼저 묻는다')); await pg.tap('#confirmCancel'); await sleep(250);
     await pg.tap('#editSave'); await sleep(400);
     let it = await last('shopping');
-    ok(it.name === '코트 찾기' && it.owner === '모고도리' && it.remindAt === new Date(day(1) + 'T09:00:00+09:00').toISOString() && it.remindTo === '모두' && !it.done && it.id, T('저장하면 고친 대로 담긴다'), it);
+    ok(it.name === '코트 찾기' && it.owner === '모고도리' && it.remindAt === new Date(sentNext + 'T09:00:00+09:00').toISOString() && it.remindTo === '모두' && !it.done && it.id, T('저장하면 고친 대로 담긴다'), it);
     ok((await live('shopping')).length === n0 + 1 && (await live('notes')).length === 8 && (await here()) === 'view-notes', T('하나만 담기고 채팅은 그대로'));
     const tb = await toast(); await shot('added');
     ok(/담았어요|동기화/.test(tb), T('담았다고 알려 준다'), tb);

@@ -15,7 +15,7 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="도리 보드">
-<link rel="stylesheet" href="styles.css?v=168">
+<link rel="stylesheet" href="styles.css?v=170">
 </head>
 <body>
 <!-- v1.8.76: 아이콘(Lucide, ISC 라이선스 — lucide.dev). 쓰는 것만 넣었다. <svg class="i"><use href="#i-이름"/></svg>로 쓴다. -->
@@ -428,8 +428,8 @@
       <!-- v1.8.94: 내 위치 보내기 — 보내기 전 확인 창 -->
       <div class="loc-dim" id="locDim" hidden></div>
       <div class="loc-sheet" id="locSheet" role="dialog" aria-modal="true" aria-labelledby="locSheetTitle" hidden>
-        <div class="loc-grab" aria-hidden="true"></div>
-        <h3 id="locSheetTitle"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-map-pin"/></svg>내 위치 보내기</h3>
+        <div class="loc-handle" id="locHandle"><div class="loc-grab" aria-hidden="true"></div>
+        <h3 id="locSheetTitle"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-map-pin"/></svg>내 위치 보내기</h3></div>
         <div class="loc-map"><div class="loc-map-canvas" id="locMap"></div><p class="loc-map-msg" id="locMapMsg">위치를 확인하는 중…</p></div>
         <div class="loc-place">
           <div class="loc-name" id="locName">위치를 확인하는 중…</div>
@@ -469,8 +469,8 @@
       <!-- v1.9.22: 그림 퀴즈 내기 — 제시어를 보고 그려서 채팅으로 보낸다 -->
       <div class="loc-dim" id="drawDim" hidden></div>
       <div class="loc-sheet draw-sheet" id="drawSheet" role="dialog" aria-modal="true" aria-labelledby="drawSheetTitle" hidden>
-        <div class="loc-grab" aria-hidden="true"></div>
-        <div class="draw-head"><h3 id="drawSheetTitle">🎨 그림 퀴즈 내기</h3><button type="button" class="icon-btn" id="drawClose" aria-label="그림 퀴즈 닫기">✕</button></div>
+        <div class="loc-handle" id="drawHandle"><div class="loc-grab" aria-hidden="true"></div>
+        <div class="draw-head"><h3 id="drawSheetTitle">🎨 그림 퀴즈 내기</h3><button type="button" class="icon-btn" id="drawClose" aria-label="그림 퀴즈 닫기">✕</button></div></div>
         <div class="draw-word">
           <div class="draw-word-main"><small id="drawWordCat">제시어</small><b id="drawWord"></b><input id="drawWordInput" type="text" maxlength="12" autocomplete="off" enterkeyhint="done" aria-label="제시어 직접 쓰기" placeholder="맞힐 말을 써요" hidden></div>
           <div class="draw-word-acts"><button type="button" id="drawReroll">🔄 다른 거</button><button type="button" id="drawOwn">✏️ 직접</button></div>
@@ -689,7 +689,7 @@
             <b>안드로이드(크롬)</b>: ⋮ → <b>앱 설치</b> · <b>홈 화면에 추가</b><br>
             <b>삼성 인터넷</b>: ≡ 메뉴 → <b>현재 페이지 추가</b> → <b>홈 화면</b>
           </p>
-          <p class="note-text">도리 보드 <span id="appVersionNote">v1.9.51</span> · 오프라인에서도 열립니다.</p>
+          <p class="note-text">도리 보드 <span id="appVersionNote">v1.9.53</span> · 오프라인에서도 열립니다.</p>
         </div>
       </div>
 
@@ -699,7 +699,7 @@
         <div class="card">
           <div class="version-line">
             <span class="version-who" id="myVersionLabel">내 버전 (모고도리):</span>
-            <span class="version-val" id="myVersionValue">v1.9.51</span>
+            <span class="version-val" id="myVersionValue">v1.9.53</span>
           </div>
           <div class="version-line">
             <span class="version-who" id="peerVersionLabel">상대 버전 (도리):</span>
@@ -935,11 +935,11 @@
   </div>
 </div>
 
-<script src="core.js?v=168"></script>
-<script src="games.js?v=168"></script>
-<script src="couple.js?v=168"></script>
-<script src="stickers.js?v=168"></script>
-<script src="picker.js?v=168"></script>
-<script src="app.js?v=168"></script>
+<script src="core.js?v=170"></script>
+<script src="games.js?v=170"></script>
+<script src="couple.js?v=170"></script>
+<script src="stickers.js?v=170"></script>
+<script src="picker.js?v=170"></script>
+<script src="app.js?v=170"></script>
 </body>
 </html>
